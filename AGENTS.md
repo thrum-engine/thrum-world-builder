@@ -7,6 +7,15 @@ Read [VISION.md](VISION.md) first, then follow the subproject instructions for t
 - **Shared contracts & schemas:** [`docs/CONTRACTS.md`](docs/CONTRACTS.md) and [`contracts/`](contracts/)
 - **Roadmap & active handoffs:** [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
+## Active Workstreams (Start Here)
+
+| Workstream | Resume Handoff & Key Code | Local UI / Verification Entrypoint |
+| --- | --- | --- |
+| **Character Creation Playground** *(5-stage creator, 10-point turnaround, Nano Banana 3 / RunPod MiniMax H3)* | [`craft/docs/handoff-playground.md`](craft/docs/handoff-playground.md) · `craft/thrum_pipeline/playground/` · `craft/web/playground.{html,css,js}` | `craft/.venv/bin/python -m thrum_pipeline.playground` → `http://127.0.0.1:5210` (`THRUM_OFFLINE=1` for free offline simulator & `tests/test_playground.py`) |
+| **Ray-Locked 10-View Character Sculpt & Inspection UI** *(Mara `GNM v12` pure-quad Stage 0 Front-Lock, sequential perspective-lock solver)* | [`craft/docs/handoff-mara-stage0.md`](craft/docs/handoff-mara-stage0.md) · `craft/scripts/build_mara_gnm_multires_stage0.py` · `craft/thrum_pipeline/sculpt/sparse_multires.py` · `craft/thrum_pipeline/verify/sculpt_fidelity/audit_cli.py` | `npm --prefix craft run dev -- --port 5173 --strictPort` → `http://127.0.0.1:5173/sculpt.html?character=mara&subject=mara_makehuman_10view&stage=0&view=front&mode=clay` (use singular `mode=normal` for normals; note local cached inputs live in gitignored `craft/workspace/mara-makehuman-10view/` & `craft/web/public/sculpt-inspector/`) |
+| **Buildings & Street Assets** *(walkable shop houses, interiors, hinged doors, Thrum packages — Rook & Reed / Ivy Loom)* | [`craft/docs/asset-production.md`](craft/docs/asset-production.md) · `craft/thrum_pipeline/buildings/` · `craft/thrum_pipeline/asset/` | `craft/.venv/bin/python craft/thrum.py asset plan ...` (cached builds live in gitignored `craft/workspace/city/production/`) |
+| **Landscapes, Biomes & PNW Botanicals** *(terrain, `blueprint`, `edit`, `embed`, species → `thrum-assets`)* | [`landscapes/AGENTS.md`](landscapes/AGENTS.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · `landscapes/factory/scripts/grove/` | `node landscapes/factory/scripts/grove/cli.mjs describe` · `npm --prefix landscapes test` |
+
 ## Unified `skills/` (11 Active Skills)
 
 All skills live at the repository root under [`skills/`](skills/) (and are symlinked into `.agents/skills/` when mounted inside [`thrum-studio`](https://github.com/thrum-engine/thrum-studio)):
