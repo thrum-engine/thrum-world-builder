@@ -1,6 +1,6 @@
-# Working in Thrum
+# Working in Thrum (`thrum-world-builder/craft`)
 
-Read [vision.md](vision.md) first. It is the authoritative guide for what we are
+Read the unified [World Builder vision](../VISION.md) and the craft vision [vision.md](vision.md) first. They are the authoritative guides for what we are
 building, our quality and motion bars, the asset-versus-engine physics boundary,
 our licensing and provenance rules, and how we prove capabilities.
 

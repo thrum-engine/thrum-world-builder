@@ -1,6 +1,6 @@
-# Thrum Environments
+# Thrum Environments (`thrum-world-builder/landscapes`)
 
-The developer directs the experience. Let their game own the map, intentional edits and budgets. Improve the reusable generator, then judge the change in more than one biome.
+Read the unified [World Builder vision](../VISION.md) and [landscapes vision](docs/plans/VISION.md) first. The developer directs the experience. Let their game own the map, intentional edits and budgets. Improve the reusable generator, then judge the change in more than one biome.
 
 ## Core pointers
 

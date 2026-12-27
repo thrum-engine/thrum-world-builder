@@ -26,7 +26,7 @@ Thrum Environments gives an agent the tools to make that edit inside your game. 
 | --- | --- |
 | **01 · Read the game** | Start with the camera, movement, art direction, existing content and device limits. A river bank that looks good from a ridge still has to work at walking height. |
 | **02 · Shape the ground** | Generate a landscape or use an existing survey. [Draw paths, clearings and pads](factory/scripts/grove/README.md#block-out-paths-and-features), then run `blueprint` to see the terrain and check grades before planting. |
-| **03 · Grow the families** | Search the [source library](https://github.com/ryannel/thrum-assets), grow variants and prepare their materials, collision and levels of detail. Blender, Nano Banana and Tripo can help create missing source material. |
+| **03 · Grow the families** | Search the [finished asset library](https://github.com/thrum-engine/thrum-assets), grow variants and prepare their materials, collision and levels of detail. Blender, Nano Banana and Tripo can help create missing source material. |
 | **04 · Populate the landscape** | Place older features first. Check soil depth, moisture, spacing and support across the map. A tree can survive beside a boulder where it would fail on top of it. |
 | **05 · Play and refine** | Inspect from above and below, leave the trail and measure streaming during movement. Keep intentional edits, rebuild affected areas and compare the same views. |
 
@@ -56,7 +56,7 @@ Thrum Environments gives an agent the tools to make that edit inside your game. 
 
 For **Sundial Canyon and Kestrel Tarn**, [build the installer from main](#build-from-source). These starters arrived after v0.2.0. Choose [one or all four](factory/scripts/grove/README.md#start-from-a-playable-landscape) when you initialise a new project.
 
-Use Node.js 24 and npm. The [release](https://github.com/ryannel/thrum-environments/releases/tag/v0.2.0) includes a verified source pack, three game-local skills and the headless CLI. Rebuilding the supplied worlds needs no provider account. The CLI keeps the original `grove` command for compatibility.
+Use Node.js 24 and npm. The archived [v0.2.0 release](https://github.com/ryannel/thrum-environments/releases/tag/v0.2.0) includes a verified source pack, three game-local skills and the headless CLI (for current work, [build from source](#build-from-source) below or use [`thrum-studio`](https://github.com/thrum-engine/thrum-studio)). Rebuilding the supplied worlds needs no provider account. The CLI keeps the original `grove` command for compatibility.
 
 ```sh
 GAME=/absolute/path/to/your/game
@@ -71,7 +71,7 @@ cd "$GAME"
 node tools/grove.mjs doctor
 ```
 
-The [Thrum Assets pack](https://github.com/ryannel/thrum-assets/releases/tag/v0.2.0) is MIT licensed. Include `.grove/THRUM-ASSETS-LICENSE.txt` in your distribution’s notices when shipping copies or substantial portions of those assets. This grant applies to Thrum Assets only.
+The [Thrum Assets library](https://github.com/thrum-engine/thrum-assets) is MIT licensed. Include `.grove/THRUM-ASSETS-LICENSE.txt` in your distribution’s notices when shipping copies or substantial portions of those assets. This grant applies to Thrum Assets only.
 
 Open a fresh chat in the game and describe the place or attach a reference. Start with a single asset if that is all you need.
 
@@ -85,15 +85,15 @@ Open a fresh chat in the game and describe the place or attach a reference. Star
 
 ## Engine support
 
-**Thrum** is the primary target. The Mac Metal and Chrome WebGPU adapters use a compatible engine checkout and cooker. [Valley Showcase](https://github.com/ryannel/valley-showcase) contains the game profiles and play instructions. The **Godot 4** adapter was exercised with a separate game's movement and collision in headless mode. Unity and Unreal adapters are still prospective.
+**Thrum** is the primary target. The Mac Metal and Chrome WebGPU adapters use a compatible engine checkout and cooker. New clean-slate SDK showcases live in [`thrum-engine/thrum-showcases`](https://github.com/thrum-engine/thrum-showcases) (the earlier prototype lives in archived [`ryannel/valley-showcase`](https://github.com/ryannel/valley-showcase)). The **Godot 4** adapter was exercised with a separate game's movement and collision in headless mode. Unity and Unreal adapters are still prospective.
 
 The images above are real Thrum captures. In the original forest and basin study, two measured walks had no missing ground pages in 16,884 checks. The recorded Chrome run averaged 8.68 submissions per second. Detail transitions in young firs and smooth exposed banks still need work. [See the measurement notes](docs/verification.md).
 
 ## Build from source
 
 ```sh
-git clone https://github.com/ryannel/thrum-environments.git
-cd thrum-environments
+git clone https://github.com/thrum-engine/thrum-world-builder.git
+cd thrum-world-builder/landscapes
 npm run setup
 npm test
 npm run bundle
@@ -101,6 +101,6 @@ npm run bundle
 
 Use the installer directory printed by `npm run bundle`. In a new game with the launcher installed, try `node tools/grove.mjs init thrum all` and `node tools/grove.mjs blueprint canyon`. The map and height checks work without an engine checkout. [The game guide](factory/scripts/grove/README.md#install-into-an-existing-game) covers installation and delivery.
 
-The [source lock](assets.lock.json) pins the local MIT ingredients. Install Git LFS before cloning. To limit LFS transfers, use a full clone with `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/ryannel/thrum-environments.git`, enter the checkout and run `npm run setup -- --recover`. [Recovery](docs/development.md#recover-a-checkout-with-limited-lfs-downloads) uses the historical archive and Git history where possible. Newer files need the local LFS cache or a working LFS endpoint. Packaging uses Python 3 and writes to `dist/`.
+The [source lock](assets.lock.json) pins the local MIT ingredients. Install Git LFS before cloning. To limit LFS transfers, use a full clone with `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/thrum-engine/thrum-world-builder.git`, enter `landscapes/`, and run `npm run setup -- --recover`. [Recovery](docs/development.md#recover-a-checkout-with-limited-lfs-downloads) uses the historical archive and Git history where possible. Newer files need the local LFS cache or a working LFS endpoint. Packaging uses Python 3 and writes to `dist/`.
 
 [Development map](docs/development.md) · [Full command guide](factory/scripts/grove/README.md) · [Thrum engine](https://github.com/thrum-engine/thrum)
