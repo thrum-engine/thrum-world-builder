@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "wade",
+  "asset": "game/wade",
+  "radius": 0.24,
+  "spacing": 2.8,
+  "face": "water",
+  "filters": {
+    "aboveWater": [0.01, 0.36],
+    "grade": [0, 0.65],
+    "rise": [0, 0.25]
+  },
+  "waterAccess": {
+    "approach": 2.5,
+    "reach": 1.65,
+    "depth": [0.08, 0.33],
+    "drop": [0.02, 0.48],
+    "wadingDepth": 0.36
+  }
+}

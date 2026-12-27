@@ -1,0 +1,399 @@
+{
+  "title": "River Bend",
+  "opening": {
+    "shore": "East3",
+    "yaw": -32,
+    "pitch": 2,
+    "fov": 57
+  },
+  "sun": [
+    334.6,
+    2.24
+  ],
+  "exposure": -0.185,
+  "weather": {
+    "coverage": 0.783,
+    "kind": 0.17,
+    "haze": 12030,
+    "amount": 0.473,
+    "mist": 0.77,
+    "seed": 808,
+    "centre": [
+      -29,
+      -68
+    ],
+    "radius": [
+      105,
+      77
+    ],
+    "density": 0.0001,
+    "drift": [
+      0.57,
+      0.27
+    ],
+    "lean": true,
+    "half_res": true,
+    "economy": false,
+    "pitch": 4230,
+    "base": 1410,
+    "depth_scale": 0.41,
+    "banks": [
+      {
+        "centre": [
+          -33,
+          -98
+        ],
+        "radius": [
+          102,
+          89
+        ],
+        "moisture": 0.000108,
+        "amount": 0.683,
+        "depth": 30,
+        "softness": 14,
+        "granularity": 22,
+        "erosion": 0.619,
+        "depression": 2.6
+      },
+      {
+        "centre": [
+          -23,
+          -14
+        ],
+        "radius": [
+          92,
+          34
+        ],
+        "moisture": 0.000324,
+        "amount": 0.673,
+        "depth": 3.8,
+        "softness": 1.7,
+        "granularity": 5.1,
+        "affinity": "water",
+        "erosion": 0.917,
+        "pooling": 0.021
+      },
+      {
+        "centre": [
+          -43,
+          -85
+        ],
+        "radius": [
+          73,
+          84
+        ],
+        "moisture": 0.00022,
+        "amount": 0.69,
+        "depth": 22,
+        "softness": 6,
+        "granularity": 9,
+        "affinity": "land",
+        "erosion": 0.836,
+        "pooling": 0.054
+      },
+      {
+        "centre": [
+          -21,
+          -52
+        ],
+        "radius": [
+          104,
+          71
+        ],
+        "moisture": 0.0002,
+        "amount": 0.78,
+        "depth": 5.1,
+        "softness": 2.1,
+        "granularity": 6.1,
+        "affinity": "water",
+        "erosion": 0.879,
+        "pooling": 0.13
+      }
+    ],
+    "stretch": [
+      2.78,
+      0.74
+    ],
+    "variation": 2.17,
+    "angstrom": 1.04
+  },
+  "river": {
+    "wind": 1.04,
+    "fetch": 79,
+    "bands": [
+      0.19,
+      0.33
+    ],
+    "mirror": 0.2,
+    "foam": 1.75,
+    "lean": true
+  },
+  "visit": [
+    [
+      -9,
+      -19.5,
+      2
+    ],
+    [
+      -15,
+      -28,
+      2
+    ],
+    [
+      -21,
+      -32,
+      2
+    ],
+    [
+      -15,
+      -28,
+      2
+    ],
+    [
+      -9,
+      -19.5,
+      2
+    ],
+    [
+      17,
+      14,
+      2
+    ]
+  ],
+  "projection": {
+    "fineSoil": true,
+    "openings": "pockets",
+    "textureMiB": 64,
+    "crowns": {
+      "side": 128,
+      "superSample": 4,
+      "shadow": false
+    },
+    "boulders": {
+      "minScale": 0.72,
+      "max": 144,
+      "pixel": 4.2
+    },
+    "apron": {
+      "slope": 0.0064,
+      "limit": 2.65
+    },
+    "scatter": {
+      "gravel": 1.13,
+      "seed": 909,
+      "grass": 0.81,
+      "woodland": 1.21,
+      "needles": true
+    },
+    "surround": {
+      "reach": 182,
+      "spacing": 1.074,
+      "density": 1.22
+    },
+    "staticDetail": {
+      "pixels": 1,
+      "extraMiB": 14,
+      "terrainError": 0.061,
+      "leafLevel": 1,
+      "ridgeError": 0.9,
+      "leafBatches": 4,
+      "surveyError": 0.047
+    }
+  },
+  "browser": {
+    "detail": "quality",
+    "percent": 100,
+    "adaptive": false,
+    "economy": false,
+    "shelteredSun": true
+  },
+  "look": {
+    "contrast": 1.168,
+    "saturation": 1.22,
+    "shadow": [
+      0.822,
+      0.984,
+      1.116
+    ],
+    "mid": [
+      1.097,
+      0.916,
+      0.944
+    ],
+    "sunlit": [
+      1.159,
+      0.866,
+      0.688
+    ],
+    "roll": 0.93
+  },
+  "lighting": {
+    "golden": {
+      "sun": [
+        353,
+        22.4
+      ],
+      "exposure": -0.08,
+      "weather": {
+        "haze": 16380,
+        "angstrom": 1.285,
+        "depth_scale": 0.354,
+        "banks": [
+          {
+            "centre": [
+              -33,
+              -98
+            ],
+            "radius": [
+              102,
+              89
+            ],
+            "moisture": 0.00008963999999999999,
+            "amount": 0.683,
+            "depth": 30,
+            "softness": 14,
+            "granularity": 22,
+            "erosion": 0.619,
+            "depression": 2.6
+          },
+          {
+            "centre": [
+              -23,
+              -14
+            ],
+            "radius": [
+              92,
+              34
+            ],
+            "moisture": 0.000324,
+            "amount": 0.673,
+            "depth": 3.8,
+            "softness": 1.7,
+            "granularity": 5.1,
+            "affinity": "water",
+            "erosion": 0.917,
+            "pooling": 0.021
+          },
+          {
+            "centre": [
+              -43,
+              -85
+            ],
+            "radius": [
+              73,
+              84
+            ],
+            "moisture": 0.0001364,
+            "amount": 0.69,
+            "depth": 22,
+            "softness": 6,
+            "granularity": 9,
+            "affinity": "land",
+            "erosion": 0.836,
+            "pooling": 0.054
+          },
+          {
+            "centre": [
+              -21,
+              -52
+            ],
+            "radius": [
+              104,
+              71
+            ],
+            "moisture": 0.0002,
+            "amount": 0.7,
+            "depth": 5.1,
+            "softness": 2.1,
+            "granularity": 6.1,
+            "affinity": "water",
+            "erosion": 0.879,
+            "pooling": 0.13
+          }
+        ]
+      },
+      "look": {
+        "contrast": 1.162,
+        "saturation": 1.231,
+        "shadow": [
+          1.184,
+          1.346,
+          1.486
+        ],
+        "mid": [
+          1.12,
+          0.931,
+          0.927
+        ],
+        "sunlit": [
+          1.29,
+          0.784,
+          0.63
+        ],
+        "roll": 0.93
+      }
+    }
+  },
+  "looks": [
+    {
+      "at": 4,
+      "towards": [
+        13,
+        0.04,
+        5
+      ],
+      "radius": 7,
+      "strength": 0.53
+    },
+    {
+      "at": 19,
+      "towards": [
+        5,
+        0.32,
+        -4
+      ],
+      "radius": 6,
+      "strength": 0.64
+    },
+    {
+      "at": 26,
+      "towards": [
+        -6,
+        5,
+        -39
+      ],
+      "radius": 5,
+      "strength": 0.82
+    },
+    {
+      "at": 34,
+      "towards": [
+        -4.1,
+        0.2,
+        -15
+      ],
+      "radius": 5,
+      "strength": 0.58
+    },
+    {
+      "at": 46,
+      "towards": [
+        -13,
+        1.3,
+        -25
+      ],
+      "radius": 6,
+      "strength": 0.54
+    }
+  ],
+  "metal": {
+    "detail": "quality",
+    "economy": false,
+    "shelteredSun": true,
+    "percent": 100
+  },
+  "extent": [
+    1280,
+    720
+  ]
+}

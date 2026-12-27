@@ -1,0 +1,279 @@
+{
+  "license": "MIT",
+  "scope": "The Software includes the assets, meshes, textures, materials, recipes, source records, documentation and scripts of Thrum Assets.",
+  "reviewed": "2026-12-15",
+  "basis": {
+    "gemini-text": "Original text prompts with no source image. Google claims no ownership of output. https://ai.google.dev/gemini-api/terms",
+    "original-procedure": "Original geometry generated from scripts/stump.mjs using the listed maps.",
+    "blender-union": "Blender remesh of procedural windthrow or the listed stump. https://www.blender.org/about/license/",
+    "openai-text": "Original text prompt without source images. OpenAI assigns its rights in the output to the user to the extent allowed by law. https://openai.com/policies/terms-of-use/"
+  },
+  "sources": {
+    "bark": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e",
+      "record": "338573237402ca8526ebc43ae9cdabc7401db85c78d8002358b8e04fdf449476",
+      "inputs": []
+    },
+    "bough": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "168a06ae26d84787081fd3a0994106e261773ff61d8d77ecb4c74cf72a42c2a4",
+      "record": "e738499ec35e6d53ed514b38206f3f671a74111a1634662fe5b5e90564630986",
+      "inputs": []
+    },
+    "duff": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "7d651e45a07a40fbf9fa6391f1c128539b79b3e9a20553e446f9f4598d7ce495",
+      "record": "48ac908e0a982347d155395f0fe5d47862644a3a5f27130d3571b2664fed6b60",
+      "inputs": []
+    },
+    "fan": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "eccf271ceb73431dce7afd32d9cdbfb6edee303b72d765d516bb305aa11c9112",
+      "record": "a7eb77f24d2f46df7b111c2d309221b8c85b229dbf7b4bea3f2aa4c5b64ec62b",
+      "inputs": []
+    },
+    "gneiss": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "1ff937c2eb7c9ca67ee5cac7df7560559ea5c6d602c1fbeb8ebfdad5a4ac1725",
+      "record": "0b8223e5773a57f85bc319a02a3b792e2b56b5fc131beff5a5a634f9e83fc42c",
+      "inputs": []
+    },
+    "gravel": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "e975fe61a199e2cead747b4088b64cc9b79f2b7f63073c36cf96aa08c6de9bc0",
+      "record": "1c39a19d4be5a1513bc6c3f42cd308cfac0f4a1a10524eb5a9e43dad9458c0c8",
+      "inputs": []
+    },
+    "moss": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "13a13cf7536a48de3f992ae703b538a88d351be8d7d1b14d8938a36142b7909d",
+      "record": "43569c78639c889ebb76e7560152650a4314037ac13df62e52a4a75d23f3b1b2",
+      "inputs": []
+    },
+    "windbreak": {
+      "origin": "original-procedure",
+      "decision": "approved",
+      "sha256": "0bc90892abedf67e070f2ec370f37ff262625c2adf92db86fd772314e8c81288",
+      "record": "b60023a555222e56efef70a3a4ff85fad1559ecb45b40f2e81aad20e9d4b98d3",
+      "inputs": [
+        "bark",
+        "heartwood"
+      ],
+      "sidecar": "fa6a8af11397d1ecab4b092f9f81dffec4e65f2d902b9e8b7a7124b4bd8d1e0c"
+    },
+    "rush": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "be83c2e6fd6c6245df9eeeda27d239a71ab974a8460c40e6c67ba0fc136efb16",
+      "record": "b195e057f0ed0b7dd780d7d35d7cd11f7550729f648ef837e10370490033cca2",
+      "inputs": []
+    },
+    "sprig": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "50fc305816ac9c50be1544e0086eda442892b8859dbb6bc0ddc3ea9cc83990a7",
+      "record": "9d32a78a08780a1e74c66d48d823d6f21c29341a6d420e014ee5b4d271da7615",
+      "inputs": []
+    },
+    "meadow": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "ebeed89aefffef220341274d1a127b03ca46fd909c92ea0e45ba73cd5aa547fd",
+      "record": "1ad54066fc2957d27ed334c6768527551324efadf4091eee0dba3e514226a65d",
+      "inputs": []
+    },
+    "stipe": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "ecda52cb31f726771a866c270775eb5c4bb2cdcb9261353fda9d4938360d0728",
+      "record": "05e0bfe3d25563371a8d032754caf9c92a832bfe2e4deb6d2ba69e3b1059e675",
+      "inputs": []
+    },
+    "lamella": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "67ef7ff73af3c463f141fcd749e9a1ea887fccd25aa9783e9eb878f919e72f88",
+      "record": "3a35d051079d08a6554cff4ef554ee8e31b0cb682c37537d730c32859dcd830b",
+      "inputs": []
+    },
+    "pileus": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "b89bf0faea338e4a5c18a1525739a98cdc4c7916835fe12322031a6d260491d0",
+      "record": "5630c03f38ba911c55893f0e1e8231f49f728f961aca8e77b48aadb1c83b7541",
+      "inputs": []
+    },
+    "heartwood": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "73e71d96b6432fd3991e2d084985b50326ccf1613540b4a30e10a89295c93e10",
+      "record": "fc8af9209dac3f72c32097cc76e99faf72353cf048ead6a6ebe38aef95a0012e",
+      "inputs": []
+    },
+    "wax": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "9c1ae5c552746933871ad5b531eb3f22b85dd491aedf8e89fda637535ddb02c9",
+      "record": "89703875a7fd92dd6b8a66d16232bff6535ab23f6d4dfd0a8ac046d5f3a8e388",
+      "inputs": []
+    },
+    "salal": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+      "record": "b2d7f874d689c8356b2dd29fde500d954b6c94bfb6e9bef26ca7249ee72cc3e0",
+      "inputs": []
+    },
+    "needles": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "8331a7606a9e1e6fef8720923de881d9841a6d8320b7930d1880f5c6c3b8d31d",
+      "record": "92e56f5b78e540df686ee257bd29ed7e63340722ef1274e22d4c20bd3149949f",
+      "inputs": []
+    },
+    "willow": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+      "record": "2204f9d64d55069ffd533925016065f1e0ce996fe0cbeed56713d1ee25e2fd8f",
+      "inputs": []
+    },
+    "drift": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "18a0fef653a9e593daee6948a99d032b9e3f2632c12e25485aad9525a46c7825",
+      "record": "8477ce6fd30a84251061f4461bd750f24f7578588c9715025c7006956167abf6",
+      "inputs": []
+    },
+    "windthrow-4-union": {
+      "origin": "blender-union",
+      "decision": "approved",
+      "sha256": "3e16f2694f25feaa9153d1c61599d7def05636862bf36b27425955fdf2945c5f",
+      "record": "f954767360af02ae5911f45284030a893fcd107e508f8a99e630e8d581cdf0a0",
+      "inputs": []
+    },
+    "windthrow-5-union": {
+      "origin": "blender-union",
+      "decision": "approved",
+      "sha256": "c17728d248fcb62e2cb1672f60daa37ea96cc4733cc64d5cf622866166c06c42",
+      "record": "12ec083f5e34041865e78b3dbf60a4d6a2cdca3ce158443efa57333807a739e7",
+      "inputs": []
+    },
+    "riverstone": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "eefea43e1de9829442d199d3cbf0ae8d0d5d4148c1defda78b8557cb284cf5e9",
+      "record": "d9341b232cb89081940fef3b25a2b8db2d509ad905ad7403d0b606af9ca6f3f4",
+      "inputs": []
+    },
+    "swordpair": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "40be2fd54e3b1f68deda6c5f5729585cd0d79dcb7c5355f2498e51ace0993b44",
+      "record": "cb298c6585833ac699ab00ff8994c6d5982f39d42080ddc95523c88df0cb7d06",
+      "inputs": []
+    },
+    "maple": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+      "record": "700960ea59d67b5d016ea00bce1114c82b35259cbcc0400a497c85dde5c6f3ae",
+      "inputs": []
+    },
+    "tread": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "a69b449424ed56850c0e3e44d4f98ab15e255cee0a6a5bf768e87184ab9a3649",
+      "record": "48e0e8c21f85ce0fc630c6674725a64a20ee907f1461521738cf9ab292fe6802",
+      "inputs": []
+    },
+    "shingle": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "3db005ab73c89f74bb69e5794deb3cdb1a52cd318ee4918ec32c8c90d84dc4ac",
+      "record": "92391a0a3d2ffcb02a203696053fcaef0865ab5666d6e9a1d9675885ec814b8b",
+      "inputs": []
+    },
+    "alluvial": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "5e0780d6cf64082b165c1ca27f4ee1fdb51af7702459bc5dd2d101f58fbc0cb0",
+      "record": "4e2953db5eab3774bbefe7fe5cd7aeeb686354af8ff594df6e30da3dee0fc1f3",
+      "inputs": []
+    },
+    "flush": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "9711c2de8b585f41361aef5b50cc4fea41bc567d6c4a1ced5e760ed7e5f74aa6",
+      "record": "61287df15d0b8d2cf2d409f7c77e23c3c6d19b7082b9ea150fc9878a91dd55a4",
+      "inputs": []
+    },
+    "patina": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "b4cfa0644f68e5e16ac101b0e8c5f8ccdb32d408d3d55a118aad63b5d93f994f",
+      "record": "ba5bdf4b25ac7f96dbe982bbaeedb5aafc67750145e1f72517615075e0167c8e",
+      "inputs": []
+    },
+    "notch": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "953db068471f8a92d0b0f32c58612830d1ab4acd36cd82aa758f3b414bceba35",
+      "record": "597d877360855f007374fe73d5f8f22fe98cd92a014763b05be20ff484a5dce3",
+      "inputs": []
+    },
+    "basalt": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "af21fc46dcb1e2992bcddad337c2391c957d579e4e0f342e0898c65726b9bcf3",
+      "record": "a85ff4a020c5ce6ff8a2bb691d7a42513be9e6a043609370ffda3d0e453304a4",
+      "inputs": []
+    },
+    "cleft": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "503af4761bfa5839a3dcfa19cde2112862d94633e5da6ecb024b7edfa7644f13",
+      "record": "709933075d5e57a4ec6539f208f6e71a0f07d62cbfa3c560bcdd7522c9f90a9a",
+      "inputs": []
+    },
+    "lupine": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "0b747c7213b0503c4ca3d0b91b7af34816521288b3cfadbf2ef403b26af7a368",
+      "record": "69655100f96c69b45647eb137d81cafe1dcc86ba5f81487d3a2f9051c6254155",
+      "inputs": []
+    },
+    "sedge": {
+      "origin": "gemini-text",
+      "decision": "approved",
+      "sha256": "ae90754ceb52cbd0cc0e361b5d987b2205b507aaa0c3c377795da236b6b4737d",
+      "record": "8454b294addf561b7a6a40b335c5ef09d15f706b9b15688a040a0ccb9f36190d",
+      "inputs": []
+    },
+    "stump-0-union": {
+      "origin": "blender-union",
+      "decision": "approved",
+      "sha256": "ba6004e6a31dae18384e66face2347792fb7871694a9c03eb95df13da5cec574",
+      "record": "8c68f7448d23e0930501a0aa4d7ae4821bf5fbfe5705c20432e5ae5f5364c67d",
+      "inputs": [
+        "windbreak"
+      ]
+    },
+    "beavertail": {
+      "origin": "openai-text",
+      "decision": "approved",
+      "reviewed": "2026-12-27",
+      "sha256": "a61ccaa0ad024364ccd84c947ce9c18592b3d1bb1c7505f6205f59bbe6c4c531",
+      "record": "a7adbe300f01853660269545af509766ed4c8765f6f6d03fc847e25675ac1921",
+      "inputs": []
+    }
+  }
+}

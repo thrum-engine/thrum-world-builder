@@ -1,0 +1,94 @@
+{
+  "seed": 27189,
+  "description": "Douglas fir stand, metres. Profiles are art direction for growth and competition, not age measurements.",
+  "forms": [
+    {
+      "role": "bank",
+      "height": 17.2,
+      "radius": 0.302,
+      "reach": 3.72,
+      "crown": 0.205,
+      "rings": 24,
+      "lean": 0.042,
+      "gaps": 0.16,
+      "sun": 0.8
+    },
+    {
+      "role": "shade",
+      "height": 21.5,
+      "radius": 0.294,
+      "reach": 3.12,
+      "crown": 0.421,
+      "rings": 25,
+      "lean": 0.018,
+      "gaps": 0.23,
+      "sun": 0.46
+    },
+    {
+      "role": "veteran",
+      "height": 27.8,
+      "radius": 0.595,
+      "reach": 5.4,
+      "crown": 0.31,
+      "rings": 25,
+      "lean": 0.027,
+      "gaps": 0.29,
+      "sun": 0.75
+    },
+    {
+      "role": "edge",
+      "height": 12.3,
+      "radius": 0.218,
+      "reach": 3.2,
+      "crown": 0.105,
+      "rings": 19,
+      "lean": 0.034,
+      "gaps": 0.11,
+      "sun": 0.85
+    },
+    {
+      "role": "young",
+      "height": 5.8,
+      "radius": 0.094,
+      "reach": 1.55,
+      "crown": 0.051,
+      "rings": 13,
+      "lean": 0.047,
+      "gaps": 0.07,
+      "sun": 0.72
+    },
+    {
+      "role": "sapling",
+      "height": 2.16,
+      "radius": 0.037,
+      "reach": 0.88,
+      "crown": 0.07,
+      "rings": 7,
+      "lean": 0.062,
+      "gaps": 0.14,
+      "sun": 0.92
+    },
+    {
+      "role": "snag",
+      "height": 15.5,
+      "radius": 0.279,
+      "reach": 2.12,
+      "crown": 0.23,
+      "rings": 15,
+      "lean": 0.09,
+      "gaps": 1,
+      "sun": 0.32
+    },
+    {
+      "role": "lean",
+      "height": 18.9,
+      "radius": 0.38,
+      "reach": 4.08,
+      "crown": 0.171,
+      "rings": 22,
+      "lean": 0.084,
+      "gaps": 0.17,
+      "sun": 1
+    }
+  ]
+}

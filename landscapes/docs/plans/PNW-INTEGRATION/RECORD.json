@@ -1,0 +1,219 @@
+{
+  "module": "PNW-INTEGRATION",
+  "adopted": true,
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/PNW-INTEGRATION/design-review.md",
+    "commit": "c13765352c60e48cb9701facf7bb72e605a15999",
+    "hash": "3c1bf5a6495920b77a3cb619d464b5c5538c81291f7e09a4c80d6226de134d23",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 4610933,
+      "output": 98669,
+      "turns": 1
+    },
+    "at": "2026-12-27T08:49:21Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "584134fe98a9d5a52b6a84e73a87bbc01a162c03dca11d641014d4a67d2ed6a4",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "935bc73f06a64d76b122096ee763fb8a86284a8b",
+          "review": ".orchestrate/evidence/PNW-INTEGRATION/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass"
+          },
+          "summary": "WP1 passes: [verify-pnw-integration.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/verify-pnw-integration.mjs) builds, checks, delivers, and renders an isolated scratch Thrum project on native Mac Metal with all 21 Pacific Northwest botanical species and `projection.inSitu` enabled in River Bend alongside unmodified Cinder Reach, leaving `examples/`, `../thrum-engine`, MIT provenance, and `npm test` speed untouched. Independent cold Thrum Metal verification on commit `935bc73f06a6` confirms strict budget compliance (`63.01 / 64.00 MiB` shared kit mesh, `67.43 / 96.00 MiB` total mesh with `4.43 MiB` `inSitu`, and `63.86 / 64.00 MiB` study `ASTC4x4` payload on River Bend; `8.94 MiB` mesh and `56.87 / 64.00 MiB` `ASTC4x4` on Cinder Reach), positive world and resident study counts for all 21 botanical species, and passing **species gate** runs across all 7 tessellation-tuned **species modules**. Side-by-side visual inspection of all 7 freshly captured golden-hour River Bend stills and all 5 default-daylight Cinder Reach stills (plus 1:1 full-resolution crops) against [bank-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/bank-metal.png), [host-after-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/host-after-metal.png), [cinder-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/cinder-metal.png), and the **gold references** passes every checklist line with zero Must Fix findings and two verified Suggestions.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 7777606,
+            "output": 72998,
+            "turns": 1
+          },
+          "at": "2026-12-27T04:21:39Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The design review of PNW-INTEGRATION at .orchestrate/evidence/PNW-INTEGRATION/design-review.md asked for changes, with i",
+        "at": "2026-12-26T21:43:50Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "a3061caea2399d14390560ef183598a4c2bc185e",
+        "checked": "a3061caea2399d14390560ef183598a4c2bc185e",
+        "at": "2026-12-27T03:51:50Z",
+        "reused": [
+          "WP1.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 27097972,
+          "output": 158830,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 27097972,
+          "output": 158830,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "935bc73f06a64d76b122096ee763fb8a86284a8b",
+        "review": ".orchestrate/evidence/PNW-INTEGRATION/WP1-review.md",
+        "checked": "a3061caea2399d14390560ef183598a4c2bc185e",
+        "at": "2026-12-27T04:21:39Z"
+      }
+    },
+    "WP2": {
+      "definitions": "73b1e15c9476295b8fd0d9687c2d62d8282cf49b1efac3b83e630351dcec54b3",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "3579d48f08609995d827a51901cd2918a75234c9",
+          "review": ".orchestrate/evidence/PNW-INTEGRATION/WP2-review.md",
+          "items": {
+            "WP2.1": "pass",
+            "WP2.2": "pass",
+            "WP2.3": "pass"
+          },
+          "summary": "WP2 passes: with all 13 Pacific Northwest **species modules** upgraded onto dedicated `512\u00d7512` POT MIT cutout **atlas groups** (`<id>.cutout.png`) and `pnw-leaves` completely eliminated from River Bend, [publish-asset.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/publish-asset.mjs) exports valid ready-to-use MIT kits for `ladyfern`, `deerfern`, `polypore`, and `cushionmoss`, and [verify-pnw-integration.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/verify-pnw-integration.mjs) builds, checks, delivers, and renders an isolated scratch Thrum project on native Mac Metal without mutating `examples/`, `../thrum-engine`, MIT provenance, or `npm test` speed. Independent cold Thrum Metal verification on commit `3579d48f0860` (builder tip `2414ba571004`, engine `d947b9d449db`, `modified: false`) confirms strict device and cell budget compliance (`63.81 / 64.00 MiB` shared-kit mesh, `68.25 / 96.00 MiB` total mesh including `4.43 MiB` `inSitu` with `polypore: 1` and `cushionmoss: 4` nurse flora, and `63.86 / 64.00 MiB` cooked study `ASTC4x4` payload on 21-species River Bend; `8.94 MiB` mesh and `56.87 / 64.00 MiB` `ASTC4x4` on unmodified Cinder Reach), positive placed and resident study counts for all 21 botanical species, and passing `--max-detached 0` **species gate** runs across all 4 newly upgraded species. Side-by-side inspection of all 7 freshly captured golden-hour River Bend stills, all 5 default-daylight Cinder Reach stills, and 7 full-resolution 1:1 crops against [bank-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/bank-metal.png), [host-after-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/host-after-metal.png), [cinder-metal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/images/cinder-metal.png), and the **gold references** passes every checklist line with zero Must Fix findings and three verified Suggestions.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 7447952,
+            "output": 80459,
+            "turns": 1
+          },
+          "at": "2026-12-27T10:50:04Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The owner added to docs/plans/VISION.md on 2026-12-27: \"Let's get the remaining pnw species in\". Plan the final 4 Pacifi",
+        "at": "2026-12-27T08:38:22Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "2414ba5710043101b7f645c718d3c853bd2e87a8",
+        "checked": "2414ba5710043101b7f645c718d3c853bd2e87a8",
+        "at": "2026-12-27T10:26:21Z",
+        "reused": [
+          "WP2.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 3219361,
+          "output": 42171,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 3219361,
+          "output": 42171,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "3579d48f08609995d827a51901cd2918a75234c9",
+        "review": ".orchestrate/evidence/PNW-INTEGRATION/WP2-review.md",
+        "checked": "2414ba5710043101b7f645c718d3c853bd2e87a8",
+        "at": "2026-12-27T10:50:04Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "The design review of PNW-INTEGRATION at .orchestrate/evidence/PNW-INTEGRATION/design-review.md asked for changes, with its 3 Must Fix findings.",
+      "at": "2026-12-26T21:43:50Z"
+    },
+    {
+      "task": "The owner added to docs/plans/VISION.md on 2026-12-27: \"Let's get the remaining pnw species in\". Plan the final 4 Pacific Northwest SPECIES modules (LADYFERN, DEERFERN, POLYPORE, CUSHIONMOSS) so two Antigravity builders can build them in parallel to the same AAA craft bar as the 9 completed species, plus a follow-up integration work package PNW-INTEGRATION:WP2 to re-verify the full 21-species River Bend and Cinder Reach worlds on Thrum Metal.\n\nScope to add (leave all 9 finished species modules, SPECIES-PIPELINE, and PNW-INTEGRATION:WP1 untouched):\n1. Add 4 parallel modules to docs/plans/ARCHITECTURE.md and docs/plans/{LADYFERN,DEERFERN,POLYPORE,CUSHIONMOSS}/ (DESIGN.md, PLAN.md, DONE.json, LOG.md), each with WP1 depending on SPECIES-PIPELINE:WP1 (already Done) and strictly isolated to factory/scripts/grove/species/<id>.mjs:\n   - LADYFERN (factory/scripts/grove/species/ladyfern.mjs \u2014 Athyrium filix-femina): delicate lacy doubly-pinnate bright yellow-green arching fronds on slender 3D stipes/rachises emerging from a grounded dark scaly rhizome crown; moves off pnw-leaves slot 6 onto a required dedicated 512x512 POT MIT photographic cutout atlas group (ladyfern-leaves, ladyfern.cutout.png, blockMips: 349525).\n   - DEERFERN (factory/scripts/grove/species/deerfern.mjs \u2014 Struthiopteris spicant): true dimorphic evergreen woodland fern \u2014 spreading outer rosette of glossy dark-green ladder-pinnate sterile fronds paired with taller erect central spore-bearing fertile fronds (narrow skeletal pinnae on dark wiry 3D rachises) from a grounded scaly basal crown; moves off pnw-leaves slot 7 onto a required dedicated 512x512 POT MIT photographic cutout atlas group (deerfern-leaves, deerfern.cutout.png, blockMips: 349525).\n   - POLYPORE (factory/scripts/grove/species/polypore.mjs \u2014 Fomitopsis pinicola): real sculpted 3D tiered hoof-shaped perennial bracket fungus shelves (layer: 'epiphyte', wind: 0) with concentric growth furrows, resinous dark mahogany-charcoal upper crust, signature lacquer-red-orange marginal belt, pale creamy-white rounded growing rim, and fine creamy-buff pored hymenium underside; required dedicated MIT photographic cutout atlas group (512x512 or 256x256 POT, blockMips <= 349525, windGrid: 0) derived from MIT sources in factory/environments/grove/sources/ (e.g., pileus, lamella, wax, bark, drift).\n   - CUSHIONMOSS (factory/scripts/grove/species/cushionmoss.mjs \u2014 Hylocomium splendens): lush multi-layered velvety bright-to-emerald-green bryophyte cushions with MIT photographic moss micro-texture (e.g., moss, salal, flush, patina) plus real 3D feathery gametophyte tufts/fronds and delicate 3D upright sporophyte setae/capsules grounded cleanly onto rocks, roots, and nurse logs; required dedicated MIT photographic cutout atlas group (512x512 or 256x256 POT, blockMips <= 349525).\n2. Add WP2 to docs/plans/PNW-INTEGRATION/ (depends_on: [\"LADYFERN:WP1\", \"DEERFERN:WP1\", \"POLYPORE:WP1\", \"CUSHIONMOSS:WP1\"]) reusing verify-pnw-integration.mjs to re-verify 21-species River Bend (now with all 13 upgraded SPECIES modules and pnw-leaves eliminated from River Bend) and unmodified Cinder Reach on native Thrum Metal within 64.00 MiB ASTC4x4, 64.00 MiB shared kit mesh, and 96.00 MiB total mesh, 0 clipped pixels, flow: true.\n\nVerified codebase and budget constraints to encode directly in the designs and DONE.json items so they pass design review cleanly:\n- Texture budget win: ladyfern and deerfern are currently the ONLY two species left referencing pnw-leaves (1024x1024, 1.333 MiB ASTC4x4 + 0.083 MiB breeze = 1.42 MiB). Moving both to dedicated 512x512 atlases drops pnw-leaves from River Bend, freeing ~0.58 MiB ASTC4x4 to comfortably absorb polypore and cushionmoss inside 64.00 MiB ASTC4x4.\n- Shared-kit mesh headroom (critical): River Bend sharedMeshBytes on main is currently 63.01 / 64.00 MiB (1,013 KiB remaining under examples/grove.json Chrome 64 MiB cap), and the 4 current placeholders total 293.2 KiB (ladyfern 80.7, deerfern 102.8, polypore 76.8, cushionmoss 32.9 KiB). Cap total serialized quantized glTF mesh bytes (all variants x 3 LODs combined) in each module's DESIGN.md and WP1.4: LADYFERN <= 360 KiB (9 models), DEERFERN <= 360 KiB (9 models), POLYPORE <= 280 KiB (6 models), CUSHIONMOSS <= 280 KiB (6 models) so net delta stays <= +987 KiB and River Bend stays <= 64.00 MiB without retuning sibling species. Keep spec.estMeshKiB compatible with planPalette() tests in botanical-archetypes.test.mjs.\n- in-situ.mjs nurse-flora contract: factory/scripts/grove/in-situ.mjs:770-795 (growInSituNurseFlora) calls growSpecies(kind, variant, 0) with env === undefined, rotates polypore to face outward +Z along surfaceNormal, and drapes cushionmoss via wy = env.surface(wx, wz) + py. Require POLYPORE and CUSHIONMOSS designs and WP1.1 checks to verify growSpecies(id, v, 0) works with env === undefined and passes growInSituNurseFlora() cleanly (polypore shelves projecting cleanly along +Z from a grounded z \u2248 0 attachment heel; cushionmoss hugging y \u2248 0 smoothly for surface draping).\n- Gate & review contracts: require each species' dedicated MIT cutout atlas group at spec.atlas[0] using bare inputs.json MIT source keys (no .png suffix); name all 3 model.tags.inspect close-up cameras explicitly inside macro-inspect.mjs's inspect.slice(0, 3) limit; pass --max-detached 0 in WP1.1.check (matching botanical-archetypes.test.mjs:146); use accurate non-woody anatomy terms (no woody collared-fork boilerplate on ferns, fungi, or moss); keep WP1.4.ask sub-questions locally judgeable from the module diff (MIT sources, isolated to species/<id>.mjs, atlas POT & total mesh KiB caps, zero edits to sibling species / shared pipeline / ../thrum-engine); align terms with docs/plans/GLOSSARY.md; keep fixed 64 MiB ASTC4x4 / 64 MiB shared mesh / 96 MiB total mesh budgets, MIT-only sources, and unmodified examples/ and ../thrum-engine.",
+      "at": "2026-12-27T08:38:22Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-27T08:38:22Z"
+  },
+  "design_history": [
+    {
+      "verdict": "changes",
+      "review": ".orchestrate/evidence/PNW-INTEGRATION/design-review-1.md",
+      "commit": "d475685d3812c37fab1f40dec53f237585b1bfe9",
+      "hash": "ffd4221e3c98816a3ffec1cb96653834de759ac71f07148955db733da6849d0a",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 4946191,
+        "output": 88036,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:32:28Z"
+    },
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/PNW-INTEGRATION/design-review-2.md",
+      "commit": "6b77b47ec4894871627881c21869ec7ed91299fd",
+      "hash": "2ce313016893844151e418da559f9574e1cad75e64eba123fa53f9d86a3f25d3",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 10046441,
+        "output": 102214,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:59:34Z",
+      "items_owed": [
+        "WP2"
+      ]
+    }
+  ]
+}

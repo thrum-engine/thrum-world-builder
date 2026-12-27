@@ -1,0 +1,265 @@
+{
+  "id": "river-bend",
+  "name": "River Bend",
+  "terrain": "world.json",
+  "seed": 17971,
+  "canopy": "fir",
+  "understory": {
+    "willow": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "fern": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "sorrel": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "salal": [
+      0,
+      1,
+      2
+    ],
+    "tuft": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "flower": [
+      0,
+      1
+    ],
+    "litter": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      9,
+      10,
+      11
+    ],
+    "rock": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "windthrow": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "stump": [
+      0
+    ],
+    "maple": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "forest": {
+    "density": 0.9,
+    "maturity": 0.64,
+    "spacing": 4.65,
+    "disturbance": {
+      "spacing": 32,
+      "radius": 10.8,
+      "bearing": 18,
+      "recovery": 0.31
+    }
+  },
+  "floor": {
+    "density": {
+      "willow": 0.63,
+      "fern": 0.57,
+      "sorrel": 13.6,
+      "salal": 0.39,
+      "tuft": 9.16,
+      "flower": 0.56,
+      "litter": 2.1,
+      "rock": 33,
+      "windthrow": 0.0048,
+      "stump": 0.009,
+      "maple": 0.034
+    },
+    "sediment": "bars"
+  },
+  "patch": [
+    13,
+    0,
+    33,
+    20
+  ],
+  "walk": [
+    18,
+    -22
+  ],
+  "marks": [
+    {
+      "name": "Shingle",
+      "x": -10,
+      "z": -30,
+      "yaw": 62,
+      "pitch": -25,
+      "height": 1.65
+    },
+    {
+      "name": "Woodland",
+      "x": 23,
+      "z": 18,
+      "yaw": 49,
+      "pitch": -19,
+      "height": 1.65
+    },
+    {
+      "name": "Bank",
+      "x": 26.3,
+      "z": 18.7,
+      "yaw": 25,
+      "pitch": -18,
+      "height": 1.55
+    },
+    {
+      "name": "Turn",
+      "x": 24.6,
+      "z": 2,
+      "yaw": -61,
+      "pitch": 2,
+      "height": 1.65
+    },
+    {
+      "name": "Bend",
+      "x": 19.2,
+      "z": -3.6,
+      "height": 1.55,
+      "yaw": -29,
+      "pitch": 6.3
+    }
+  ],
+  "sky": {
+    "azimuth": -25,
+    "altitude": 10,
+    "light": [
+      1,
+      0.59,
+      0.3
+    ],
+    "horizon": [
+      1,
+      0.43,
+      0.207
+    ],
+    "upper": [
+      0.255,
+      0.34,
+      0.52
+    ],
+    "mist": [
+      0.395,
+      0.294,
+      0.307
+    ],
+    "water": [
+      0.028,
+      0.051,
+      0.056
+    ],
+    "air": 0.0062
+  },
+  "ground": {
+    "resolution": 8,
+    "drift": 1,
+    "outcrops": 0.84,
+    "sweep": 1.19,
+    "wrack": 1.04,
+    "relief": 1,
+    "cell": 32,
+    "weathering": 0.94,
+    "armour": {
+      "coarse": 1,
+      "scale": 1.04
+    }
+  },
+  "trial": "stand-trial.json",
+  "climate": {
+    "moisture": 0.045,
+    "cover": 1,
+    "sun": 188
+  },
+  "hinterland": {
+    "height": 583,
+    "strike": 13,
+    "snowline": 296,
+    "downstream": 0.357,
+    "woods": {
+      "treeline": 140,
+      "density": 0.9,
+      "reach": 296,
+      "spacing": 7.6
+    }
+  },
+  "materials": {
+    "layers": {
+      "duff": {
+        "source": "tread",
+        "gain": 0.835,
+        "depth": 0.97,
+        "roughness": 0.881
+      },
+      "gravel": {
+        "source": "shingle",
+        "gain": 0.945,
+        "depth": 1.04,
+        "roughness": 0.8
+      }
+    }
+  },
+  "strata": {
+    "strength": 1.19,
+    "above": 28,
+    "strike": -14,
+    "dip": 27.5,
+    "spacing": 9.1,
+    "cycles": 3,
+    "talus": {
+      "passes": 12,
+      "resistance": 1.08,
+      "runoff": 1.08
+    },
+    "fracture": 1.28
+  },
+  "shoals": [
+    {
+      "id": "shallows",
+      "between": [
+        -32,
+        17
+      ]
+    }
+  ]
+}

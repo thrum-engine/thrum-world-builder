@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thrum · Sculpt review</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="review.css">
+<link rel="stylesheet" href="workspace.css">
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/","/82-references/state.js":"/references/state.js"}}</script>
+<header>
+<b>THRUM</b>
+<button id="project" aria-haspopup="dialog" title="Choose a project or open the archive">Studies</button>
+<nav id="destinations" aria-label="Review area" hidden></nav>
+<a id="backToWork" hidden>Body steps</a>
+<div class="mainActions">
+<button id="markHere" title="Mark a spot to share (M)" data-icon="pin" aria-label="Mark a spot" hidden>Mark</button>
+<button id="copy" data-icon="link" aria-label="Copy link" title="Copy this exact view">Copy link</button>
+</div>
+</header>
+<dialog id="library" aria-labelledby="libraryTitle">
+<div class="dialogBar"><strong id="libraryTitle">Review library</strong>
+<form method="dialog"><button class="icon" aria-label="Close library" data-icon="close"></button></form></div>
+<section id="projects"></section>
+<div class="libraryLinks">
+<a href="/compare/?view=front&amp;joined=">Head studies ↗</a><a href="/references/">Reference gallery ↗</a>
+<a href="?guide=1">Phase 1 findings ↗</a>
+</div>
+<details id="archive"><summary>Study archive</summary>
+<input type="search" id="searchStudies" aria-label="Filter studies" placeholder="Find a subject or study">
+<nav id="subjects" aria-label="Studies"></nav>
+</details>
+</dialog>
+<dialog id="guide" aria-labelledby="guideTitle">
+<form method="dialog"><button aria-label="Close findings">Close</button></form>
+<h2 id="guideTitle">1.4 &nbsp; What generalises?</h2>
+<p>One solver can recover rough exteriors. Hidden connections need another view or an explicit assumption.</p>
+<section id="cases"></section>
+<p>Each comparison opens the measured builds. Only pairs available in this local cache appear here.</p>
+</dialog>
+<p id="error" role="alert" hidden></p>
+<main hidden>
+<section id="sequence" hidden aria-label="Ordered view history">
+<nav id="commits" aria-label="Inspect an added view"></nav>
+<div id="lock"><strong id="lockState"></strong> <span id="gain"></span>
+<details id="limit" hidden><summary></summary><span></span></details>
+<a id="native" hidden>Original pixels ↗</a></div>
+</section>
+<div class="tools">
+<select id="history" aria-label="View older camera sets"></select>
+<nav id="modes" aria-label="Display mode"></nav>
+<label>Light <input type="range" min="-180" max="180" id="light"></label>
+<button id="mark">Mark a spot</button><button id="reset">Reset view</button>
+</div>
+<section id="cards">
+<article><div><strong id="sourceTitle">Reference</strong>
+<select id="source" aria-label="Evidence"><option value="source">Colour</option><option value="mask">Mask</option><option value="depth">Depth</option><option value="normal">Normals</option></select>
+</div><figure><img id="image" draggable="false" alt="Registered evidence"><i></i></figure><p id="camera"></p></article>
+<article><div><strong>A</strong><select id="a" aria-label="Build A"></select><a id="keyA" target="_blank" rel="noopener"></a></div>
+<figure><canvas></canvas><i></i></figure><p id="statsA"></p></article>
+<article><div><strong>B</strong><select id="b" aria-label="Build B"></select><a id="keyB" target="_blank" rel="noopener"></a></div>
+<figure><canvas></canvas><i></i></figure><p id="statsB"></p></article>
+</section>
+<nav id="angles" aria-label="Registered cameras"></nav>
+<div class="tools hint"><span id="status" role="status"></span><span id="legend"></span></div>
+<div class="tools" id="annotation" hidden>
+<span id="pixel" title="Zero-based source image coordinates"></span>
+<label>Observation <input id="note" maxlength="220" placeholder="What is visible?"></label>
+<label>Possible cause <input id="cause" maxlength="220" placeholder="What might explain it?"></label>
+<button id="clear">Clear mark</button></div>
+<section id="facts"><div id="factsSource"></div><div id="factsA"></div><div id="factsB"></div></section>
+<details><summary>Measurements and export records</summary><p id="detail"></p>
+<div id="exports"></div></details>
+</main>
+<template id="workspace">
+<section id="desk" aria-label="Character review">
+  <div id="rail">
+    <nav id="regionLinks" aria-label="Zoom to body area" hidden></nav>
+    <select id="regionChoice" aria-label="Zoom to body area" hidden></select>
+    <div id="pager">
+      <button id="backStep" aria-label="Previous step" title="Previous step (←)" class="icon" data-icon="left"></button>
+      <div id="stageTitle"><small id="stageCount"></small><strong id="stageName"></strong></div>
+      <button id="nextStep" aria-label="Next step" title="Next step (→)" class="icon" data-icon="right"></button>
+    </div>
+    <div class="barGroup" id="viewTools">
+      <button id="cameraPicker" aria-haspopup="dialog" title="Choose a viewing angle" data-icon="camera"></button>
+      <button id="focusPicker" aria-haspopup="dialog" title="Zoom to a region" data-icon="focus">Focus</button>
+    </div>
+    <div class="barGroup" id="zoomTools">
+      <button id="zoomOut" aria-label="Zoom out" class="icon" title="Zoom out (−)" data-icon="minus"></button>
+      <button id="fit" aria-label="Fit and reset the angle" title="Fit the photograph and reset the viewing angle (F)">Fit</button>
+      <button id="zoomIn" aria-label="Zoom in" class="icon" title="Zoom in (+)" data-icon="plus"></button>
+    </div>
+    <button id="detailsOpen" data-icon="info" aria-haspopup="dialog" aria-label="View details" title="Evidence and measurements">Details</button>
+  </div>
+  <div id="pair">
+    <section class="pane" id="referencePane" aria-label="Reference">
+      <div class="paneTitle"><strong id="labelLeft">Reference</strong>
+        <select id="mapChoice" aria-label="Map to inspect" hidden></select>
+        <nav id="leftModes" aria-label="Reference display"></nav>
+      </div>
+      <figure aria-label="Reference image" tabindex="0">
+        <img id="photo" alt="Registered reference" draggable="false">
+        <canvas aria-label="Previous sculpt" hidden></canvas><i></i>
+      </figure>
+      <div class="footline"><span id="imageInfo"></span>
+        <nav id="processing" aria-label="Processing stage" hidden>
+          <button data-layer="model" title="All values returned by the model">Model output</button>
+          <button data-layer="preview" title="Mask for display only">Preview</button>
+          <button data-layer="fit" title="Arrays used by the fitter">Sculpt input</button>
+        </nav>
+        <button id="clearLayer" hidden></button>
+        <select id="leftMap" aria-label="Compare with a different sensor on the left" hidden></select>
+        <select id="leftTrial" aria-label="Compare with a different sculpt on the left" hidden></select>
+        <button id="actual" title="Zoom to original pixels" aria-label="Show original at one to one" data-icon="expand">1∶1</button>
+      </div>
+    </section>
+    <section class="pane" id="resultPane" aria-label="Review result">
+      <div class="paneTitle"><strong id="labelRight">Sculpt</strong>
+        <select id="refMap" aria-label="Reference prediction" hidden></select>
+        <nav id="rightModes" aria-label="Sculpt display"></nav>
+        <button id="otherModes" aria-haspopup="dialog" class="icon" aria-label="More sculpt views" title="More sculpt views" data-icon="more"></button>
+      </div>
+      <figure aria-label="Current sculpt" tabindex="0">
+        <img id="otherImage" alt="Estimated field" draggable="false" hidden>
+        <canvas aria-label="Current sculpt"></canvas>
+        <canvas id="modelDisplay" aria-label="Model prediction in the sculpt display convention" hidden></canvas><i></i>
+      </figure>
+      <div class="footline">
+        <span id="resultInfo"></span>
+        <nav id="refControls" aria-label="Reference display" hidden>
+          <button id="refPhoto" title="Clip the display to the full-resolution photo">Photo mask</button>
+          <button id="refOriginal" title="Include all predicted pixels, including the background">Unmasked</button>
+          <button id="refActual" title="One prediction pixel per screen pixel">1∶1</button>
+        </nav>
+        <button id="sectionOpen" aria-haspopup="dialog" title="Depth profile through your mark or the centre of this view" hidden>Section</button>
+        <nav id="mapStage" aria-label="Map stage" hidden>
+          <button id="prediction" title="Prediction from the whole image">Full<span> frame</span></button>
+          <button id="localMap" title="Prediction from a crop of this same image">Crop</button>
+          <button id="alignedMap" title="Apply the single rotation used to fit this crop" hidden>Aligned</button>
+          <button id="conflict" title="Where the two predicted normals differ by more than ten degrees" hidden>Conflict</button>
+          <button id="fitInput" title="Registered map used to score this view">Target</button>
+          <button id="maskMap" hidden title="Show the earlier filtered map. This leaves the sculpt and scoring unchanged.">Mask</button>
+          <select id="displayMask" aria-label="Prediction visibility" hidden>
+            <option value="photo">Photo mask</option>
+            <option value="score">Scored only</option>
+            <option value="all">Unmasked</option>
+            <option value="margin" disabled hidden>Edge check</option>
+            <option value="legacy" disabled hidden>Old preview</option>
+          </select>
+        </nav>
+        <nav id="threshold" aria-label="Error tolerance" hidden></nav>
+        <button id="added" title="Highlight the triangles added at this step (A)" data-icon="changes">New area</button>
+        <button id="lighting" title="Adjust the light on the clay" aria-label="Lighting" class="icon" data-icon="light" aria-haspopup="dialog"></button>
+      </div>
+    </section>
+    <div id="loadState" role="status" hidden></div>
+  </div>
+  <div id="mapLine" hidden><span id="mapSize"></span><span id="mapNote"></span><button id="compareMap" hidden>Compare original</button></div>
+  <div id="markerTools" hidden>
+    <strong id="where"></strong>
+    <button id="trace" hidden></button>
+    <input id="observation" maxlength="220" aria-label="Observation" placeholder="Describe the issue at this spot">
+    <input id="hypothesis" maxlength="220" aria-label="Possible cause" placeholder="Possible cause (optional)">
+    <button id="removeNote" class="icon" aria-label="Remove mark" title="Remove mark" data-icon="close"></button>
+  </div>
+  <div id="stripHead">
+    <strong id="stripLabel">Build steps</strong>
+    <button id="mapHelp" hidden aria-haspopup="dialog" title="Understand the maps and compare the same points">Read maps</button>
+    <button id="edgeCheck" hidden title="Trace the outline on the photo or prediction">Edge check</button>
+    <select id="edgeChoice" aria-label="Trace outline from" hidden>
+      <option value="photo">Photo edge</option>
+      <option value="previous">Old mask</option>
+      <option value="sculpt">Sculpt edge</option>
+    </select>
+    <span id="stepInfo"></span>
+    <button id="area" title="Inspect view quality and lock order" aria-haspopup="dialog"><span></span><strong></strong><b>Quality</b></button>
+    <button id="help" class="icon" title="Controls and shortcuts" aria-label="Controls and shortcuts" data-icon="help" aria-haspopup="dialog"></button>
+  </div>
+  <nav id="film" aria-label="Build steps"></nav>
+  <div id="legendLine">
+    <span id="guideLine"></span>
+    <span id="fieldLegend"></span>
+  </div>
+</section>
+<dialog id="picker" aria-labelledby="pickTitle">
+  <div class="dialogBar"><strong id="pickTitle"></strong><button class="icon" aria-label="Close choices" data-icon="close"></button></div>
+  <div id="picks"></div>
+</dialog>
+<dialog id="inspector" aria-labelledby="inspectTitle">
+  <div class="dialogBar">
+    <strong id="inspectTitle"></strong>
+    <button id="drawerCopy" data-icon="link" aria-label="Copy link to this panel">Copy link</button>
+    <button class="icon" aria-label="Close details" data-icon="close"></button>
+  </div>
+  <nav id="inspectTabs" aria-label="Inspect front" hidden></nav>
+  <div id="inspectBody"></div>
+</dialog>
+</template>
+<script type="module" src="review.js"></script></html>

@@ -1,0 +1,65 @@
+{
+  "module": "FOAMFLOWER",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Three-leaf foamflower (Tiarella trifoliata) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared wood, and 3D sculpted organ craft of docs/references/gold-flower.png (for delicate vertical racemes of 3D florets) and docs/references/gold-salal.png (for photographic leaf cuticle).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All variants and LODs of foamflower pass glTF validation, topology, bearing, wood-collar junction, root-wind, monotonic LOD, and silhouette continuity gates, and emit 6-panel macro sheets.",
+          "check": "node factory/scripts/grove/verify-species.mjs foamflower --out .orchestrate/evidence/foamflower",
+          "reads": [
+            "factory/scripts/grove/species/foamflower.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/FOAMFLOWER/WP1/foamflower-report.json and .orchestrate/evidence/foamflower/foamflower-report.json (0 glTF errors/warnings, 0 topology/bearing/wind errors, 0.000 detached islands across v0/v1, monotonic LOD 0/1/2 drop; npm test 473/473 pass); see .orchestrate/evidence/FOAMFLOWER/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/FOAMFLOWER/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Three-leaf foamflower (Tiarella trifoliata) reads as the real plant at play scale and close up when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/foamflower/foamflower-v0.png and foamflower-v1.png beside docs/references/gold-flower.png and gold-salal.png. First say in one sentence whether it reads as a real Pacific Northwest foamflower, and if not, what gives it away. Then answer yes or no: 1. the mottled 3-lobed basal rosette sits naturally low to the duff; 2. airy starry white flower spikes rise cleanly above the leaves without looking blocky or heavy; 3. the clump reads organic from side, 3/4, and underside views.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/foamflower/foamflower-v0.png, .orchestrate/evidence/foamflower/foamflower-v1.png (mirrored under .orchestrate/evidence/FOAMFLOWER/WP1/) inspected beside docs/references/gold-flower.png and docs/references/gold-salal.png; checklist in .orchestrate/evidence/FOAMFLOWER/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/FOAMFLOWER/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Three-leaf foamflower (Tiarella trifoliata) uses photographic foliage, collared wood joins, and real 3D sculpted organs with zero floating stalks or X-cards.",
+          "inspect": "From the close-up panels in foamflower-v0.png, foamflower-v1.png, and foamflower-atlas.png: 1. basal leaves show photographic 3-lobed serrated margins with central bronze mottling and real 3D petioles rooted at the crown; 2. flower spikes consist of genuine 3D tiny starry florets attached via fine 3D pedicels (zero flat X-cards); 3. zero floating florets or detached stalks.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/foamflower/foamflower-v0.png, .orchestrate/evidence/foamflower/foamflower-v1.png, and .orchestrate/evidence/foamflower/foamflower-atlas.png (mirrored under .orchestrate/evidence/FOAMFLOWER/WP1/) showing basal-rosette-leaf, raceme-florets, and crown-petioles close-ups; notes in .orchestrate/evidence/FOAMFLOWER/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/FOAMFLOWER/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "Changes stay MIT-compatible, isolated to foamflower and reusable helpers, and within Metal ASTC4x4 and mesh budgets.",
+          "ask": "Reading the diff for foamflower: 1. are all texture inputs derived strictly from MIT sources in the repo? 2. did the change avoid editing unrelated species modules? 3. does any new atlas group keep total 21-species River Bend ASTC4x4 texture memory under 64 MiB?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/FOAMFLOWER/WP1/notes.md (diff isolated to factory/scripts/grove/species/foamflower.mjs; MIT sources maple/salal/flush/patina/notch verified via catalog & thrum-assets publish; 512x512 foamflower-leaves atlas adds 349,525 bytes / 0.33 MiB ASTC4x4)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/FOAMFLOWER/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

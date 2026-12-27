@@ -1,0 +1,72 @@
+{
+  "module": "LADYFERN",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Lady fern (Athyrium filix-femina) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic lamina cuticle/venation, natural leaf curvature, and grounded stem-to-crown craft of docs/references/gold-salal.png and the multi-stage botanical fidelity and close-up structural craft of docs/references/gold-salmonberry.png \u2014 strictly within 360 KiB total serialized glTF mesh across all 9 variant-LOD models and a dedicated 512x512 POT MIT photographic cutout atlas group.",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All 3 variants across LODs 0, 1, and 2 of ladyfern pass the verify-species.mjs species gate with worstDetached === 0, move off pnw-leaves onto a dedicated 512x512 POT MIT-sourced ladyfern-leaves cutout atlas group (ladyfern.cutout.png, blockMips: 349525) at spec.atlas[0], stay <= 360 KiB total serialized glTF mesh across all 9 models while preserving planPalette() budgets, and render all 3 named inspect close-up panels (pinna-pinnules, frond-arch-taper, rhizome-crown) plus ladyfern-atlas.png.",
+          "check": "node factory/scripts/grove/verify-species.mjs ladyfern --out .orchestrate/evidence/ladyfern --max-detached 0 && node --input-type=module -e \"import assert from 'node:assert/strict'; import {existsSync,readFileSync} from 'node:fs'; import {SPECIES,ATLAS_GROUPS,planPalette} from './factory/scripts/grove/species-registry.mjs'; const inputs=JSON.parse(readFileSync('./factory/environments/grove/sources/inputs.json','utf8')); const sp=SPECIES.ladyfern,g=ATLAS_GROUPS[sp.atlas[0]]; assert.equal(sp.atlas[0],'ladyfern-leaves'); assert(!sp.atlas.includes('pnw-leaves'),'ladyfern must not reference pnw-leaves'); assert.equal(sp.foliageMat,'ladyfern'); assert(sp.estMeshKiB>0&&sp.estMeshKiB<=360,'estMeshKiB out of range'); assert.equal(g?.file,'ladyfern.cutout.png'); assert.equal(g.width,512); assert.equal(g.height,512); assert.equal(g.rgba8Mips,1398101); assert.equal(g.blockMips,349525); assert.equal(g.cutout,true); assert(Array.isArray(g.sources)&&g.sources.length>0,'missing MIT sources'); for(const k of g.sources){assert(!k.endsWith('.png'),'bare source key required: '+k); assert.equal(inputs[k]?.license,'MIT','unapproved source: '+k);} assert.equal(planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300}).withinBudget,true); const tight=planPalette(['cedar','alder','salmonberry','ladyfern','trillium','polypore'],{remainingMeshMiB:2.5,remainingMetalTextureMiB:10,remainingChromeTextureMiB:36,maxNewDraws:80}); assert.equal(tight.withinBudget,false); assert(tight.admitted.includes('cedar')&&tight.dropped.some(d=>d.reasons.includes('mesh'))); const rep=JSON.parse(readFileSync('.orchestrate/evidence/ladyfern/ladyfern-report.json','utf8')); assert.equal(rep.gltf.errors,0); assert.equal(rep.gltf.warnings,0); assert.equal(rep.continuity.worstDetached,0); const levels=Object.values(rep.variants).flat(); assert.equal(levels.length,9); const totalBytes=levels.reduce((n,l)=>n+l.bytes,0); assert(totalBytes>0&&totalBytes<=360*1024,'ladyfern total mesh bytes '+totalBytes+' exceeds 360 KiB'); assert.equal(rep.sheets.length,2); for(const s of rep.sheets)assert.deepEqual(s.inspectNames,['pinna-pinnules','frond-arch-taper','rhizome-crown']); const png=readFileSync('.orchestrate/evidence/ladyfern/ladyfern-atlas.png'); assert(existsSync('.orchestrate/evidence/ladyfern/ladyfern-atlas.png')&&png.readUInt32BE(16)===512&&png.readUInt32BE(20)===512,'expected 512x512 ladyfern-atlas.png');\"",
+          "reads": [
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/ladyfern.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/ladyfern/ladyfern-report.json and .orchestrate/evidence/LADYFERN/WP1/ladyfern-report.json (0 glTF errors/warnings, 0 topology/bearing/wind errors, worstDetached === 0 across v0/v1, dedicated 512x512 POT ladyfern-leaves MIT cutout atlas at spec.atlas[0] off pnw-leaves, 347,864 B / 339.7 KiB <= 360 KiB across all 9 variant-LOD models, 3 inspect panels pinna-pinnules/frond-arch-taper/rhizome-crown, planPalette full & tight verified, wind.mjs suppressed === 0, npm test 478/478 pass); see .orchestrate/evidence/LADYFERN/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/LADYFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Lady fern (Athyrium filix-femina) reads as a real Pacific Northwest wet-hollow lady fern clump at play scale and across whole-plant angles when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/ladyfern/ladyfern-v0.png and .orchestrate/evidence/ladyfern/ladyfern-v1.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the whole clump reads as a real Pacific Northwest lady fern (Athyrium filix-femina) at play distance across the side, elevated 3/4, and low/underside views at the craft bar of the gold references, and if not, what gives it away. Then answer yes or no: 1. arching fronds form an organic, asymmetric fountain-like vase rosette with Athyrium filix-femina's characteristic diamond-lanceolate blade taper (widest near mid-blade and tapering both into weeping pointed tips and into shortened reflexed basal pinnae, clearly distinct from once-pinnate sword fern); 2. bright fresh yellow-green doubly-pinnate foliage shows lacy openness and 3D pinna V-trough dihedral rather than flat opaque ribbon planks; 3. the clump sits cleanly grounded across side, elevated 3/4, and low/underside panels with natural stature variation between v0 and v1.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/ladyfern/ladyfern-v0.png and .orchestrate/evidence/ladyfern/ladyfern-v1.png (mirrored under .orchestrate/evidence/LADYFERN/WP1/) inspected at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png; full checklist in .orchestrate/evidence/LADYFERN/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/LADYFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Lady fern (Athyrium filix-femina) on the macro sheets and cutout atlas uses genuine MIT photographic doubly-pinnate foliage, real 3D stipes/rachises, and a grounded dark scaly rhizome crown with zero synthetic vector fern cards or floating frond bases.",
+          "inspect": "Open the 3 close-up panels (pinna-pinnules, frond-arch-taper, rhizome-crown) in .orchestrate/evidence/ladyfern/ladyfern-v0.png and .orchestrate/evidence/ladyfern/ladyfern-v1.png alongside .orchestrate/evidence/ladyfern/ladyfern-atlas.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the close-up frond anatomy and raw cutout atlas match the photographic foliage and grounded stem craft of the gold references, and if not, what gives them away. Then answer yes or no: 1. pinna-pinnules and ladyfern-atlas.png show genuine MIT photographic lamina cuticle, fine venation, and lacy incised/toothed doubly-pinnate pinnules matching gold-salal.png and gold-salmonberry.png foliage craft rather than synthetic Math.sin airbrushed vector leaflets; 2. frond-arch-taper shows a slender continuous 3D grooved rachis carrying angled 3D pinnae with natural relief and zero flat X-crossed billboards or detached pinna islands; 3. rhizome-crown shows slender 3D stipes (dark scaly lower base transitioning to pale straw-green upper stipe) and tucked basal chaff/crosiers emerging cleanly from a grounded dark scaly rhizome crown with zero floating gaps or bare cylinder stumps.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/ladyfern/ladyfern-v0.png, .orchestrate/evidence/ladyfern/ladyfern-v1.png, and .orchestrate/evidence/ladyfern/ladyfern-atlas.png (mirrored under .orchestrate/evidence/LADYFERN/WP1/) inspected at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png across pinna-pinnules, frond-arch-taper, and rhizome-crown close-ups; full checklist in .orchestrate/evidence/LADYFERN/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/LADYFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "LADYFERN stays strictly MIT-sourced, confined exclusively to factory/scripts/grove/species/ladyfern.mjs, and within its 512x512 POT cutout atlas and 360 KiB total serialized glTF mesh caps.",
+          "ask": "Reading the diff for LADYFERN: 1. are all texture inputs in ladyfern-leaves derived strictly from bare MIT source keys declared in factory/environments/grove/sources/inputs.json (with no .png suffix)? 2. are all edits strictly confined to factory/scripts/grove/species/ladyfern.mjs, with zero edits to sibling species/*.mjs files, shared grove pipeline files, examples/, or ../thrum-engine? 3. does ladyfern move completely off pnw-leaves onto its dedicated 512x512 POT cutout atlas group (ladyfern-leaves, ladyfern.cutout.png, rgba8Mips: 1398101, blockMips: 349525) at spec.atlas[0] while keeping total serialized glTF mesh across all 9 variant-LOD models <= 360 KiB and spec.estMeshKiB <= 360?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/LADYFERN/WP1/notes.md (diff strictly isolated to factory/scripts/grove/species/ladyfern.mjs; 8 bare MIT source keys swordpair/salal/flush/patina/willow/moss/bark/drift verified against inputs.json; moved off pnw-leaves onto 512x512 POT ladyfern-leaves with rgba8Mips: 1398101, blockMips: 349525; 339.7 KiB <= 360 KiB total across 9 models, estMeshKiB: 340)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/LADYFERN/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

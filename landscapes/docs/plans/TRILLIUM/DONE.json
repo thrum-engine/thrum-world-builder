@@ -1,0 +1,65 @@
+{
+  "module": "TRILLIUM",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Western trillium (Trillium ovatum) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared wood, and 3D sculpted organ craft of docs/references/gold-flower.png (for 3D sculpted petals & stamens) and docs/references/gold-salal.png (for photographic broad leaves).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All variants and LODs of trillium pass glTF validation, topology, bearing, wood-collar junction, root-wind, monotonic LOD, and silhouette continuity gates, and emit 6-panel macro sheets.",
+          "check": "node factory/scripts/grove/verify-species.mjs trillium --out .orchestrate/evidence/trillium",
+          "reads": [
+            "factory/scripts/grove/species/trillium.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit c0aa5e4: .orchestrate/evidence/trillium/trillium-report.json, .orchestrate/evidence/TRILLIUM/WP1/trillium-report.json, .orchestrate/evidence/TRILLIUM/WP1/verification-summary.md (glTF 0 errors/0 warnings, 0 topology/normal/wind issues, worstDetached 0, monotonic LODs 1505->492->188 and 2954->942->188, npm test 473/473 pass)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Western trillium (Trillium ovatum) reads as the real plant at play scale and close up when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/trillium/trillium-v0.png and trillium-v1.png beside docs/references/gold-flower.png and gold-salal.png. First say in one sentence whether it reads as a real western trillium, and if not, what gives it away. Then answer yes or no: 1. the iconic 3-bract whorl and 3-petal star silhouette read immediately from side, 3/4, and underside views; 2. variant 0 (fresh snow-white) and variant 1 (rose-pink aging blush) feel botanically authentic; 3. stems and bracts have natural gentle asymmetry rather than rigid CAD symmetry.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit c0aa5e4: .orchestrate/evidence/trillium/trillium-v0.png, .orchestrate/evidence/trillium/trillium-v1.png, .orchestrate/evidence/TRILLIUM/WP1/trillium-v0.png, .orchestrate/evidence/TRILLIUM/WP1/trillium-v1.png, .orchestrate/evidence/TRILLIUM/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Western trillium (Trillium ovatum) uses photographic foliage, collared wood joins, and real 3D sculpted organs with zero floating stalks or X-cards.",
+          "inspect": "From the close-up panels in trillium-v0.png, trillium-v1.png, and trillium-atlas.png: 1. the flower has 3 smooth sculpted 3D petals, 3 alternating 3D green sepals, and connected 3D golden stamens (zero flat billboard cards); 2. all 3 bracts show photographic cuticle/venation and attach cleanly to the stem node; 3. the pedicel connects the blossom base cleanly into the bract node with zero floating gap.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit c0aa5e4: .orchestrate/evidence/trillium/trillium-v0.png, .orchestrate/evidence/trillium/trillium-v1.png, .orchestrate/evidence/trillium/trillium-atlas.png, .orchestrate/evidence/TRILLIUM/WP1/trillium-atlas.png, .orchestrate/evidence/TRILLIUM/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "Changes stay MIT-compatible, isolated to trillium and reusable helpers, and within Metal ASTC4x4 and mesh budgets.",
+          "ask": "Reading the diff for trillium: 1. are all texture inputs derived strictly from MIT sources in the repo? 2. did the change avoid editing unrelated species modules? 3. does any new atlas group keep total 21-species River Bend ASTC4x4 texture memory under 64 MiB?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit c0aa5e4: .orchestrate/evidence/TRILLIUM/WP1/verification-summary.md (MIT sources salal/flush/patina/lupine/wax only; isolated strictly to factory/scripts/grove/species/trillium.mjs; trillium-sheet 512x512 POT cutout = 0.333 MiB ASTC4x4; planPalette 13 PNW species = 5.50 MiB Metal / 7.10 MiB mesh, withinBudget: true)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "module": "ALDER",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Red alder (Alnus rubra) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared wood, and 3D sculpted organ craft of docs/references/gold-maple.png (for broadleaf tree branching, bark collars, and crown volume) and docs/references/gold-salal.png (for photographic leaf detail).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All four alder variants across LODs 0, 1, and 2 pass the species gate (glTF validation, topology, solid bearing, collared fork verification, root-wind pinning, monotonic LOD reduction, and silhouette continuity) and emit 6-panel macro sheets.",
+          "check": "node factory/scripts/grove/verify-species.mjs alder --out .orchestrate/evidence/alder",
+          "reads": [
+            "factory/scripts/grove/species/alder.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 6b49d0e: .orchestrate/evidence/alder/alder-report.json, .orchestrate/evidence/ALDER/WP1/alder-report.json, .orchestrate/evidence/ALDER/WP1/diagnostics.json, .orchestrate/evidence/ALDER/WP1/verification-summary.md (glTF 0 errors/0 warnings, 0 topology/normal/wind/bearing/root-wind issues, 40/61/60/61 collared shoots with 0 unverified and 0 oldOverhangs across all 4 variants and all LODs, worstDetached 0 on v0 / 0.01058 on v1 / 0.00630 on v2 / 0.00993 on v3, monotonic LODs 12387->2043->497 / 18933->2950->763 / 19921->2475->577 / 18906->2950->763, npm test 473/473 pass)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/ALDER/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Red alder (Alnus rubra) reads as the real plant at play scale and close up when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/alder/alder-v0.png and alder-v1.png beside docs/references/gold-maple.png. First say in one sentence whether it reads as a real Pacific Northwest red alder tree, and if not, what gives it away. Then answer yes or no: 1. the crown reads as layered, airy broadleaf foliage clusters rather than sparse sticks or repetitive puffs; 2. trunk taper, lean, and limb proportions feel natural across variants; 3. foliage covers outer twigs cleanly without floating clusters.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 6b49d0e: .orchestrate/evidence/alder/alder-v0.png, .orchestrate/evidence/alder/alder-v1.png, .orchestrate/evidence/ALDER/WP1/alder-v2.png, .orchestrate/evidence/ALDER/WP1/alder-v3.png, .orchestrate/evidence/ALDER/WP1/alder-lods-audit.png, .orchestrate/evidence/ALDER/WP1/diagnostics.json, .orchestrate/evidence/ALDER/WP1/verification-summary.md (continuous 12-segment arching broadleaf crown leader + co-dominant collared sibling boughs with tapered 1.8-2.4 mm shoot tips, broad layered crowns W/H 0.925/0.834/0.756/0.761, worstDetached 0/0.01058/0.00630/0.00993 at LOD 0 and tightened 0.076-0.095 at LOD 1)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/ALDER/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Close-up anatomy of Red alder (Alnus rubra) uses photographic serrated foliage on 3D petioles, collared forks with pale lenticel bark, and real 3D woody strobiles on 3D stalks framed in macro close-up, with zero floating stalks or X-crossed billboards.",
+          "inspect": "Open the close-up panels of .orchestrate/evidence/alder/alder-v0.png, alder-v1.png, and alder-atlas.png beside docs/references/gold-maple.png and docs/references/gold-salal.png. First say in one sentence whether the close-up wood, foliage, and fruiting organs read at the botanical craft level of the gold references, and if not, what gives them away. Then answer yes or no: 1. bare-wood close-up panels show collared forks blending smoothly with continuous pale silver-grey lenticel bark grain; 2. leaf close-up panels and alder-atlas.png show photographic doubly-serrated pleated venation attached cleanly to twigs via 3D petioles; 3. at least alder-v1.png includes an unobstructed close-up panel (within model.tags.inspect.slice(0, 3)) framing clusters of dark woody 3D alder strobiles (and any catkins) on 3D stalks at LOD 0, built as genuine 3D organs rather than flat cards or X-crossed billboards; 4. zero branch tips terminate in bare unfoliated spikes or floating stalks.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 6b49d0e: .orchestrate/evidence/alder/alder-v0.png, .orchestrate/evidence/alder/alder-v1.png, .orchestrate/evidence/alder/alder-atlas.png, .orchestrate/evidence/ALDER/WP1/alder-v2.png, .orchestrate/evidence/ALDER/WP1/alder-v3.png, .orchestrate/evidence/ALDER/WP1/alder-strobile-join-audit.png, .orchestrate/evidence/ALDER/WP1/alder-strobile-turntable-audit.png, .orchestrate/evidence/ALDER/WP1/alder-nonhero-strobiles-audit.png, .orchestrate/evidence/ALDER/WP1/diagnostics.json, .orchestrate/evidence/ALDER/WP1/verification-summary.md (woody 4-sided outer twigs retain 2.0-2.6 mm radius to short <=4.5 mm closed bud tips; slender curved 3D strobile peduncles root -8 mm inside the thicker silver-grey parent twig centerline with rRoot <= 0.72*twigR, eliminating backward overhangs and sub-pixel sky gaps across v1/v2/v3 macro panels, all 6 turntable angles including +75 deg and from below, and all 4 azimuth clusters on v1; curved descending catkin stalks; tapered limb tips remove 7 mm flat caps; 0 near-plane clipped leaf tris across all 12 inspect cameras; crossings.mjs wood pierce 4.09/2.63/1.21/2.45%)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/ALDER/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "ALDER stays MIT-compatible, isolated to factory/scripts/grove/species/alder.mjs (plus any genuinely cross-species primitive in factory/scripts/grove/organ-mesh.mjs), and within its 512x512 ASTC4x4 atlas and mesh budget shares.",
+          "ask": "Reading the diff for ALDER: 1. are all texture inputs derived strictly from MIT-licensed sources in factory/environments/grove/sources/? 2. are all code edits confined to factory/scripts/grove/species/alder.mjs (and only genuinely cross-species primitives in factory/scripts/grove/organ-mesh.mjs, if any), with zero edits to sibling species/*.mjs files, shared pipeline files, or ../thrum-engine? 3. does ALDER add at most one 512x512 POT cutout atlasGroups entry (blockMips <= 349525, rgba8Mips <= 1398101) and keep single-tree LOD-0 mesh size (< 983 KiB) and planPalette() within the 64 MiB ASTC4x4 and 96 MiB mesh budgets?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 6b49d0e: .orchestrate/evidence/ALDER/WP1/diagnostics.json, .orchestrate/evidence/ALDER/WP1/verification-summary.md (MIT sources salal/flush/patina/notch + shared MIT pnw-bark; isolated strictly to factory/scripts/grove/species/alder.mjs; single 512x512 POT cutout alder-leaves blockMips=349525/rgba8Mips=1398101; LOD-0 glTF sizes 567.23/878.04/925.55/876.79 KiB < 983 KiB and growInSituHeroTree 567.23/875.54/926.80/881.79 KiB < 983 KiB; planPalette 13 PNW species = 7.17 MiB Metal / 7.73 MiB mesh / 225 draws, withinBudget: true)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/ALDER/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 3,
+      "failed_reviews_with_repeat": 2
+    }
+  ]
+}

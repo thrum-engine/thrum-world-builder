@@ -1,0 +1,126 @@
+{
+  "title": "Sundial Canyon",
+  "opening": {"name": "Opening", "yaw": -12, "pitch": 2, "fov": 61},
+  "visit": [
+    [4.5, 4, 0.76],
+    [8, -3, 0.76],
+    [9, -11, 0.76],
+    [5, -17, 0.76],
+    [-1, -23, 0.76],
+    [-3, -32, 0.76],
+    [-1, -38, 0.76],
+    [6, -43, 0.76],
+    [12, -53, 0.76],
+    [11, -62, 0.76]
+  ],
+  "looks": [
+    {
+      "at": 16,
+      "towards": [-13, 1, -18],
+      "strength": 0.38,
+      "radius": 8
+    },
+    {
+      "at": 37,
+      "towards": [-14, 21, -75],
+      "strength": 0.41,
+      "radius": 12
+    }
+  ],
+  "sun": [321, 26],
+  "exposure": 0.137,
+  "projection": {
+    "rect": [-32, -69, 35, 24],
+    "openings": "pockets",
+    "apron": {"slope": 0.0065, "limit": 2.29},
+    "boulders": {"minScale": 0.72, "max": 104, "pixel": 4.15},
+    "views": [
+      {"name": "Opening", "x": 3, "z": 12, "yaw": -12, "pitch": 2, "height": 1.65},
+      {"name": "Crosswind", "x": 8, "z": -3, "yaw": -29, "pitch": 7, "height": 1.65},
+      {"name": "Wash", "x": -3, "z": -32, "yaw": 15, "pitch": 2, "height": 1.65},
+      {"name": "Sundial", "x": -1, "z": -38, "yaw": -6, "pitch": 16, "height": 1.65},
+      {"name": "Camp", "x": -13, "z": -18, "yaw": 88, "pitch": 0, "height": 1.65},
+      {"name": "Return", "x": 11, "z": -62, "yaw": -167, "pitch": 1, "height": 1.65},
+      {"name": "Talus", "x": 1, "z": -14, "yaw": -56, "pitch": -21, "height": 1.1},
+      {"name": "Watch", "x": -26, "z": 3, "yaw": 40, "pitch": -18, "height": 15},
+      {"name": "Bloom", "x": -1.063, "z": 2.151, "yaw": 56, "pitch": -13, "height": 0.36}
+    ],
+    "fineSoil": true,
+    "scatter": {"gravel": 1.39, "grass": 0.21, "seed": 271},
+    "surround": {"reach": 164, "spacing": 1.32, "density": 1.07},
+    "textureMiB": 64,
+    "staticDetail": {
+      "pixels": 1,
+      "extraMiB": 20,
+      "terrainError": 0.061,
+      "leafLevel": 1,
+      "ridgeError": 0.9,
+      "burial": true,
+      "scarpError": 0.077,
+      "surveyError": 0.047
+    },
+    "uplands": {"side": 2048, "turf": 0.12, "rock": 0.84, "bands": 0.67, "weathering": 0.84}
+  },
+  "weather": {
+    "coverage": 0.716,
+    "kind": 0.161,
+    "haze": 15970,
+    "amount": 0.47,
+    "mist": 0.21,
+    "seed": 1943,
+    "centre": [-12, -70],
+    "radius": [91, 121],
+    "density": 0.000045,
+    "drift": [1.21, 0.43],
+    "lean": true,
+    "half_res": true,
+    "economy": false,
+    "pitch": 4670,
+    "base": 1436,
+    "depth_scale": 0.452,
+    "angstrom": 1.4,
+    "banks": [
+      {
+        "centre": [0, -93],
+        "radius": [100, 44],
+        "moisture": 0.000078,
+        "amount": 0.44,
+        "depth": 27,
+        "softness": 15,
+        "granularity": 12,
+        "erosion": 0.63,
+        "depression": 2
+      }
+    ],
+    "variation": 1.5,
+    "stretch": [2.91, 0.73]
+  },
+  "look": {
+    "contrast": 1.124,
+    "saturation": 1.08,
+    "shadow": [0.8, 0.98, 1.17],
+    "mid": [1.03, 0.984, 0.956],
+    "sunlit": [1.085, 0.986, 0.918],
+    "roll": 0.845
+  },
+  "browser": {"detail": "quality", "percent": 100, "adaptive": false, "economy": false, "shelteredSun": true},
+  "lighting": {
+    "golden": {
+      "sun": [325, 21],
+      "exposure": 0.17,
+      "weather": {"coverage": 0.686, "depth_scale": 0.27}
+    },
+    "noon": {
+      "sun": [153, 49],
+      "exposure": -0.15,
+      "weather": {"coverage": 0.69}
+    },
+    "morning": {
+      "sun": [336, 36],
+      "exposure": 0.19,
+      "weather": {"coverage": 0.667}
+    }
+  },
+  "metal": {"detail": "quality", "economy": false, "shelteredSun": true, "percent": 100},
+  "extent": [1280, 720]
+}

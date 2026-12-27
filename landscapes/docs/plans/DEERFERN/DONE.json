@@ -1,0 +1,72 @@
+{
+  "module": "DEERFERN",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Deer fern (Struthiopteris spicant) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the glossy evergreen photographic cuticle/venation, natural leaf posture, and grounded stem-to-crown craft of docs/references/gold-salal.png and the multi-stage botanical fidelity and close-up structural craft of docs/references/gold-salmonberry.png \u2014 strictly within 360 KiB total serialized glTF mesh across all 9 variant-LOD models and a dedicated 512x512 POT MIT photographic cutout atlas group.",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All 3 variants across LODs 0, 1, and 2 of deerfern pass the verify-species.mjs species gate with worstDetached === 0, move off pnw-leaves onto a dedicated 512x512 POT MIT-sourced deerfern-leaves cutout atlas group (deerfern.cutout.png, blockMips: 349525) at spec.atlas[0], stay <= 360 KiB total serialized glTF mesh across all 9 models while preserving planPalette() budgets, and render all 3 named inspect close-up panels (sterile-pinnae, fertile-frond, rhizome-crown) plus deerfern-atlas.png.",
+          "check": "node factory/scripts/grove/verify-species.mjs deerfern --out .orchestrate/evidence/deerfern --max-detached 0 && node --input-type=module -e \"import assert from 'node:assert/strict'; import {existsSync,readFileSync} from 'node:fs'; import {SPECIES,ATLAS_GROUPS,planPalette} from './factory/scripts/grove/species-registry.mjs'; const inputs=JSON.parse(readFileSync('./factory/environments/grove/sources/inputs.json','utf8')); const sp=SPECIES.deerfern,g=ATLAS_GROUPS[sp.atlas[0]]; assert.equal(sp.atlas[0],'deerfern-leaves'); assert(!sp.atlas.includes('pnw-leaves'),'deerfern must not reference pnw-leaves'); assert.equal(sp.foliageMat,'deerfern'); assert(sp.estMeshKiB>0&&sp.estMeshKiB<=360,'estMeshKiB out of range'); assert.equal(g?.file,'deerfern.cutout.png'); assert.equal(g.width,512); assert.equal(g.height,512); assert.equal(g.rgba8Mips,1398101); assert.equal(g.blockMips,349525); assert.equal(g.cutout,true); assert(Array.isArray(g.sources)&&g.sources.length>0,'missing MIT sources'); for(const k of g.sources){assert(!k.endsWith('.png'),'bare source key required: '+k); assert.equal(inputs[k]?.license,'MIT','unapproved source: '+k);} assert.equal(planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300}).withinBudget,true); const tight=planPalette(['cedar','alder','salmonberry','ladyfern','trillium','polypore'],{remainingMeshMiB:2.5,remainingMetalTextureMiB:10,remainingChromeTextureMiB:36,maxNewDraws:80}); assert.equal(tight.withinBudget,false); assert(tight.admitted.includes('cedar')&&tight.dropped.some(d=>d.reasons.includes('mesh'))); const rep=JSON.parse(readFileSync('.orchestrate/evidence/deerfern/deerfern-report.json','utf8')); assert.equal(rep.gltf.errors,0); assert.equal(rep.gltf.warnings,0); assert.equal(rep.continuity.worstDetached,0); const levels=Object.values(rep.variants).flat(); assert.equal(levels.length,9); const totalBytes=levels.reduce((n,l)=>n+l.bytes,0); assert(totalBytes>0&&totalBytes<=360*1024,'deerfern total mesh bytes '+totalBytes+' exceeds 360 KiB'); assert.equal(rep.sheets.length,2); for(const s of rep.sheets)assert.deepEqual(s.inspectNames,['sterile-pinnae','fertile-frond','rhizome-crown']); const png=readFileSync('.orchestrate/evidence/deerfern/deerfern-atlas.png'); assert(existsSync('.orchestrate/evidence/deerfern/deerfern-atlas.png')&&png.readUInt32BE(16)===512&&png.readUInt32BE(20)===512,'expected 512x512 deerfern-atlas.png');\"",
+          "reads": [
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/deerfern.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/deerfern/deerfern-report.json, .orchestrate/evidence/deerfern/deerfern-atlas.png, .orchestrate/evidence/DEERFERN/WP1/proof.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DEERFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Deer fern (Struthiopteris spicant) reads immediately as a true dimorphic Pacific Northwest evergreen deer fern at play scale and across whole-plant angles when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/deerfern/deerfern-v0.png and .orchestrate/evidence/deerfern/deerfern-v1.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the whole clump reads as a real dimorphic Pacific Northwest deer fern (Struthiopteris spicant) across the side, elevated 3/4, and low/underside views at the craft bar of the gold references, and if not, what gives it away. Then answer yes or no: 1. the two-tier dimorphic habit is unmistakable: a low spreading evergreen rosette of glossy dark-green ladder-pinnate sterile fronds surrounding taller, stiffly erect central spore-bearing fertile spikes; 2. sterile blades taper naturally toward shortened basal auricles near the crown and pointed tips with 3D camber rather than flat triangular strips, clearly distinct from both lacy lady fern and larger sword fern; 3. the clump sits naturally grounded across side, elevated 3/4, and low/underside views with organic asymmetry and varied fertile-spike counts between v0 and v1.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/deerfern/deerfern-v0.png, .orchestrate/evidence/deerfern/deerfern-v1.png, .orchestrate/evidence/DEERFERN/WP1/proof.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DEERFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Deer fern (Struthiopteris spicant) on the macro sheets and cutout atlas uses distinct MIT photographic sterile and fertile pinnae, real 3D rachises/stipes, and a grounded scaly basal crown with zero synthetic vector fern cards or floating frond bases.",
+          "inspect": "Open the 3 close-up panels (sterile-pinnae, fertile-frond, rhizome-crown) in .orchestrate/evidence/deerfern/deerfern-v0.png and .orchestrate/evidence/deerfern/deerfern-v1.png alongside .orchestrate/evidence/deerfern/deerfern-atlas.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the close-up dimorphic frond anatomy and raw cutout atlas match the photographic foliage and grounded stem craft of the gold references, and if not, what gives them away. Then answer yes or no: 1. sterile-pinnae and deerfern-atlas.png show genuine MIT photographic glossy evergreen cuticle, fine venation, and closely ranked pectinate oblong pinnae along a 3D grooved rachis matching gold-salal.png leaf fidelity rather than synthetic Math.sin vector combs; 2. fertile-frond and deerfern-atlas.png show dedicated narrow skeletal spore-bearing fertile pinnae with rust-cinnamon sori detail carried on dark wiry chestnut-black 3D rachises (not merely narrowed copies of the sterile frond card, and zero flat X-crossed billboards); 3. rhizome-crown shows both spreading outer sterile 3D stipes and erect central dark fertile 3D stipes emerging cleanly from a grounded dark scaly basal caudex with zero floating gaps or bare cylinder stumps.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/deerfern/deerfern-v0.png, .orchestrate/evidence/deerfern/deerfern-v1.png, .orchestrate/evidence/deerfern/deerfern-atlas.png, .orchestrate/evidence/DEERFERN/WP1/proof.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DEERFERN/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "DEERFERN stays strictly MIT-sourced, confined exclusively to factory/scripts/grove/species/deerfern.mjs, and within its 512x512 POT cutout atlas and 360 KiB total serialized glTF mesh caps.",
+          "ask": "Reading the diff for DEERFERN: 1. are all texture inputs in deerfern-leaves derived strictly from bare MIT source keys declared in factory/environments/grove/sources/inputs.json (with no .png suffix)? 2. are all edits strictly confined to factory/scripts/grove/species/deerfern.mjs, with zero edits to sibling species/*.mjs files, shared grove pipeline files, examples/, or ../thrum-engine? 3. does deerfern move completely off pnw-leaves onto its dedicated 512x512 POT cutout atlas group (deerfern-leaves, deerfern.cutout.png, rgba8Mips: 1398101, blockMips: 349525) at spec.atlas[0] while keeping total serialized glTF mesh across all 9 variant-LOD models <= 360 KiB and spec.estMeshKiB <= 360?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/DEERFERN/WP1/proof.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DEERFERN/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

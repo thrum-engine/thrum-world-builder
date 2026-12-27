@@ -1,0 +1,29 @@
+# Red-belted bracket fungus (Fomitopsis pinicola) — Design
+
+Upgrade red-belted bracket fungus in the **species module** `factory/scripts/grove/species/polypore.mjs` (reusing `SHARED_HELPERS` from `archetypes.mjs`, while keeping all polypore-specific 3D bracket-conk sculpting and MIT photographic cutout sheet helpers isolated inside `species/polypore.mjs`).
+
+Mycological anatomy and mechanisms to capture:
+- **Sculpted 3D tiered hoof-shaped perennial bracket shelves** (`archetype: 'fungi'`, `layer: 'epiphyte'`, `variants: [0, 1]`, `wind: { stem: 0, branch: 0, flutter: 0, gust: 0, touchRadius: 0 }`, `transmission: null`):
+  - Overlapping imbricate perennial conk clusters (`v0`: compact 2–3 shelf cluster; `v1`: mature 4–5 shelf tiered deadwood colony) sculpted as solid, rounded, ungulate-to-applanate 3D hoof brackets with undulating lobed silhouettes, thick convex upper profiles, and real 3D concentric annual growth furrows/ridges (never paper-thin flat discs, pinched pizza wedges, or X-crossed billboards).
+  - **Four authentic *Fomitopsis pinicola* surface zones** mapped smoothly across the 3D bracket geometry:
+    1. **Resinous dark mahogany-charcoal upper crust**: older inner annual growth zones in weathered matte charcoal-umber to deep mahogany crust with fine radial crazing and subtle resinous mottling;
+    2. **Signature lacquer-red-orange marginal belt**: vivid rufous / cinnabar-red-orange sub-marginal growth band encircling the outer upper slope (`roughness.foliage` around `0.48–0.58` for a natural waxy-resinous fungal sheen);
+    3. **Creamy-white rounded growing rim**: plump, smooth rolled ivory-cream sterile margin wrapping continuously around the bracket lip;
+    4. **Creamy-buff micro-pored hymenium underside**: flat-to-gently-concave fertile pore surface underneath each shelf showing crisp photographic micro-pore texture and subtle ochre-tan bruising.
+- **`in-situ.mjs` nurse-flora coordinate and attachment contract (`growInSituNurseFlora`)**:
+  - `factory/scripts/grove/in-situ.mjs:770-795` calls `growSpecies('polypore', variant, 0)` with **`env === undefined`**, scales by `0.78..1.35`, and yaws the model (`Math.atan2(nSurf.x, nSurf.z) + r(-0.28, 0.28)`) onto sloped and vertical 3D fallen timber logs and stumps.
+  - Therefore `grow()` must execute cleanly when `env` is `undefined` or `null`, fuse all tiered brackets into a continuous rear deadwood-embedded fungal attachment heel/callus spanning `z ≈ -0.025..0.005` around `(x ≈ 0, y ≈ 0, z ≈ 0)` (closing the rear profile cleanly with zero open holes or detached floating shelves, `worstDetached === 0`), project the bracket shelves outward along **`+Z`** (`maxZ >= 0.07` and `maxZ > Math.abs(minZ) * 2`), and keep every vertex `_WIND` tuple pinned strictly to `[0, 0, 0, 0]`.
+
+## Interfaces and constraints
+- **Strict per-species isolation**: confine all edits strictly to `factory/scripts/grove/species/polypore.mjs`. Leave sibling `factory/scripts/grove/species/*.mjs` files, `organ-mesh.mjs` and all other shared pipeline files, `examples/`, and `../thrum-engine` completely untouched so parallel builders merge cleanly without conflicts.
+- **Required dedicated POT MIT photographic cutout atlas group**:
+  - Move `polypore` completely off `pnw-forbs` slot 6 onto a dedicated POT cutout **atlas group** placed first in `spec.atlas` (`spec.atlas[0]`, e.g., `'polypore-sheet'`, with `'pnw-forbs'` and `'pnw-leaves'` omitted from `spec.atlas` and `spec.foliageMat = 'polypore'`).
+  - Exact **atlas group** metadata: `file: 'polypore.cutout.png'`, POT dimensions either **`512×512` (`width: 512`, `height: 512`, `rgba8Mips: 1398101`, `blockMips: 349525`)** or **`256×256` (`width: 256`, `height: 256`, `rgba8Mips: 349525`, `blockMips: 87381`)** (`blockMips <= 349525`), `cutout: true`, **`windGrid: 0`** (since `wind` is `0`, `motionMasks()` emits zero breeze mask texture), `sources: [...]` listing bare MIT source keys from `factory/environments/grove/sources/inputs.json` (no `.png` suffix — e.g., `pileus`, `lamella`, `stipe`, `wax`, `bark`, `drift`, `heartwood`, `moss`), and `compile(dir)` writing `join(dir, 'polypore.cutout.png')` and returning `{ file, width, height }`.
+  - Derive every crust, red-orange belt, growing margin, attachment callus, and pored hymenium texel from genuine MIT photographic scans in `factory/environments/grove/sources/` (zero synthetic `Math.sin` bullseye rings).
+- **Shared-kit and in-situ mesh budget caps (`<= 280 KiB` total across all 6 models)**:
+  - Keep total serialized glTF mesh bytes across all 2 variants × 3 LODs (`6` models combined, as reported by `verify-species.mjs` in `polypore-report.json` and quantized in `catalog.mjs`) **`<= 280 KiB` (`286,720` bytes)**, with strict monotonic triangle and byte reduction from LOD `0 -> 1 -> 2`, and `spec.estMeshKiB` (`> 0` and `<= 280`) compatible with `planPalette()` in `botanical-archetypes.test.mjs`.
+  - Keep each single LOD-0 variant's raw in-situ byte cost (`sum(surf.count * 32 + surf.i.length * 4)`) **`<= 96 KiB` (`98,304` bytes)** so `in-situ.mjs`'s `471,859`-byte `nurseLimit` (`10%` of `4.5 MiB`) accommodates rich multi-colony nurse-log populations alongside `cushionmoss`.
+- **3 explicit `model.tags.inspect` close-up cameras** (all 3 inside `macro-inspect.mjs`'s `inspect.slice(0, 3)` limit on every variant):
+  1. `crust-and-belt`: elevated oblique macro close-up across the 3D concentric annual growth furrows, dark mahogany-charcoal crust, glossy lacquer-red-orange marginal belt, and plump creamy-white growing rim;
+  2. `pored-hymenium`: low upward-angled close-up framing the rolled creamy-white outer lip and fine creamy-buff micro-pored hymenium underside across tiered shelves;
+  3. `substrate-heel`: rear-quarter/side close-up of the `z ≈ 0` deadwood attachment heel showing imbricate brackets fused cleanly into a grounded woody fungal callus with zero floating shelves or open rear holes.

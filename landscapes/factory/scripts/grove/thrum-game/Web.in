@@ -1,0 +1,19 @@
+[lib]
+path = "src/browser.rs"
+crate-type = ["cdylib"]
+
+[dependencies.wasm-bindgen]
+version = "=0.2.129"
+
+[dependencies.wasm-bindgen-futures]
+version = "=0.4.79"
+
+[dependencies.web-sys]
+version = "=0.3.106"
+features = ["HtmlCanvasElement", "Window", "Performance", "console"]
+
+[profile.release]
+opt-level = 2
+debug = false
+strip = "none"
+panic = "abort"

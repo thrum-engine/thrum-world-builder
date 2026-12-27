@@ -1,0 +1,100 @@
+{
+  "module": "POLYPORE",
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/POLYPORE/design-review.md",
+    "commit": "c13765352c60e48cb9701facf7bb72e605a15999",
+    "hash": "4fb388d152dad3fa3a947163eedc897fdf05688163c3406607815af897e69c25",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 4490005,
+      "output": 71576,
+      "turns": 1
+    },
+    "at": "2026-12-27T08:47:39Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "af118719c15cdb39540f332870631b5cc352eb766fffd2157c9068ea531e1aff",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "153b1195467135ef5b9c1e2b320a1020425aae14",
+          "review": ".orchestrate/evidence/POLYPORE/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "summary": "WP1 passes: `factory/scripts/grove/species/polypore.mjs` upgrades Red-belted bracket fungus (*Fomitopsis pinicola*) into a self-contained **species module** with a dedicated `512\u00d7512` POT MIT-sourced photographic cutout **atlas group** (`polypore-sheet` / `polypore.cutout.png`, `blockMips: 349525`, `windGrid: 0`) and watertight sculpted 3D ungulate-to-applanate hoof bracket colonies (`v0`: 3-shelf cluster; `v1`: 5-shelf tiered imbricate colony) within `215.42 KiB` total serialized glTF mesh across all 6 variant-LOD models (`<= 280 KiB`). Independent **species gate** renders, native `512\u00d7512` 1:1 close-up crops, strict side/rear/bottom-up edge views, LOD 0/1/2 progression renders, simulated `growInSituNurseFlora()` nurse-log play-scale views, and downstream pipeline probes (`catalog()`, `wind.mjs`, `exhibit.mjs`, and `thrum-assets.mjs`) all hold up beside the **gold references** `docs/references/gold-salmonberry.png` and `docs/references/gold-salal.png`.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 4762512,
+            "output": 59988,
+            "turns": 1
+          },
+          "at": "2026-12-27T09:17:29Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The owner added to docs/plans/VISION.md on 2026-12-27: \"Let's get the remaining pnw species in\". Plan the final 4 Pacifi",
+        "at": "2026-12-27T08:38:22Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "7e3aeee01a57e7da8c5139da27301cd738add32f",
+        "checked": "7e3aeee01a57e7da8c5139da27301cd738add32f",
+        "at": "2026-12-27T09:07:33Z",
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 7075365,
+          "output": 130444,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 7075365,
+          "output": 130444,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "153b1195467135ef5b9c1e2b320a1020425aae14",
+        "review": ".orchestrate/evidence/POLYPORE/WP1-review.md",
+        "checked": "7e3aeee01a57e7da8c5139da27301cd738add32f",
+        "at": "2026-12-27T09:17:29Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "The owner added to docs/plans/VISION.md on 2026-12-27: \"Let's get the remaining pnw species in\". Plan the final 4 Pacific Northwest SPECIES modules (LADYFERN, DEERFERN, POLYPORE, CUSHIONMOSS) so two Antigravity builders can build them in parallel to the same AAA craft bar as the 9 completed species, plus a follow-up integration work package PNW-INTEGRATION:WP2 to re-verify the full 21-species River Bend and Cinder Reach worlds on Thrum Metal.\n\nScope to add (leave all 9 finished species modules, SPECIES-PIPELINE, and PNW-INTEGRATION:WP1 untouched):\n1. Add 4 parallel modules to docs/plans/ARCHITECTURE.md and docs/plans/{LADYFERN,DEERFERN,POLYPORE,CUSHIONMOSS}/ (DESIGN.md, PLAN.md, DONE.json, LOG.md), each with WP1 depending on SPECIES-PIPELINE:WP1 (already Done) and strictly isolated to factory/scripts/grove/species/<id>.mjs:\n   - LADYFERN (factory/scripts/grove/species/ladyfern.mjs \u2014 Athyrium filix-femina): delicate lacy doubly-pinnate bright yellow-green arching fronds on slender 3D stipes/rachises emerging from a grounded dark scaly rhizome crown; moves off pnw-leaves slot 6 onto a required dedicated 512x512 POT MIT photographic cutout atlas group (ladyfern-leaves, ladyfern.cutout.png, blockMips: 349525).\n   - DEERFERN (factory/scripts/grove/species/deerfern.mjs \u2014 Struthiopteris spicant): true dimorphic evergreen woodland fern \u2014 spreading outer rosette of glossy dark-green ladder-pinnate sterile fronds paired with taller erect central spore-bearing fertile fronds (narrow skeletal pinnae on dark wiry 3D rachises) from a grounded scaly basal crown; moves off pnw-leaves slot 7 onto a required dedicated 512x512 POT MIT photographic cutout atlas group (deerfern-leaves, deerfern.cutout.png, blockMips: 349525).\n   - POLYPORE (factory/scripts/grove/species/polypore.mjs \u2014 Fomitopsis pinicola): real sculpted 3D tiered hoof-shaped perennial bracket fungus shelves (layer: 'epiphyte', wind: 0) with concentric growth furrows, resinous dark mahogany-charcoal upper crust, signature lacquer-red-orange marginal belt, pale creamy-white rounded growing rim, and fine creamy-buff pored hymenium underside; required dedicated MIT photographic cutout atlas group (512x512 or 256x256 POT, blockMips <= 349525, windGrid: 0) derived from MIT sources in factory/environments/grove/sources/ (e.g., pileus, lamella, wax, bark, drift).\n   - CUSHIONMOSS (factory/scripts/grove/species/cushionmoss.mjs \u2014 Hylocomium splendens): lush multi-layered velvety bright-to-emerald-green bryophyte cushions with MIT photographic moss micro-texture (e.g., moss, salal, flush, patina) plus real 3D feathery gametophyte tufts/fronds and delicate 3D upright sporophyte setae/capsules grounded cleanly onto rocks, roots, and nurse logs; required dedicated MIT photographic cutout atlas group (512x512 or 256x256 POT, blockMips <= 349525).\n2. Add WP2 to docs/plans/PNW-INTEGRATION/ (depends_on: [\"LADYFERN:WP1\", \"DEERFERN:WP1\", \"POLYPORE:WP1\", \"CUSHIONMOSS:WP1\"]) reusing verify-pnw-integration.mjs to re-verify 21-species River Bend (now with all 13 upgraded SPECIES modules and pnw-leaves eliminated from River Bend) and unmodified Cinder Reach on native Thrum Metal within 64.00 MiB ASTC4x4, 64.00 MiB shared kit mesh, and 96.00 MiB total mesh, 0 clipped pixels, flow: true.\n\nVerified codebase and budget constraints to encode directly in the designs and DONE.json items so they pass design review cleanly:\n- Texture budget win: ladyfern and deerfern are currently the ONLY two species left referencing pnw-leaves (1024x1024, 1.333 MiB ASTC4x4 + 0.083 MiB breeze = 1.42 MiB). Moving both to dedicated 512x512 atlases drops pnw-leaves from River Bend, freeing ~0.58 MiB ASTC4x4 to comfortably absorb polypore and cushionmoss inside 64.00 MiB ASTC4x4.\n- Shared-kit mesh headroom (critical): River Bend sharedMeshBytes on main is currently 63.01 / 64.00 MiB (1,013 KiB remaining under examples/grove.json Chrome 64 MiB cap), and the 4 current placeholders total 293.2 KiB (ladyfern 80.7, deerfern 102.8, polypore 76.8, cushionmoss 32.9 KiB). Cap total serialized quantized glTF mesh bytes (all variants x 3 LODs combined) in each module's DESIGN.md and WP1.4: LADYFERN <= 360 KiB (9 models), DEERFERN <= 360 KiB (9 models), POLYPORE <= 280 KiB (6 models), CUSHIONMOSS <= 280 KiB (6 models) so net delta stays <= +987 KiB and River Bend stays <= 64.00 MiB without retuning sibling species. Keep spec.estMeshKiB compatible with planPalette() tests in botanical-archetypes.test.mjs.\n- in-situ.mjs nurse-flora contract: factory/scripts/grove/in-situ.mjs:770-795 (growInSituNurseFlora) calls growSpecies(kind, variant, 0) with env === undefined, rotates polypore to face outward +Z along surfaceNormal, and drapes cushionmoss via wy = env.surface(wx, wz) + py. Require POLYPORE and CUSHIONMOSS designs and WP1.1 checks to verify growSpecies(id, v, 0) works with env === undefined and passes growInSituNurseFlora() cleanly (polypore shelves projecting cleanly along +Z from a grounded z \u2248 0 attachment heel; cushionmoss hugging y \u2248 0 smoothly for surface draping).\n- Gate & review contracts: require each species' dedicated MIT cutout atlas group at spec.atlas[0] using bare inputs.json MIT source keys (no .png suffix); name all 3 model.tags.inspect close-up cameras explicitly inside macro-inspect.mjs's inspect.slice(0, 3) limit; pass --max-detached 0 in WP1.1.check (matching botanical-archetypes.test.mjs:146); use accurate non-woody anatomy terms (no woody collared-fork boilerplate on ferns, fungi, or moss); keep WP1.4.ask sub-questions locally judgeable from the module diff (MIT sources, isolated to species/<id>.mjs, atlas POT & total mesh KiB caps, zero edits to sibling species / shared pipeline / ../thrum-engine); align terms with docs/plans/GLOSSARY.md; keep fixed 64 MiB ASTC4x4 / 64 MiB shared mesh / 96 MiB total mesh budgets, MIT-only sources, and unmodified examples/ and ../thrum-engine.",
+      "at": "2026-12-27T08:38:22Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-27T08:38:22Z"
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "module": "POLYPORE",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Red-belted bracket fungus (Fomitopsis pinicola) to AAA mycological craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the sculpted 3D organ volume, smooth surface normals, and grounded attachment craft of docs/references/gold-salmonberry.png and the genuine MIT photographic micro-texture fidelity and natural woodland weathering of docs/references/gold-salal.png \u2014 strictly within 280 KiB total serialized glTF mesh across all 6 variant-LOD models and a dedicated 512x512 or 256x256 POT MIT photographic cutout atlas group (blockMips <= 349525, windGrid: 0).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "Both variants across LODs 0, 1, and 2 of polypore pass the verify-species.mjs species gate with worstDetached === 0, move off pnw-forbs onto a dedicated 512x512 or 256x256 POT MIT-sourced cutout atlas group (polypore.cutout.png, blockMips <= 349525, windGrid: 0) at spec.atlas[0], stay <= 280 KiB total serialized glTF mesh across all 6 models (<= 96 KiB raw in-situ cost per LOD-0 variant), pass growSpecies('polypore', v, 0) with env === undefined and growInSituNurseFlora() projecting cleanly along +Z from a z \u2248 0 heel with zero wind, and render all 3 named inspect panels (crust-and-belt, pored-hymenium, substrate-heel) plus polypore-atlas.png.",
+          "check": "node factory/scripts/grove/verify-species.mjs polypore --out .orchestrate/evidence/polypore --max-detached 0 && node --input-type=module -e \"import assert from 'node:assert/strict'; import {existsSync,readFileSync} from 'node:fs'; import {SPECIES,ATLAS_GROUPS,planPalette} from './factory/scripts/grove/species-registry.mjs'; import {growSpecies} from './factory/scripts/grove/archetypes.mjs'; import {growInSituNurseFlora} from './factory/scripts/grove/in-situ.mjs'; import {point} from './factory/scripts/grove/math.mjs'; const inputs=JSON.parse(readFileSync('./factory/environments/grove/sources/inputs.json','utf8')); const sp=SPECIES.polypore,g=ATLAS_GROUPS[sp.atlas[0]]; assert.equal(sp.layer,'epiphyte'); assert(!sp.atlas.includes('pnw-forbs')&&!sp.atlas.includes('pnw-leaves'),'polypore must use dedicated atlas'); assert.equal(sp.foliageMat,'polypore'); assert(sp.estMeshKiB>0&&sp.estMeshKiB<=280,'estMeshKiB out of range'); assert.equal(g?.file,'polypore.cutout.png'); assert.equal(g.cutout,true); assert.equal(g.windGrid,0); assert((g.width===512&&g.height===512&&g.rgba8Mips===1398101&&g.blockMips===349525)||(g.width===256&&g.height===256&&g.rgba8Mips===349525&&g.blockMips===87381),'expected 512x512 or 256x256 POT cutout atlas'); assert(Array.isArray(g.sources)&&g.sources.length>0,'missing MIT sources'); for(const k of g.sources){assert(!k.endsWith('.png'),'bare source key required: '+k); assert.equal(inputs[k]?.license,'MIT','unapproved source: '+k);} assert.equal(planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300}).withinBudget,true); const tight=planPalette(['cedar','alder','salmonberry','ladyfern','trillium','polypore'],{remainingMeshMiB:2.5,remainingMetalTextureMiB:10,remainingChromeTextureMiB:36,maxNewDraws:80}); assert.equal(tight.withinBudget,false); assert(tight.admitted.includes('cedar')&&tight.dropped.some(d=>d.reasons.includes('mesh'))); for(const v of sp.variants){const m=growSpecies('polypore',v,0); let minZ=Infinity,maxZ=-Infinity,cost=0; for(const s of m.parts()){cost+=s.count*32+s.i.length*4; for(let i=0;i<s.count;i++){const z=s.p[3*i+2]; if(z<minZ)minZ=z; if(z>maxZ)maxZ=z; assert.equal(s.wind[4*i]+s.wind[4*i+1]+s.wind[4*i+2]+s.wind[4*i+3],0,'polypore wind must be 0');}} assert(minZ<=0.005&&minZ>=-0.07,'expected z\u22480 attachment heel, got minZ='+minZ); assert(maxZ>=0.07&&maxZ>Math.abs(minZ)*2,'expected +Z shelf projection, got maxZ='+maxZ); assert(cost<=98304,'single LOD-0 in-situ cost '+cost+' exceeds 96 KiB');} const nurseParts={}; const env={surface:(x,z,hit)=>{if(hit)hit.kind='wood';return 1.5;},surfaceNormal:()=>point(0,.35,.94).normalize()}; const nr=growInSituNurseFlora({x:2.2,z:3,kind:'polypore',key:'2'},env,nurseParts); assert(nr.verts>50&&(nurseParts.polypore?.i.length??0)>100,'growInSituNurseFlora failed for polypore'); const rep=JSON.parse(readFileSync('.orchestrate/evidence/polypore/polypore-report.json','utf8')); assert.equal(rep.gltf.errors,0); assert.equal(rep.gltf.warnings,0); assert.equal(rep.continuity.worstDetached,0); const levels=Object.values(rep.variants).flat(); assert.equal(levels.length,6); const totalBytes=levels.reduce((n,l)=>n+l.bytes,0); assert(totalBytes>0&&totalBytes<=280*1024,'polypore total mesh bytes '+totalBytes+' exceeds 280 KiB'); assert.equal(rep.sheets.length,2); for(const s of rep.sheets)assert.deepEqual(s.inspectNames,['crust-and-belt','pored-hymenium','substrate-heel']); const png=readFileSync('.orchestrate/evidence/polypore/polypore-atlas.png'); assert(existsSync('.orchestrate/evidence/polypore/polypore-atlas.png')&&png.readUInt32BE(16)===g.width&&png.readUInt32BE(20)===g.height,'atlas preview dimensions mismatch');\"",
+          "reads": [
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/polypore.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/polypore/polypore-report.json; .orchestrate/evidence/POLYPORE/WP1/proof-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/POLYPORE/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Red-belted bracket fungus (Fomitopsis pinicola) reads as real perennial deadwood hoof conks at play scale and across whole-specimen angles when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/polypore/polypore-v0.png and .orchestrate/evidence/polypore/polypore-v1.png at full resolution beside docs/references/gold-salmonberry.png and docs/references/gold-salal.png. First say in one sentence whether the tiered bracket clusters read as real Pacific Northwest red-belted conks (Fomitopsis pinicola) across the side/front, elevated 3/4, and low/underside views at the 3D sculptural and photographic texture craft bar of the gold references, and if not, what gives them away. Then answer yes or no: 1. brackets have thick, rounded hoof-shaped (ungulate-applanate) 3D silhouettes with concentric annual growth furrows and organic radial lobing rather than paper-thin flat discs or pinched pizza wedges; 2. the concentric zonation \u2014 dark weathered charcoal-mahogany inner crust, vivid lacquer-red-orange sub-marginal belt, and plump creamy-white growing rim \u2014 reads naturally without neon cartoon banding; 3. v0 (compact cluster) and v1 (tiered imbricate colony) read cohesive and solid from front/side, elevated 3/4, and low/underside views.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/polypore/polypore-v0.png; .orchestrate/evidence/polypore/polypore-v1.png; .orchestrate/evidence/POLYPORE/WP1/proof-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/POLYPORE/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical zone of Red-belted bracket fungus (Fomitopsis pinicola) on the macro sheets and cutout atlas uses MIT photographic fungal/bark grain, sculpted 3D concentric ridges, a micro-pored hymenium underside, and a sealed rear deadwood attachment heel.",
+          "inspect": "Open the 3 close-up panels (crust-and-belt, pored-hymenium, substrate-heel) in .orchestrate/evidence/polypore/polypore-v0.png and .orchestrate/evidence/polypore/polypore-v1.png alongside .orchestrate/evidence/polypore/polypore-atlas.png at full resolution beside docs/references/gold-salmonberry.png and docs/references/gold-salal.png. First say in one sentence whether the close-up conk surfaces and raw cutout atlas match the 3D sculptural and photographic surface fidelity of the gold references, and if not, what gives them away. Then answer yes or no: 1. crust-and-belt and polypore-atlas.png show genuine MIT-derived photographic surface grain across the weathered dark mahogany-charcoal crust, resinous lacquer-red-orange marginal belt, and rounded ivory growing margin alongside real 3D concentric growth-ridge geometry (not smooth procedural Math.sin bullseye rings); 2. pored-hymenium and polypore-atlas.png show a distinct creamy-buff micro-pored hymenium underside wrapping smoothly out of the rolled white lip with subtle natural bruising/mottling; 3. substrate-heel shows overlapping imbricate shelves fused cleanly into a closed woody attachment callus near z \u2248 0 with zero floating brackets or open back-face holes.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/polypore/polypore-v0.png; .orchestrate/evidence/polypore/polypore-v1.png; .orchestrate/evidence/polypore/polypore-atlas.png; .orchestrate/evidence/POLYPORE/WP1/proof-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/POLYPORE/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "POLYPORE stays strictly MIT-sourced, confined exclusively to factory/scripts/grove/species/polypore.mjs, and within its POT cutout atlas (blockMips <= 349525, windGrid: 0) and 280 KiB total serialized glTF mesh caps.",
+          "ask": "Reading the diff for POLYPORE: 1. are all texture inputs in polypore's atlas group derived strictly from bare MIT source keys declared in factory/environments/grove/sources/inputs.json (with no .png suffix)? 2. are all edits strictly confined to factory/scripts/grove/species/polypore.mjs, with zero edits to sibling species/*.mjs files, shared grove pipeline files, examples/, or ../thrum-engine? 3. does polypore move off pnw-forbs onto a dedicated 512x512 or 256x256 POT cutout atlas group (polypore.cutout.png, blockMips <= 349525, windGrid: 0) at spec.atlas[0] while keeping total serialized glTF mesh across all 6 variant-LOD models <= 280 KiB and spec.estMeshKiB <= 280?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/POLYPORE/WP1/proof-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/POLYPORE/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

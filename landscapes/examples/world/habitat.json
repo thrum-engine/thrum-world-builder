@@ -1,0 +1,11 @@
+{
+  "id":"river-bend",
+  "seed":409,
+  "bounds":[-40,-60,40,40],
+  "sites":[
+    {"name":"Shingle","x":-10,"z":-30,"yaw":62,"pitch":-25,"height":1.65},
+    {"name":"Woodland","x":23,"z":18,"yaw":49,"pitch":-19,"height":1.65}
+  ],
+  "density":{"cobble":1,"sedge":1,"fern":1,"twig":1},
+  "logs":[{"id":"windfall","start":[26.5,16],"end":[29.2,12.4],"radius":0.22}]
+}

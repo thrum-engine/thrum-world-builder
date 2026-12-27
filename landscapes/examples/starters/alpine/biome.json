@@ -1,0 +1,44 @@
+{
+  "id": "alpine",
+  "label": "Alpine meadow and glacial stream",
+  "canopy": "fir",
+  "climate": {"sun": 245, "moisture": 0.06, "cover": 0.74},
+  "understory": {
+    "tuft": [3, 4, 5, 6, 7, 8],
+    "flower": [0, 1],
+    "rock": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "windthrow": [0, 1, 2],
+    "litter": [1, 3, 4, 5, 9, 10]
+  },
+  "density": {"tuft": 13.7, "flower": 2.57, "rock": 25, "windthrow": 0.0024, "litter": 0.74},
+  "layers": {
+    "duff": {
+      "source": "duff",
+      "gain": 1.09,
+      "tint": [0.97, 1.14, 0.86],
+      "depth": 0.98,
+      "roughness": 0.89
+    },
+    "moss": {
+      "source": "moss",
+      "gain": 1.21,
+      "tint": [0.86, 1.21, 0.88],
+      "depth": 0.95,
+      "roughness": 0.93
+    },
+    "gravel": {
+      "source": "alluvial",
+      "gain": 1.16,
+      "tint": [0.92, 1, 1.06],
+      "depth": 1.2,
+      "roughness": 0.81
+    },
+    "gneiss": {
+      "source": "gneiss",
+      "gain": 1.06,
+      "tint": [0.93, 1, 1.07],
+      "depth": 1.18,
+      "roughness": 0.81
+    }
+  }
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Terrain review</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><span class="mark">⛰</span><strong id="name">Terrain review</strong><small>Terrain study</small><span id="rev"></span>
+<button id="refresh" title="Read the recipe from disk and rebuild">↻ Rebuild</button><button id="compare" hidden>Previous</button></header>
+<main><section><canvas id="view" tabindex="0" aria-label="Interactive terrain"></canvas>
+<div id="tools"><button id="trees" aria-pressed="true">Trees</button><button id="light">Daylight</button><button id="map">Map</button></div>
+<span id="here" hidden>▲</span><div id="pins"></div><div id="status">Building preview…</div>
+<footer><span id="coords"></span><span id="help">Drag to look · WASD to walk · Shift for speed</span></footer>
+</section>
+<aside>
+<div id="target" hidden><label>Target</label><a href="/reference.png" target="_blank"><img src="/reference.png" alt="Dusk river reference"></a></div>
+<label>Viewpoints</label><nav></nav>
+<button id="pin">＋ Pin feedback</button>
+<form hidden><textarea maxlength="800" placeholder="What should change here?" required></textarea><button>Save note</button><button type="button" id="cancel">Cancel</button></form>
+<div id="notes"></div>
+<details><summary>Build &amp; downloads</summary><p id="stats"></p><div id="files"></div></details>
+<p class="fine">Layout preview · static water level, lighting and tree stand-ins. Thrum supplies the final rendering.</p>
+</aside></main>
+<script type="module" src="/scene.js"></script></body></html>

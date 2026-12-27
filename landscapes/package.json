@@ -1,0 +1,17 @@
+{
+  "name": "thrum-environments",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "assets": "node cli/assets.mjs",
+    "setup": "npm --prefix factory ci --ignore-scripts --no-fund --no-audit && node cli/assets.mjs",
+    "scratch": "node cli/scratch.mjs",
+    "test": "node cli/scratch.mjs node --test --test-concurrency=3 cli/*.test.mjs factory/scripts/grove/*.test.mjs factory/scripts/world/*.test.mjs",
+    "bundle": "node factory/scripts/grove/bundle.mjs dist",
+    "grove": "node factory/scripts/grove/cli.mjs"
+  }
+}

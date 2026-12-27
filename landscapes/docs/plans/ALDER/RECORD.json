@@ -1,0 +1,258 @@
+{
+  "module": "ALDER",
+  "adopted": true,
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/ALDER/design-review.md",
+    "commit": "66a780b668c03608a397608fb9c3ef061c1e0f47",
+    "hash": "66d84617ab5867a5718a9e44733ee23826b9b72519accccc3349a258ef9120ff",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 1062478,
+      "output": 24632,
+      "turns": 1
+    },
+    "at": "2026-12-26T21:29:50Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "68aa4d18031e32d88b8dc71bb93d3d1a36e403b196f10127c3d62f85c2381e35",
+      "reviews": [
+        {
+          "verdict": "fail",
+          "commit": "046e28ab363b89eb13cc4d221f0abede79c19b73",
+          "review": ".orchestrate/evidence/ALDER/WP1-review-1.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "fail",
+            "WP1.3": "fail",
+            "WP1.4": "pass"
+          },
+          "findings": [
+            {
+              "name": "Conifer-spire crown with oversized leaf puffs and intersecting twin trunks",
+              "item": "WP1.2",
+              "repeat": false
+            },
+            {
+              "name": "Twigs pierce leaf blades in leaf-petiole close-ups with zero LeafSpace wood registration",
+              "item": "WP1.3",
+              "repeat": false
+            },
+            {
+              "name": "In-crown strobile close-up cameras near-clip oversized leaves into bare petiole spikes",
+              "item": "WP1.3",
+              "repeat": false
+            }
+          ],
+          "summary": "WP1 fails (`WP1.1` and `WP1.4` pass; `WP1.2` and `WP1.3` fail on three Must Fix defects). Although [alder.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/alder.mjs) passes the automated **species gate**, stays strictly isolated and MIT-backed within its `512\u00d7512` cutout **atlas group** and `< 983 KiB` single-tree budget, and builds genuine **collared forks**, a doubly-serrated photographic leaf sheet, and sculpted dark woody **3D organ** strobiles/catkins, the mature trees read at play scale as narrow conifer-like flagpoles bearing isolated spoke puffs of giant `40\u201381 cm` leaves with an uncollared intersecting polygon slab across the twin-stem root bases (`WP1.2`). In close-up (`WP1.3`), `grow()` never registers wood paths in `LeafSpace` (`0` calls to `space.path()`), causing silver-grey twigs and white-capped shoot tips to skewer straight through the middle of leaf blades in the `leaf-petiole` panels, while `0.235 m` in-crown `strobile-cluster` cameras near-clip oversized foreground leaves (`cz <= 0.008`) and leave their 3D petioles protruding into empty sky as bare unfoliated spikes.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 7615680,
+            "output": 112210,
+            "turns": 1
+          },
+          "at": "2026-12-26T23:36:45Z"
+        },
+        {
+          "verdict": "fail",
+          "commit": "038b52dbb3c33701c5ec1b77283e9eb9b0dbdf35",
+          "review": ".orchestrate/evidence/ALDER/WP1-review-2.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "fail",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "findings": [
+            {
+              "name": "Mid-crown trunk division terminates in exposed 16-24 cm sharpened pencil-cone stubs",
+              "item": "WP1.2",
+              "different": "Round 1's 100% H conifer spire, 40-81 cm paddle puffs, and uncollared twin-trunk root slab were fixed, but the new 56% H trunk split attaches crown boughs at 78-88% of trunkTopH and collapses the remaining 16-24 cm trunk cylinder into a single-segment pointed cone stub protruding 51-82 cm into open sky above the fork.",
+              "repeat": false
+            }
+          ],
+          "summary": "WP1 fails (`WP1.1`, `WP1.3`, and `WP1.4` pass; `WP1.2` fails on one new Must Fix defect). Round 2 (`a54205b` / `7d03ee6ea4a3`) resolves all three Round-1 Must Fix findings: `LeafSpace` wood registration (`crossings.mjs:pierce()` cut to `2.5%\u20136.5%`) and `0.60 m` exterior telephoto macro framing (`0` in-frustum near-plane discards, `238/238` outer branch tips cleanly clothed) bring `WP1.3` up to the [gold-maple.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-maple.png) and [gold-salal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salal.png) craft bar, while twin-stemmed `v1` and `v3` now fork through a smooth **collared fork** basal stool with halved median leaf sizes (`19.1\u201328.6 cm`) and no `100% H` conifer spire. However, the new mid-crown trunk split in [alder.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/alder.mjs#L674-L694) halts each `16\u201324 cm`-diameter trunk at `56% H`, attaches half-width crown boughs `51\u201382 cm` lower (`78\u201388%` of `trunkTopH`), and collapses the remaining full-width trunk cylinder into a single-segment sharpened pencil-cone stub protruding straight up into open sky in play-scale and whole-tree views (`WP1.2`).",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 8595707,
+            "output": 102290,
+            "turns": 1
+          },
+          "at": "2026-12-27T00:06:08Z"
+        },
+        {
+          "verdict": "fail",
+          "commit": "73a006d083c2aa729c8fc1f5b44efdabf7ec1125",
+          "review": ".orchestrate/evidence/ALDER/WP1-review-3.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "fail",
+            "WP1.4": "pass"
+          },
+          "findings": [
+            {
+              "name": "Fruiting 3D strobile peduncles hang from sub-pixel pointed twig tips as visually floating capped stalks",
+              "item": "WP1.3",
+              "different": "Round 1's WP1.3 failures (twigs piercing leaf blades without LeafSpace wood registration, and 0.235 m in-crown cameras near-clipping foreground leaves into bare petiole spikes) remain resolved, but commit 2331c08's steeper primary-limb taper (1 - u * 0.94) and wider reach stretch pointed:true fruiting twigs over 25-35 cm down to 0.074-0.10 mm radius at the 95% strobile hook (< 0.5 px wide), leaving the 36x-thicker 5.4 mm capped brown peduncle protruding 4 mm backward into empty air as a visually floating stalk across macro close-ups and turntable angles.",
+              "repeat": false
+            }
+          ],
+          "summary": "WP1 fails (`WP1.1`, `WP1.2`, and `WP1.4` pass; `WP1.3` fails on one new Must Fix regression). Commit `2331c08` resolves Round 2's single Must Fix defect (`WP1.2`): each trunk now curves smoothly above `46\u201350% H` into a continuous arching primary broadleaf crown bough tapering to a `3.5 mm` leafy shoot tip alongside `1\u20132` collared co-dominant sibling boughs, eliminating the mid-crown `16\u201324 cm` pencil-cone stubs across all four variants in macro, play-scale, and standing-player walk-up views while keeping single-tree LOD-0 meshes (`559.5\u2013917.8 KiB < 983 KiB`) and `LeafSpace` leaf-petiole craft intact. However, `2331c08`'s steeper primary-limb taper (`1 - u * 0.94`) and wider crown reach stretch `pointed: true` outer fruiting twigs over `25\u201335 cm` down to `0.074\u20130.10 mm` radius (`< 0.5 px` wide) at the `95%` strobile attachment point, leaving the `36\u00d7`-thicker `5.4 mm` capped brown strobile peduncle protruding `4 mm` backward into open air as a visually floating stalk across macro close-ups and turntable angles (`WP1.3`).",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 6658113,
+            "output": 100665,
+            "turns": 1
+          },
+          "at": "2026-12-27T00:41:26Z"
+        },
+        {
+          "verdict": "pass",
+          "commit": "07dc0c39eb42ae976972346d7671dca95c93008d",
+          "review": ".orchestrate/evidence/ALDER/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "summary": "WP1 passes (`WP1.1`, `WP1.2`, `WP1.3`, and `WP1.4` all `pass` with zero Must Fix findings). Commit `6b49d0e` (`e7cdaaa63ae5`) resolves Round 3's single Must Fix defect in [alder.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/alder.mjs): outer Order-3 fruiting twigs now retain `2.58\u20132.66 mm` woody radius (`1.66\u00d7\u20131.89\u00d7` thicker than the `1.41\u20131.61 mm` peduncle root) into a short `<= 4.5 mm` closed bud tip, seating every **3D organ** strobile+catkin peduncle `-8 mm` inside the parent twig centerline with zero backward overhangs or sky gaps across `2.6\u00d7` macro zooms, all `8` turntable angles (including `+75\u00b0` side and `-52\u00b0` underside), and all `12` fruiting clusters across `v1`\u2013`v3`. Seen whole and close up beside the [gold-maple.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-maple.png) and [gold-salal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salal.png) **gold references**, Red alder (*Alnus rubra*) reads as a natural Pacific Northwest riparian broadleaf tree with fluted pale silver-grey lenticel bark, **collared forks**, photographic doubly-serrated leaves on 3D petioles, and clean MIT-isolated `512\u00d7512` **atlas group** and `< 983 KiB` mesh budgets.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 7462491,
+            "output": 84458,
+            "turns": 1
+          },
+          "at": "2026-12-27T01:13:10Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The design review of ALDER at .orchestrate/evidence/ALDER/design-review.md asked for changes, with its 1 Must Fix findin",
+        "at": "2026-12-26T21:19:00Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "e7cdaaa63ae53a5e750ac579ae33fcfada886a5b",
+        "checked": "e7cdaaa63ae53a5e750ac579ae33fcfada886a5b",
+        "at": "2026-12-27T00:56:44Z",
+        "reused": [
+          "WP1.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 4922591,
+          "output": 82052,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 4922591,
+          "output": 82052,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "07dc0c39eb42ae976972346d7671dca95c93008d",
+        "review": ".orchestrate/evidence/ALDER/WP1-review.md",
+        "checked": "e7cdaaa63ae53a5e750ac579ae33fcfada886a5b",
+        "at": "2026-12-27T01:13:10Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pacific Northwest species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) can be built in parallel in isolated species/<id>.mjs files without shared-file merge conflicts or salmonberry-specific hardcoding.\n\nVerified gap in the current repository:\n- factory/scripts/grove/species/salmonberry.mjs declares atlasGroups['salmonberry-leaves'] and foliageMat: 'salmonberry'. compilePnwAtlases() in botanical-atlas.mjs already compiles species-declared atlasGroups dynamically, and verify-species.mjs plus thrum-assets.mjs already trace primaryAtlas?.traceGrid.\n- However, 8 shared files still hardcode 'salmonberry' / 'salmonberry-leaves':\n  1. factory/scripts/grove/gltf.mjs (cutouts map throws Missing material for any new species cutout foliageMat)\n  2. factory/scripts/grove/catalog.mjs (only traces salmonberry.cutout.png into env.leafForms for kind === 'salmonberry')\n  3. factory/scripts/grove/wind.mjs (free set and intervals() hardcode 'salmonberry')\n  4. factory/scripts/grove/banks.mjs (rough lookup hardcodes salmonberry instead of reading SPECIES roughness)\n  5. factory/scripts/grove/exhibit.mjs (foliageTransmission hardcodes salmonberry instead of reading SPECIES transmission)\n  6. factory/scripts/grove/browser-fit.mjs (priority lookup hardcodes salmonberry)\n  7. factory/scripts/grove/recipe.mjs (assets hardcodes s.id === 'salmonberry' instead of reading species-declared MIT source inputs)\n  8. factory/scripts/grove/botanical-archetypes.test.mjs (hardcodes full.atlases.sort() === ['pnw-bark','pnw-forbs','pnw-leaves','salmonberry-leaves'] and env = id==='salmonberry' ? {leafForms:salmonForms} : null).\n\nBudget note: each 512x512 POT leaf cutout atlas adds 349,525 bytes (~0.33 MiB) ASTC4x4 on Mac Metal, so all 8 species can each declare a dedicated 512x512 photographic leaf atlas derived from MIT sources in factory/environments/grove/sources/ (~2.67 MiB total) while staying well inside the 64 MiB ASTC4x4 ceiling (proven in PNW-INTEGRATION).\n\nRequested plan change:\n- Add a focused prerequisite module SPECIES-PIPELINE (single work package WP1) in docs/plans/ARCHITECTURE.md and docs/plans/SPECIES-PIPELINE/ (DESIGN.md, PLAN.md, DONE.json, LOG.md) to make those shared files dynamically discover species-declared atlasGroups, cutout materials, traceGrid leafForms, roughness, transmission, wind behavior, priority, MIT source inputs, and tests from SPECIES / ATLAS_GROUPS so adding a new species atlas group requires zero edits outside species/<id>.mjs.\n- Update the 8 species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) so they depend on SPECIES-PIPELINE:WP1 (both in ARCHITECTURE.md Needs and each module's DONE.json depends_on) and clarify in ARCHITECTURE.md that species-specific 3D organ helpers may live inside species/<id>.mjs (only placing genuinely shared cross-species primitives in organ-mesh.mjs) to minimize parallel merge conflicts.\n- Keep PNW-INTEGRATION depending on the 8 species modules, preserve all existing botanical quality bars and verification gates in the 8 species plans, keep all assets MIT-compatible, and do not touch ../thrum-engine or raise the 64 MiB ASTC4x4 / 96 MiB mesh budgets.",
+      "at": "2026-12-26T20:50:35Z"
+    },
+    {
+      "task": "The design review of ALDER at .orchestrate/evidence/ALDER/design-review.md asked for changes, with its 1 Must Fix findings.",
+      "at": "2026-12-26T21:19:00Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-26T21:19:00Z"
+  },
+  "design_history": [
+    {
+      "verdict": "changes",
+      "review": ".orchestrate/evidence/ALDER/design-review-1.md",
+      "commit": "58bdddde2d9c6ba12f1a7f2b728b3c71c6d0bd5e",
+      "hash": "be120420402fac0533ebb6aef11b3b83dbbbe3bf4fb0e3814cd702c2880c2e0a",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 5342855,
+        "output": 102902,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:12:45Z"
+    },
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/ALDER/design-review-2.md",
+      "commit": "c23ad48aa30a77c1a50d6db3c99a8c0fd9ac1bc7",
+      "hash": "66d84617ab5867a5718a9e44733ee23826b9b72519accccc3349a258ef9120ff",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 937630,
+        "output": 35735,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:22:45Z"
+    }
+  ]
+}

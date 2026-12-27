@@ -1,0 +1,72 @@
+{
+  "module": "CUSHIONMOSS",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Forest cushion moss (Hylocomium splendens) to AAA bryophyte craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the genuine MIT photographic micro-texture fidelity, layered foliage depth, and grounded skirt contact of docs/references/gold-salal.png and the sculpted 3D organ and slender 3D stalk attachment craft of docs/references/gold-salmonberry.png \u2014 strictly within 280 KiB total serialized glTF mesh across all 6 variant-LOD models and a dedicated 512x512 or 256x256 POT MIT photographic cutout atlas group (blockMips <= 349525).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "Both variants across LODs 0, 1, and 2 of cushionmoss pass the verify-species.mjs species gate with worstDetached === 0, move off pnw-forbs onto a dedicated 512x512 or 256x256 POT MIT-sourced cutout atlas group (cushionmoss.cutout.png, blockMips <= 349525) at spec.atlas[0], stay <= 280 KiB total serialized glTF mesh across all 6 models (<= 96 KiB raw in-situ cost per LOD-0 variant), pass growSpecies('cushionmoss', v, 0) with env === undefined and growInSituNurseFlora() hugging y \u2248 0 smoothly for surface draping, and render all 3 named inspect panels (gametophyte-fronds, sporophyte-capsules, cushion-margin) plus cushionmoss-atlas.png.",
+          "check": "node factory/scripts/grove/verify-species.mjs cushionmoss --out .orchestrate/evidence/cushionmoss --max-detached 0 && node --input-type=module -e \"import assert from 'node:assert/strict'; import {existsSync,readFileSync} from 'node:fs'; import {SPECIES,ATLAS_GROUPS,planPalette} from './factory/scripts/grove/species-registry.mjs'; import {growSpecies} from './factory/scripts/grove/archetypes.mjs'; import {growInSituNurseFlora} from './factory/scripts/grove/in-situ.mjs'; import {point} from './factory/scripts/grove/math.mjs'; const inputs=JSON.parse(readFileSync('./factory/environments/grove/sources/inputs.json','utf8')); const sp=SPECIES.cushionmoss,g=ATLAS_GROUPS[sp.atlas[0]]; assert.equal(sp.layer,'ground'); assert(!sp.atlas.includes('pnw-forbs')&&!sp.atlas.includes('pnw-leaves'),'cushionmoss must use dedicated atlas'); assert.equal(sp.foliageMat,'cushionmoss'); assert(sp.estMeshKiB>0&&sp.estMeshKiB<=280,'estMeshKiB out of range'); assert.equal(g?.file,'cushionmoss.cutout.png'); assert.equal(g.cutout,true); assert((g.width===512&&g.height===512&&g.rgba8Mips===1398101&&g.blockMips===349525)||(g.width===256&&g.height===256&&g.rgba8Mips===349525&&g.blockMips===87381),'expected 512x512 or 256x256 POT cutout atlas'); assert(Array.isArray(g.sources)&&g.sources.length>0,'missing MIT sources'); for(const k of g.sources){assert(!k.endsWith('.png'),'bare source key required: '+k); assert.equal(inputs[k]?.license,'MIT','unapproved source: '+k);} assert.equal(planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300}).withinBudget,true); const tight=planPalette(['cedar','alder','salmonberry','ladyfern','trillium','polypore'],{remainingMeshMiB:2.5,remainingMetalTextureMiB:10,remainingChromeTextureMiB:36,maxNewDraws:80}); assert.equal(tight.withinBudget,false); assert(tight.admitted.includes('cedar')&&tight.dropped.some(d=>d.reasons.includes('mesh'))); for(const v of sp.variants){const m=growSpecies('cushionmoss',v,0); let minY=Infinity,maxY=-Infinity,cost=0; for(const s of m.parts()){cost+=s.count*32+s.i.length*4; for(let i=0;i<s.count;i++){const y=s.p[3*i+1]; if(y<minY)minY=y; if(y>maxY)maxY=y;}} assert(minY>=-0.025&&minY<=0.001,'expected y\u22480 draping skirt, got minY='+minY); assert(maxY>=0.04&&maxY<=0.25,'expected low cushion profile, got maxY='+maxY); assert(cost<=98304,'single LOD-0 in-situ cost '+cost+' exceeds 96 KiB');} const nurseParts={}; const surfFn=(x,z)=>1.2+0.35*Math.cos((x-2)*2.2); const env={surface:(x,z,hit)=>{if(hit)hit.kind='wood';return surfFn(x,z);},surfaceNormal:()=>point(0,1,0)}; const nr=growInSituNurseFlora({x:2.0,z:3.2,kind:'cushionmoss',key:'3'},env,nurseParts); const surf=nurseParts.cushionmoss; assert(nr.verts>50&&(surf?.i.length??0)>100,'growInSituNurseFlora failed for cushionmoss'); for(let i=0;i<surf.count;i++){const dy=surf.p[3*i+1]-surfFn(surf.p[3*i],surf.p[3*i+2]); assert(dy>=-0.035&&dy<=0.33,'draped vertex off surface: dy='+dy);} const rep=JSON.parse(readFileSync('.orchestrate/evidence/cushionmoss/cushionmoss-report.json','utf8')); assert.equal(rep.gltf.errors,0); assert.equal(rep.gltf.warnings,0); assert.equal(rep.continuity.worstDetached,0); const levels=Object.values(rep.variants).flat(); assert.equal(levels.length,6); const totalBytes=levels.reduce((n,l)=>n+l.bytes,0); assert(totalBytes>0&&totalBytes<=280*1024,'cushionmoss total mesh bytes '+totalBytes+' exceeds 280 KiB'); assert.equal(rep.sheets.length,2); for(const s of rep.sheets)assert.deepEqual(s.inspectNames,['gametophyte-fronds','sporophyte-capsules','cushion-margin']); const png=readFileSync('.orchestrate/evidence/cushionmoss/cushionmoss-atlas.png'); assert(existsSync('.orchestrate/evidence/cushionmoss/cushionmoss-atlas.png')&&png.readUInt32BE(16)===g.width&&png.readUInt32BE(20)===g.height,'atlas preview dimensions mismatch');\"",
+          "reads": [
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/cushionmoss.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/cushionmoss/cushionmoss-report.json and .orchestrate/evidence/CUSHIONMOSS/WP1/cushionmoss-report.json (0 glTF errors/warnings, 0 topology/bearing/wind errors, worstDetached === 0, 512x512 cushionmoss.cutout.png POT atlas blockMips 349,525, 224.8 KiB total serialized glTF across 6 models <= 280 KiB, raw in-situ cost 76.7 KiB v0 / 89.8 KiB v1 <= 96 KiB, growSpecies with env === undefined and growInSituNurseFlora draping pass; npm test 478/478 pass); see .orchestrate/evidence/CUSHIONMOSS/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CUSHIONMOSS/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Forest cushion moss (Hylocomium splendens) reads as lush, velvety Pacific Northwest step-moss cushions at play scale and across whole-specimen angles when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/cushionmoss/cushionmoss-v0.png and .orchestrate/evidence/cushionmoss/cushionmoss-v1.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the whole bryophyte cushions read as real Pacific Northwest forest cushion moss (Hylocomium splendens) across the side, elevated 3/4, and low/underside views at the photographic foliage and 3D structural craft bar of the gold references, and if not, what gives them away. Then answer yes or no: 1. coalescing multi-lobed pillows are broken up by emergent 3D feathery gametophyte tufts and delicate upright sporophytes rather than reading as bald smooth painted domes; 2. bright golden-chartreuse/emerald upper shoots transition naturally into deeper olive-green inner recesses and feathered ground-hugging margins; 3. v0 (compact rock/root cushion) and v1 (broader spreading nurse-log mat) sit cleanly grounded across side, elevated 3/4, and low/underside views with natural asymmetry.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/cushionmoss/cushionmoss-v0.png and .orchestrate/evidence/cushionmoss/cushionmoss-v1.png (mirrored under .orchestrate/evidence/CUSHIONMOSS/WP1/) inspected at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png; checklist in .orchestrate/evidence/CUSHIONMOSS/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CUSHIONMOSS/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up bryophyte structure of Forest cushion moss (Hylocomium splendens) on the macro sheets and cutout atlas uses MIT photographic moss micro-texture, real 3D feathery gametophyte sprays, continuous 3D sporophyte setae and capsules, and a smooth y \u2248 0 draping margin.",
+          "inspect": "Open the 3 close-up panels (gametophyte-fronds, sporophyte-capsules, cushion-margin) in .orchestrate/evidence/cushionmoss/cushionmoss-v0.png and .orchestrate/evidence/cushionmoss/cushionmoss-v1.png alongside .orchestrate/evidence/cushionmoss/cushionmoss-atlas.png at full resolution beside docs/references/gold-salal.png and docs/references/gold-salmonberry.png. First say in one sentence whether the close-up bryophyte tufts, sporophytes, and raw cutout atlas match the photographic micro-texture and 3D organ craft of the gold references, and if not, what gives them away. Then answer yes or no: 1. gametophyte-fronds and cushionmoss-atlas.png show genuine MIT photographic moss carpet micro-texture paired with shingled 3D feathery bipinnate Hylocomium gametophyte sprays (never synthetic Math.sin vector combs); 2. sporophyte-capsules shows slender 3D reddish-amber setae rising continuously out of the cushion to nodding 3D olive-amber spore capsules (zero flat X-crossed billboards and zero detached floating capsules); 3. cushion-margin shows soft feathered bryophyte lobes hugging y \u2248 0 cleanly without floating skirts or rigid vertical slab walls.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/cushionmoss/cushionmoss-v0.png, .orchestrate/evidence/cushionmoss/cushionmoss-v1.png, and .orchestrate/evidence/cushionmoss/cushionmoss-atlas.png (mirrored under .orchestrate/evidence/CUSHIONMOSS/WP1/) showing gametophyte-fronds, sporophyte-capsules, and cushion-margin close-ups beside gold references; notes in .orchestrate/evidence/CUSHIONMOSS/WP1/notes.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CUSHIONMOSS/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "CUSHIONMOSS stays strictly MIT-sourced, confined exclusively to factory/scripts/grove/species/cushionmoss.mjs, and within its POT cutout atlas (blockMips <= 349525) and 280 KiB total serialized glTF mesh caps.",
+          "ask": "Reading the diff for CUSHIONMOSS: 1. are all texture inputs in cushionmoss's atlas group derived strictly from bare MIT source keys declared in factory/environments/grove/sources/inputs.json (with no .png suffix)? 2. are all edits strictly confined to factory/scripts/grove/species/cushionmoss.mjs, with zero edits to sibling species/*.mjs files, shared grove pipeline files, examples/, or ../thrum-engine? 3. does cushionmoss move off pnw-forbs onto a dedicated 512x512 or 256x256 POT cutout atlas group (cushionmoss.cutout.png, blockMips <= 349525) at spec.atlas[0] while keeping total serialized glTF mesh across all 6 variant-LOD models <= 280 KiB and spec.estMeshKiB <= 280?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/CUSHIONMOSS/WP1/notes.md (code diff strictly confined to factory/scripts/grove/species/cushionmoss.mjs; bare MIT source keys moss/bough/fan/salal/patina/bark verified against factory/environments/grove/sources/inputs.json; dedicated 512x512 cushionmoss-sheet atlas group blockMips 349,525 at spec.atlas[0]; total serialized glTF mesh 230,236 B / 224.8 KiB <= 280 KiB; spec.estMeshKiB = 235)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CUSHIONMOSS/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

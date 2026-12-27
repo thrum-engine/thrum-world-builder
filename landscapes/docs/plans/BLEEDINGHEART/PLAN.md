@@ -1,0 +1,4 @@
+# BLEEDINGHEART plan
+
+## WP1 Upgrade Pacific bleeding heart (Dicentra formosa) to AAA botanical craft
+Work isolated inside `factory/scripts/grove/species/bleedingheart.mjs` (keeping bleeding-heart-specific 3D organ sculptors and its dedicated 512×512 MIT-backed photographic `atlasGroups` compiler inside `species/bleedingheart.mjs` to avoid parallel merge conflicts). Run `node factory/scripts/grove/verify-species.mjs bleedingheart --out .orchestrate/evidence/bleedingheart --max-detached 0.04` to iterate on 6-panel macro sheets and `bleedingheart-atlas.png`, comparing side by side against `docs/references/gold-flower.png` (for real 3D sculpted blossoms, curved pedicels, and raceme posture) and `docs/references/gold-salal.png` (for genuine photographic foliage cuticle/venation craft and grounded petiole joins).

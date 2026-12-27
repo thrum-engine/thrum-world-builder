@@ -1,0 +1,65 @@
+{
+  "module": "DOGWOOD",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Red-osier dogwood (Cornus sericea) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared wood, and 3D sculpted organ craft of docs/references/gold-salmonberry.png (for shrub canes, collars, and 3D blossoms) and docs/references/gold-salal.png (for photographic leaf craft).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All variants and LODs of dogwood pass glTF validation, topology, bearing, wood-collar junction, root-wind, monotonic LOD, and silhouette continuity gates, and emit 6-panel macro sheets.",
+          "check": "node factory/scripts/grove/verify-species.mjs dogwood --out .orchestrate/evidence/dogwood",
+          "reads": [
+            "factory/scripts/grove/species/dogwood.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 94d98ff: .orchestrate/evidence/dogwood/dogwood-report.json, .orchestrate/evidence/DOGWOOD/WP1/dogwood-report.json, .orchestrate/evidence/DOGWOOD/WP1/verification-summary.md (glTF 0 errors/0 warnings, 0 topology/normal/wind issues, 84/92/106 collared shoots with 0 unverified, worstDetached 0 on v0 and 0.02278 on v1, monotonic LODs 45851->5228->731 / 49472->5962->910 / 54004->6530->910, npm test 473/473 pass)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DOGWOOD/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Red-osier dogwood (Cornus sericea) reads as the real plant at play scale and close up when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/dogwood/dogwood-v0.png and dogwood-v1.png beside docs/references/gold-salmonberry.png and gold-salal.png. First say in one sentence whether it reads as a real red-osier dogwood thicket, and if not, what gives it away. Then answer yes or no: 1. glossy crimson canes remain legible through lush layered foliage without looking like bare sticks; 2. opposite leaf pairing and arching riparian habit read clearly from side, 3/4, and underside views; 3. creamy-white flat-topped cymes sit naturally at outer shoot tips.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 94d98ff: .orchestrate/evidence/dogwood/dogwood-v0.png, .orchestrate/evidence/dogwood/dogwood-v1.png, .orchestrate/evidence/DOGWOOD/WP1/dogwood-v0.png, .orchestrate/evidence/DOGWOOD/WP1/dogwood-v1.png, .orchestrate/evidence/DOGWOOD/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DOGWOOD/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Red-osier dogwood (Cornus sericea) uses photographic foliage, collared wood joins, and real 3D sculpted organs with zero floating stalks or X-cards.",
+          "inspect": "From the close-up panels in dogwood-v0.png, dogwood-v1.png, and dogwood-atlas.png: 1. cane forks are collared with continuous crimson bark and pale lenticels; 2. leaves show real photographic cuticle with arcuate venation and connect via 3D petioles; 3. flower cymes are true 3D multi-floret clusters on branched 3D pedicels (zero X-crossed billboards); 4. the stool base is grounded and sprawling.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 94d98ff: .orchestrate/evidence/dogwood/dogwood-v0.png, .orchestrate/evidence/dogwood/dogwood-v1.png, .orchestrate/evidence/dogwood/dogwood-atlas.png, .orchestrate/evidence/DOGWOOD/WP1/dogwood-atlas.png, .orchestrate/evidence/DOGWOOD/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DOGWOOD/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "Changes stay MIT-compatible, isolated to dogwood and reusable helpers, and within Metal ASTC4x4 and mesh budgets.",
+          "ask": "Reading the diff for dogwood: 1. are all texture inputs derived strictly from MIT sources in the repo? 2. did the change avoid editing unrelated species modules? 3. does any new atlas group keep total 21-species River Bend ASTC4x4 texture memory under 64 MiB?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit 94d98ff: .orchestrate/evidence/DOGWOOD/WP1/verification-summary.md (MIT sources salal/flush/patina/notch only + shared MIT pnw-forbs/pnw-bark; isolated strictly to factory/scripts/grove/species/dogwood.mjs; dogwood-leaves 512x512 POT cutout = 0.333 MiB ASTC4x4; planPalette 13 PNW species = 6.17 MiB Metal / 7.46 MiB mesh, withinBudget: true)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/DOGWOOD/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

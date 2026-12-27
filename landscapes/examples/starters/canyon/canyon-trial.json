@@ -1,0 +1,7 @@
+{
+  "anchors": [
+    ["flowering", "beavertail-0", 1.64, 6.61, 1.12, -0.91],
+    ["saddle", "rock-2", 4.04, -29.4, 0.87, 1.74]
+  ],
+  "protected": ["flowering"]
+}

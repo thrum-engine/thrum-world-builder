@@ -1,0 +1,39 @@
+{
+  "id": "alpine",
+  "name": "Kestrel Tarn",
+  "biome": "alpine",
+  "terrain": "alpine-terrain.json",
+  "seed": 664119,
+  "forest": {"density": 0.45, "maturity": 0.51, "spacing": 6.4},
+  "floor": {"sediment": "bars"},
+  "patch": [2, -20, 22, 0],
+  "sky": {
+    "azimuth": -51,
+    "altitude": 24,
+    "light": [1, 0.984, 0.96],
+    "horizon": [0.72, 0.84, 0.93],
+    "upper": [0.124, 0.334, 0.63],
+    "mist": [0.28, 0.49, 0.59],
+    "water": [0.04, 0.24, 0.25],
+    "air": 0.0049
+  },
+  "ground": {"resolution": 4, "cell": 32, "drift": 0.79, "outcrops": 1.21, "relief": 1.12, "wrack": 0.4},
+  "hinterland": {
+    "height": 243,
+    "strike": -13,
+    "downstream": 0.83,
+    "woods": {"treeline": 41, "density": 0.69, "reach": 208, "spacing": 10}
+  },
+  "strata": {
+    "strength": 1.93,
+    "above": 8,
+    "strike": -33,
+    "dip": 29,
+    "spacing": 8.7,
+    "incision": {"depth": 9.75, "span": 18},
+    "cycles": 2,
+    "talus": {"passes": 5, "resistance": 1.06, "runoff": 1.7},
+    "fracture": 0.41
+  },
+  "trial": "alpine-trial.json"
+}

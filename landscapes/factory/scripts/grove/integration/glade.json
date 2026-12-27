@@ -1,0 +1,8 @@
+{
+  "id":"field-station",
+  "intent":"Keep the leaning tree. Open the canopy around the marker and let the ferns in.",
+  "center":[26,16],
+  "radius":19,
+  "feather":6,
+  "density":{"fir":0,"fern":1.8,"salal":0.55}
+}

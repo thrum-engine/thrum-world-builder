@@ -1,0 +1,25 @@
+; Standalone proof game. Only the grove/@WORLD@ subfolder belongs in another game.
+config_version=5
+
+[application]
+config/name="Riverkeeper • @WORLD@"
+run/main_scene="res://run.tscn"
+config/features=PackedStringArray("4.5", "Forward Plus")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="viewport"
+window/vsync/vsync_mode=0
+
+[rendering]
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+anti_aliasing/quality/use_taa=true
+textures/default_filters/anisotropic_filtering_level=2
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+
+[physics]
+common/physics_ticks_per_second=60
+

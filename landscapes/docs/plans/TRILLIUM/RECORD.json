@@ -1,0 +1,146 @@
+{
+  "module": "TRILLIUM",
+  "adopted": true,
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/TRILLIUM/design-review.md",
+    "commit": "6b77b47ec4894871627881c21869ec7ed91299fd",
+    "hash": "0b0ac9ea20f699125f6be7bb877dbc2eb9f5bb5290fbff6a1311e951334ae0d6",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 619148,
+      "output": 23238,
+      "turns": 1
+    },
+    "at": "2026-12-26T21:47:51Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "1859508a2f5006de1398ea5e4db8ac9d87d64bfaf9bc46b15e293bac1c22f509",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "0204e8ed1723a68f28fd74fc4ae0ee12e5381bf0",
+          "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "summary": "WP1 passes: `factory/scripts/grove/species/trillium.mjs` upgrades Western trillium (*Trillium ovatum*) into a self-contained **species module** with a MIT-sourced `512\u00d7512` POT photographic **atlas group** (`trillium-sheet` / `trillium.cutout.png`) and full **3D organ** geometry (grounded basal duff collar and cataphyll sheath, burgundy-to-green herbaceous stem, 5-column pleated rhombic-ovate bracts, curved Bezier pedicel, 3D calyx receptacle and alternating green sepals, undulating 3-petal snow-white and rose-blushed corollas, 6 connected golden stamens, and 3-parted pistil). Independent **species gate** captures, native `512\u00d7512` 1:1 organ crops, steep underside and player-elevation renders, bare-wood collar renders, LOD 0/1/2 progression sheets, and pipeline probes (`catalog()`, `wind.mjs`, `thrum-assets.mjs`, and Metal ASTC4x4 budget accounting) all pass beside `docs/references/gold-flower.png` and `docs/references/gold-salal.png`.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 4859648,
+            "output": 82176,
+            "turns": 1
+          },
+          "at": "2026-12-26T22:18:43Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pa",
+        "at": "2026-12-26T20:50:36Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "45ad4ce0b3739038f1b55faa3efc2223745fa515",
+        "checked": "45ad4ce0b3739038f1b55faa3efc2223745fa515",
+        "at": "2026-12-26T22:07:50Z",
+        "reused": [
+          "WP1.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 7277173,
+          "output": 113925,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 7277173,
+          "output": 113925,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "0204e8ed1723a68f28fd74fc4ae0ee12e5381bf0",
+        "review": ".orchestrate/evidence/TRILLIUM/WP1-review.md",
+        "checked": "45ad4ce0b3739038f1b55faa3efc2223745fa515",
+        "at": "2026-12-26T22:18:43Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pacific Northwest species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) can be built in parallel in isolated species/<id>.mjs files without shared-file merge conflicts or salmonberry-specific hardcoding.\n\nVerified gap in the current repository:\n- factory/scripts/grove/species/salmonberry.mjs declares atlasGroups['salmonberry-leaves'] and foliageMat: 'salmonberry'. compilePnwAtlases() in botanical-atlas.mjs already compiles species-declared atlasGroups dynamically, and verify-species.mjs plus thrum-assets.mjs already trace primaryAtlas?.traceGrid.\n- However, 8 shared files still hardcode 'salmonberry' / 'salmonberry-leaves':\n  1. factory/scripts/grove/gltf.mjs (cutouts map throws Missing material for any new species cutout foliageMat)\n  2. factory/scripts/grove/catalog.mjs (only traces salmonberry.cutout.png into env.leafForms for kind === 'salmonberry')\n  3. factory/scripts/grove/wind.mjs (free set and intervals() hardcode 'salmonberry')\n  4. factory/scripts/grove/banks.mjs (rough lookup hardcodes salmonberry instead of reading SPECIES roughness)\n  5. factory/scripts/grove/exhibit.mjs (foliageTransmission hardcodes salmonberry instead of reading SPECIES transmission)\n  6. factory/scripts/grove/browser-fit.mjs (priority lookup hardcodes salmonberry)\n  7. factory/scripts/grove/recipe.mjs (assets hardcodes s.id === 'salmonberry' instead of reading species-declared MIT source inputs)\n  8. factory/scripts/grove/botanical-archetypes.test.mjs (hardcodes full.atlases.sort() === ['pnw-bark','pnw-forbs','pnw-leaves','salmonberry-leaves'] and env = id==='salmonberry' ? {leafForms:salmonForms} : null).\n\nBudget note: each 512x512 POT leaf cutout atlas adds 349,525 bytes (~0.33 MiB) ASTC4x4 on Mac Metal, so all 8 species can each declare a dedicated 512x512 photographic leaf atlas derived from MIT sources in factory/environments/grove/sources/ (~2.67 MiB total) while staying well inside the 64 MiB ASTC4x4 ceiling (proven in PNW-INTEGRATION).\n\nRequested plan change:\n- Add a focused prerequisite module SPECIES-PIPELINE (single work package WP1) in docs/plans/ARCHITECTURE.md and docs/plans/SPECIES-PIPELINE/ (DESIGN.md, PLAN.md, DONE.json, LOG.md) to make those shared files dynamically discover species-declared atlasGroups, cutout materials, traceGrid leafForms, roughness, transmission, wind behavior, priority, MIT source inputs, and tests from SPECIES / ATLAS_GROUPS so adding a new species atlas group requires zero edits outside species/<id>.mjs.\n- Update the 8 species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) so they depend on SPECIES-PIPELINE:WP1 (both in ARCHITECTURE.md Needs and each module's DONE.json depends_on) and clarify in ARCHITECTURE.md that species-specific 3D organ helpers may live inside species/<id>.mjs (only placing genuinely shared cross-species primitives in organ-mesh.mjs) to minimize parallel merge conflicts.\n- Keep PNW-INTEGRATION depending on the 8 species modules, preserve all existing botanical quality bars and verification gates in the 8 species plans, keep all assets MIT-compatible, and do not touch ../thrum-engine or raise the 64 MiB ASTC4x4 / 96 MiB mesh budgets.",
+      "at": "2026-12-26T20:50:36Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-26T20:50:36Z"
+  },
+  "design_history": [
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/TRILLIUM/design-review-1.md",
+      "commit": "7daf041e85635f8d00c1958250107671363f024b",
+      "hash": "0b0ac9ea20f699125f6be7bb877dbc2eb9f5bb5290fbff6a1311e951334ae0d6",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 3573540,
+        "output": 84734,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:21:57Z"
+    },
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/TRILLIUM/design-review-2.md",
+      "commit": "bb48b460d50e1a1b74adb08f10bbfa71b436b735",
+      "hash": "0b0ac9ea20f699125f6be7bb877dbc2eb9f5bb5290fbff6a1311e951334ae0d6",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 537327,
+        "output": 23945,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:32:28Z"
+    }
+  ]
+}

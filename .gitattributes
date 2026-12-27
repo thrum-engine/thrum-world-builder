@@ -1,0 +1,6 @@
+# Procedural source ingredients and reference sheets stored in Git LFS.
+landscapes/factory/environments/grove/sources/*.png filter=lfs diff=lfs merge=lfs -text
+landscapes/factory/environments/grove/sources/*.glb filter=lfs diff=lfs merge=lfs -text
+landscapes/factory/environments/grove/sources/*-union.json filter=lfs diff=lfs merge=lfs -text
+landscapes/docs/references/*.png filter=lfs diff=lfs merge=lfs -text
+landscapes/docs/images/*.png filter=lfs diff=lfs merge=lfs -text

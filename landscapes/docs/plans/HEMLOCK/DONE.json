@@ -1,0 +1,69 @@
+{
+  "module": "HEMLOCK",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Western hemlock (Tsuga heterophylla) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared fork wood joins, and sculpted 3D organ craft of the gold references docs/references/gold-maple.png (for collared fork branching, continuous bark grain, and layered tree crown volume), docs/references/gold-salal.png (for photographic foliage micro-texture depth and interior shading), and docs/references/gold-salmonberry.png (for sculpted multi-part 3D organ and 3D stalk attachment craft).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All variants and LODs of hemlock pass the species gate (glTF validation, topology, bearing, collared fork junctions, root-wind pinning, monotonic LOD reduction, and <= 0.04 silhouette continuity), declare a 512x512 MIT-sourced hemlock.cutout.png foliage atlas within planPalette budgets, render root-flare, branch-collar, bough-spray, and pendant-cone macro-sheet panels across v0 and v1, and honour in-situ lightAzimuth, leanBoost, and boughScale.",
+          "check": "node factory/scripts/grove/verify-species.mjs hemlock --out .orchestrate/evidence/HEMLOCK --max-detached 0.04 && node --input-type=module -e \"import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; import {SPECIES,ATLAS_GROUPS,planPalette} from './factory/scripts/grove/species-registry.mjs'; import {growSpecies,SHARED_HELPERS} from './factory/scripts/grove/archetypes.mjs'; const sp=SPECIES.hemlock,g=ATLAS_GROUPS[sp.atlas[0]]; assert.equal(sp.foliageMat,'hemlock'); assert.equal(g?.file,'hemlock.cutout.png'); assert.equal(g.width,512); assert.equal(g.height,512); assert.equal(g.rgba8Mips,1398101); assert.equal(g.blockMips,349525); assert.equal(g.cutout,true); assert(Array.isArray(g.sources)&&g.sources.length>0,'missing MIT sources'); assert.equal(planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300}).withinBudget,true); const rep=JSON.parse(readFileSync('.orchestrate/evidence/HEMLOCK/hemlock-report.json','utf8')); const cams=new Set(rep.sheets.flatMap(s=>s.inspectNames)); for(const c of ['root-flare','branch-collar','bough-spray','pendant-cone'])assert(cams.has(c),'missing rendered inspect panel '+c); const lf=SHARED_HELPERS.defaultFourPanelForms(); let calls=0; const mA=growSpecies('hemlock',1,0,{leafForms:lf,lightAzimuth:0,leanBoost:1,boughScale:()=>{calls++;return .75}}); const mB=growSpecies('hemlock',1,0,{leafForms:lf,lightAzimuth:Math.PI,leanBoost:1,boughScale:()=>.75}); const mC=growSpecies('hemlock',1,0,{leafForms:lf,lightAzimuth:0,leanBoost:2,boughScale:()=>.75}); const pA=mA.part(sp.woodMat).p,pB=mB.part(sp.woodMat).p,pC=mC.part(sp.woodMat).p; assert(calls>0,'grow() must honour env.boughScale'); assert(pA.some((v,i)=>Math.abs(v-(pB[i]??0))>1e-3),'grow() must honour env.lightAzimuth'); assert(pA.some((v,i)=>Math.abs(v-(pC[i]??0))>1e-3),'grow() must honour env.leanBoost');\"",
+          "reads": [
+            "factory/scripts/grove/species/hemlock.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/verify-species.mjs",
+            "factory/environments/grove/sources/"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit b6f7b6b: .orchestrate/evidence/HEMLOCK/hemlock-report.json, .orchestrate/evidence/HEMLOCK/WP1/hemlock-report.json, .orchestrate/evidence/HEMLOCK/WP1/verification-summary.md (glTF 0 errors/0 warnings, 0 topology/normal/wind issues, 0 unsupported solids, 48/77/80/38 shoots with 38/47/46/37 collars, 0 unverified, 0 oldOverhangs, all-12-model checkContinuity worstDetached 0 on LOD 0/1 and <=0.00698 on LOD 2, monotonic LODs 11416->2610->462 / 20512->3914->655 / 21590->4026->699 / 10412->2364->424, hemlock.cutout.png 512x512 POT windGrid:2 sources:['bough','fan'], planPalette withinBudget:true, env lightAzimuth/leanBoost/boughScale verified, npm test 473/473 pass)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Western hemlock (Tsuga heterophylla) reads as the real plant at play scale across variants and angles when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/HEMLOCK/hemlock-v0.png and .orchestrate/evidence/HEMLOCK/hemlock-v1.png beside docs/references/gold-maple.png and docs/references/gold-salal.png. First say in one sentence whether the whole tree reads as a real Pacific Northwest western hemlock at play scale across the side, elevated 3/4, and underside panels as convincingly as the gold references, and if not, what gives it away. Then answer yes or no: 1. the flexible apex arches over into a clearly legible nodding J-curved leader rather than an upright spire; 2. fine feathery horizontal-to-drooping boughs stagger organically down the trunk without rigid Christmas-tree pancake tiers, clearly distinguishing hemlock from redcedar and Douglas fir; 3. the crown and grounded root-flared trunk read full, soft, and naturally shaded across the side, elevated 3/4, and low/underside views with zero bare wooden tip spikes.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit b6f7b6b: .orchestrate/evidence/HEMLOCK/hemlock-v0.png, .orchestrate/evidence/HEMLOCK/hemlock-v1.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-v2.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-v3.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-lods.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-cone-bough-audit.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-cones-and-leaders.png, .orchestrate/evidence/HEMLOCK/WP1/verification-summary.md (removed all special-case hero-cone bough stripping and welded outer cone shootlets directly onto bPath so every lower/mid bough stays 100% lush at backoff and 1.7m walk-up with zero bare tip spikes; whip-tapered 3D helically-curled leafy nodding J-leader confirmed across v0..v3; independent visual review against gold-maple.png and gold-salal.png passed WP1.2 and confirmed Must Fix 1 resolved)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Western hemlock (Tsuga heterophylla) on the macro sheets and foliage atlas uses photographic needle sprays, collared forks, and stem-attached pendant 3D seed cones with zero synthetic vector shapes, floating islands, or X-cards.",
+          "inspect": "Open .orchestrate/evidence/HEMLOCK/hemlock-v0.png, .orchestrate/evidence/HEMLOCK/hemlock-v1.png, and .orchestrate/evidence/HEMLOCK/hemlock-atlas.png at full resolution beside docs/references/gold-maple.png, docs/references/gold-salal.png, and docs/references/gold-salmonberry.png. First say in one sentence whether the close-up panels and raw cutout atlas match the photographic foliage, collared fork, and 3D organ craft of the gold references, and if not, what gives it away. Then answer yes or no: 1. the bare-wood root-flare and branch-collar panels show grounded root flare and swollen collared forks with continuous scaly dark-bark grain and zero pipe-stabbed seams; 2. hemlock-atlas.png and the bough-spray close-up panels show genuine MIT-derived photographic needle micro-texture, flat-ranked irregular short-and-long needle lengths, and lighter chartreuse spring tips over deep green older needles (no synthetic code-painted Math.sin vector combs); 3. the dedicated pendant-cone close-up panel shows botanically scaled 3D ovoid hemlock seed cones with sculpted overlapping scales hanging from 3D outer twiglets/pedicels with zero X-crossed billboard cards or floating geometry.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit b6f7b6b: .orchestrate/evidence/HEMLOCK/hemlock-v0.png, .orchestrate/evidence/HEMLOCK/hemlock-v1.png, .orchestrate/evidence/HEMLOCK/hemlock-atlas.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-v2.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-cone-bough-audit.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-cones-and-leaders.png, .orchestrate/evidence/HEMLOCK/WP1/hemlock-v2-nonhero-cone.png, .orchestrate/evidence/HEMLOCK/WP1/verification-summary.md (unified continuous outer 3D cone shootlets and forked 3D outer twiglets across ALL cone-bearing boughs on v1 and v2; verified non-hero outer cone shootlets directly on both v1 and v2 in foliated and bareWood renders; eliminated bare bPath spike on v2 pendant-cone and tapered outer cone-bough sprays so crisp unclipped ~0.65 mm/texel photographic needles frame 3 sculpted 1.6-2.0 cm ovoid cones with zero blocky foreground cards or floating islands; independent visual review against gold-maple.png, gold-salal.png, and gold-salmonberry.png passed WP1.3 and confirmed Must Fix 2 resolved)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "The hemlock upgrade stays MIT-sourced with declared recipe sources, isolated to species/hemlock.mjs (plus any genuinely cross-species organ-mesh.mjs primitive), within hemlock's 512x512 POT ASTC4x4 and planPalette mesh budgets, and compatible with in-situ hero-tree growth.",
+          "ask": "Reading the diff for HEMLOCK: 1. are all texture inputs derived strictly from MIT files in factory/environments/grove/sources/ and declared in sources on the hemlock atlasGroups entry (or spec) for recipe.mjs? 2. did the diff leave sibling species modules, shared grove pipeline files (outside genuinely cross-species primitives in factory/scripts/grove/organ-mesh.mjs, if any), and ../thrum-engine untouched? 3. does hemlock's dedicated cutout atlasGroups entry stay within 512x512 POT (rgba8Mips <= 1398101, blockMips <= 349525) with spec.estMeshKiB fitting planPalette(), and does grow() honour env?.lightAzimuth, env?.leanBoost, and env?.boughScale(lx, ly, lz, dx, dz, len)?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit b6f7b6b: .orchestrate/evidence/HEMLOCK/WP1/verification-summary.md (MIT sources ['bough','fan'] in factory/environments/grove/sources/ declared on atlasGroups['hemlock-leaves'].sources + shared MIT pnw-bark; diff isolated strictly to factory/scripts/grove/species/hemlock.mjs plus HEMLOCK plan files; hemlock-leaves 512x512 POT cutout rgba8Mips=1398101 blockMips=349525, spec.estMeshKiB=1520, planPalette 13 PNW species = 7.87 MiB mesh / 7.50 MiB Metal ASTC4x4 / 30.00 MiB Chrome RGBA8 withinBudget:true; grow() honours env.lightAzimuth, env.leanBoost, env.boughScale and in-situ hero tree raw bytes v0..v3 <= 773728 B < 1006632 B treeLimit)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 1,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

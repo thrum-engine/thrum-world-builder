@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>River Bend · Field studies</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/three.js"}}</script>
+</head><body>
+<canvas id="view" aria-label="Walkable habitat" tabindex="0"></canvas>
+<div id="status" role="status">Loading the stand…</div>
+<main id="hud" hidden>
+<header><div class="heading"><svg viewBox="0 0 42 36" width="39" height="32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 22 13 3 19 13 24 6 40 29M10 19 14 13 17 18 24 14 30 21M2 32Q8 25 25 25C10 31 22 31 32 33"/></svg>
+<div><div id="title"></div><small>Field studies &nbsp; / &nbsp; Three.js</small></div></div>
+<nav><select aria-label="Habitat" id="biome"></select><button id="light" title="Switch light, L">Dusk</button><button id="stats" title="Toggle measurements, M">Metrics</button><button id="pin" title="Right-click any surface to leave a field note, or press P for the centre">＋ Note</button></nav>
+</header>
+<section id="readout" hidden></section>
+<footer><nav id="views" aria-label="Camera marks"></nav>
+<p><kbd>WASD</kbd> Walk &nbsp; Drag to look &nbsp; Right-click to note &nbsp; <span id="tour"><kbd>Space</kbd> Follow trail &nbsp;</span> <kbd>H</kbd> Hide</p>
+</footer>
+</main>
+<dialog id="note"><form><strong>Field note</strong><small id="where"></small>
+<textarea aria-label="Note" maxlength="800" placeholder="What should change here?" required></textarea>
+<div><button id="cancel" type="button">Cancel</button><button type="submit">Save locally</button></div></form></dialog>
+<script type="module" src="/review.js"></script>
+</body></html>

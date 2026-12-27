@@ -1,0 +1,10 @@
+{
+  "anchors": [
+    ["sentinel", "fir-1", 29.45, 10.7, 0.98, 0.12],
+    ["slate", "rock-3", 21.46, -11, 0.66, 1.94]
+  ],
+  "clearings": [
+    {"x": 29.45, "z": 10.7, "radius": 5.4}
+  ],
+  "protected": ["sentinel"]
+}

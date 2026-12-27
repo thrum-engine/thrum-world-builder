@@ -1,0 +1,759 @@
+{
+  "bark": {
+    "file": "bark.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "One perfectly seamless tileable photogrammetry diffuse albedo texture of mature Pacific Northwest Douglas fir trunk bark, straight-on orthographic, filling the image edge to edge, covers 1.2 metres square. Vertical, sinuous corky blocks of flaking grey brown bark plates with broken horizontal fine cracks in staggered interleaved layers, strong deep dark furrows between thick irregular ridges, burnt cinnamon tawny inner bark subtly visible within some cracks, occasional subtle specks of pale sage lichen. Exquisite tactile macro detail, natural colors. Cross-polarized diffuse overcast scanner lighting, de-lit, absolutely evenly exposed, dry, flat unrolled surface. No horizon, gradient, branches, needles, soil, border, vignette, text, canvas texture, shadows or bokeh. Seamless repeat on both axes.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e",
+    "license": "MIT"
+  },
+  "bough": {
+    "file": "bough.png",
+    "shape": [
+      2048,
+      2048,
+      4
+    ],
+    "base": [
+      0.42578125,
+      0.9482421875
+    ],
+    "coverage": 0.3234138488769531,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "An isolated REAL Douglas-fir bough for a forest canopy game cutout, one secondary branch section about 90 cm long. Orthographic photograph from above of a living mature coastal conifer bough, entire branch in focus, naturally uneven and asymmetric with gently drooping tips. A thin tapering weathered brown woody stem enters through bottom centre then curves to the upper middle. Many densely feathered uneven side sprays 24 to 40 cm long spread outward to left and right in alternating tiers, some upward and some downward, each branching into myriad finer overlapping short twigs with extremely fine short, flat deep blue-green needles about 2 centimetres long and a few lighter fresh tips. Preserve the little air gaps between clusters, a little rusty old growth near the centre, a few bare twigs. Real organic randomness, no regular spacing, no symmetry. Rich full fluffy foliage covers most of frame. Complete specimen fits inside a 4 percent clear margin on all four sides. A short bare stem handle at bottom center. Soft, neutral diffused light, no cast shadow, no cones, no text, no backdrop.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "168a06ae26d84787081fd3a0994106e261773ff61d8d77ecb4c74cf72a42c2a4",
+    "license": "MIT"
+  },
+  "duff": {
+    "file": "duff.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A perfectly seamless top-down orthographic game material texture of slightly damp forest trail soil in a Douglas fir forest floor, 1.6 metre square. Rich umber humus mixed with natural fine gravel, tiny charcoal grit and decomposing flecks of crumbled bark. A loose scatter of tiny thin copper fallen fir needles each just a few pixels wide, minuscule pale broken wood fibres, a few small desaturated ochre alder leaf fragments. Intimately detailed, mottled brown. Photorealistic photogrammetry PBR diffuse basecolor. No large plants, no path shape, no large rocks, no unusual features. Cross-polarized soft uniform illumination across entire frame, delit, no shadows or highlights, no vignette or depth blur. Infinite seamless repeat on both axes, fills canvas to edges, no labels.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "7d651e45a07a40fbf9fa6391f1c128539b79b3e9a20553e446f9f4598d7ce495",
+    "license": "MIT"
+  },
+  "fan": {
+    "file": "fan.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "base": [
+      0.4423828125,
+      0.9306640625
+    ],
+    "coverage": 0.20747756958007812,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "An irregular fan of feathery needles at the tip of a forest-grown Douglas fir branch, an isolated single real botanical cutting about 40cm long, top view straight-on, focus stacked, colour true. One short reddish slender twig pointing up from bottom centre, with a sharply asymmetrical curving spray of between six and eleven overlapping shoots of varying size, gaps and negative space between clusters of fine green needles. Most growth on one side, a small bare gap on the other. Detailed short dense needles with olive green tips. Fine needle silhouettes visible. Soft uniform neutral light. No symmetry, no specimen labels or ruler or ground, no shadows, no crop, leave an even clear margin on all sides.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "eccf271ceb73431dce7afd32d9cdbfb6edee303b72d765d516bb305aa11c9112",
+    "license": "MIT"
+  },
+  "gneiss": {
+    "file": "gneiss.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A seamless tileable rock surface photogrammetry albedo texture of river-worn, fractured metamorphic granodiorite bedrock. A 2 metre square patch, orthographic macro face. Mineral mottling, narrow subtle weathered striations, fine angled hairline fractures, fine feldspar flecks, traces of rusty warm ochre tan and offwhite veins over a cool mid grey blue-grey stone matrix with hints of brown. One continuous rock surface with intricate varied grain, very believable dry matte rock scanned in cross-polarized diffuse light. No separate rocks, horizon, vignetting, shadows, vegetative cover, labels or depth blur. Surface covers entire canvas edge to edge. Seamless x and y.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "1ff937c2eb7c9ca67ee5cac7df7560559ea5c6d602c1fbeb8ebfdad5a4ac1725",
+    "license": "MIT"
+  },
+  "gravel": {
+    "file": "gravel.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Edge to edge photogrammetry material. Perfectly tileable square orthographic vertical overhead image of a 1.8 metre patch of natural dry river gravel bar, many hundreds of small rounded flattened pea pebbles, 1 to 5 cm, embedded in fine dark tan silty sand. Subdued warm neutral gray with varied cool grey, deep slate, ochre, dull charcoal, occasional creamy quartz pebble and fine markings. Real nonuniform shape and scale sorting in soft groups. Silicate rocks, sandy silt visible among stones. Cross-polarised diffuse light, PBR albedo, no baked shadows, no highlights, no perspective, no lens blur, no horizon, no water, no foliage, no large rocks or distinctive objects. Seamless in x and y.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "e975fe61a199e2cead747b4088b64cc9b79f2b7f63073c36cf96aa08c6de9bc0",
+    "license": "MIT"
+  },
+  "moss": {
+    "file": "moss.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "One seamless repeating forest floor material texture, 1.5 metres square, orthographic from straight above. A dark cool carpet of fine feathery moss with many olive and ochre tips in irregular hummocks, broken here and there by patches of brown humus and a few very small copper Douglas fir needles and tiny twigs. Variation at all scales. Fine velvety texture, complex natural greens. Ultra detailed real photogrammetry quality, diffuse cross-polarized illumination. No heavy directional shadows, no highlights, no depth blur, no sunlight patches, no text, no large rocks or plants or dominant features, no horizon, covers frame edge to edge, seamless along each edge.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "13a13cf7536a48de3f992ae703b538a88d351be8d7d1b14d8938a36142b7909d",
+    "license": "MIT"
+  },
+  "windbreak": {
+    "file": "windbreak.glb",
+    "sha256": "0bc90892abedf67e070f2ec370f37ff262625c2adf92db86fd772314e8c81288",
+    "record": "windbreak.json",
+    "license": "MIT"
+  },
+  "rush": {
+    "file": "rush.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "base": [
+      0.5,
+      0.9462890625
+    ],
+    "coverage": 0.17219924926757812,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A single modest wild clump of river sedge on the western Oregon coast in late summer. Botanical sample photograph looking directly sideways at plant height, stem bases down and tips upward. Thin olive green straplike blades rise from several joined basal fans, splay diagonally with irregular varied lengths and fold back into recurved arcs, many straw ochre dead leaves low around the base. Three stems with slender brown seed heads. Asymmetric, slightly untidy, about as wide as high, unevenly chewed blade ends, much negative space. Genuine botanical cutout, transparent everywhere between leaves. Entire isolated living specimen visible within frame including blade tips, with a slim empty margin on every side. Even overcast diffuse frontal light, soft local occlusion only, natural ungraded color, crisply resolved fine details and edges, no ground or soil or shadow or stand. No text, no measurement graphics.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "be83c2e6fd6c6245df9eeeda27d239a71ab974a8460c40e6c67ba0fc136efb16",
+    "license": "MIT"
+  },
+  "sprig": {
+    "file": "sprig.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "base": [
+      0.5048828125,
+      0.9658203125
+    ],
+    "coverage": 0.3813819885253906,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Straight-on macrophotograph of a Pacific Northwest living salal cutting (Gaultheria shallon), one thin, slightly curving reddish branch entering at the exact bottom centre and rising vertically. Five to eight alternate mature broad glossy oval evergreen leaves on little red petioles. Leaves overlap a little and fan gently left and right with irregular weathering, tiny edge nicks, holes and some pale spotting on the leathery olive surfaces, one new tip is a rusty green. Distinct leaf veins. Spaces between individual leaves reveal the narrow twig. A single terminal shoot about 24cm high. Genuine botanical cutout, transparent everywhere between leaves. Entire isolated living specimen visible within frame including blade tips, with a slim empty margin on every side. Even overcast diffuse frontal light, soft local occlusion only, natural ungraded color, crisply resolved fine details and edges, no ground or soil or shadow or stand. No text, no measurement graphics.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "50fc305816ac9c50be1544e0086eda442892b8859dbb6bc0ddc3ea9cc83990a7",
+    "license": "MIT"
+  },
+  "meadow": {
+    "file": "meadow.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "base": [
+      0.4833984375,
+      0.7861328125
+    ],
+    "coverage": 0.1618499755859375,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Photograph of a small patch of wild woodland grass including just two or three delicate loosely joined tufts, eye level front elevation. Spread horizontally along the bottom of the image with a gently arcing silhouette, about 30 cm across and 22 cm high. Fine blades of many different lengths, lime-tipped muted forest greens with a few ochre threads, from deep olive at the bottom, leaning gently to the right as a group. A few finer stalks with airy, wispy pale seed panicles above, fine gaps. Rich real detail, irregular. Genuine botanical cutout, transparent everywhere between leaves. Entire isolated living specimen visible within frame including blade tips, with a slim empty margin on every side. Even overcast diffuse frontal light, soft local occlusion only, natural ungraded color, crisply resolved fine details and edges, no ground or soil or shadow or stand. No text, no measurement graphics.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "ebeed89aefffef220341274d1a127b03ca46fd909c92ea0e45ba73cd5aa547fd",
+    "license": "MIT"
+  },
+  "stipe": {
+    "file": "stipe.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Design a seamless repeat texture for a photoreal digital material. A single flat 80 cm patch of mushroom stipe skin fills the entire square. Extreme macro of the woody stem of an enormous oyster fungus, fibrous and sinewy striations sweeping upward from the bottom edge through the top. Mostly vertical softly twisting strips and sinews of pale caramel, muted tawny ochre and bone ivory over deep sepia grey furrows, thin ragged curling remnants of veil and occasional islands of pale blue-grey crust lichen. Size variation, ragged fine striae, hyphal webs, pores, subtle russet speckling. Real diffuse albedo scan, orthographic, cross-polarised, flat cloud light. No light bias, isolated objects, branches, lettering, reflections, border or shadow. Equally dense tactile details all across. Tile both axes.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "ecda52cb31f726771a866c270775eb5c4bb2cdcb9261353fda9d4938360d0728",
+    "license": "MIT"
+  },
+  "lamella": {
+    "file": "lamella.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Photoreal micro material tile. A marvelously crisp macro of tightly spaced gills under a chanterelle mushroom, unrolled flat like a sheet of vertically ridged paper. Warm cream with soft blush and pale apricot, ridges tips pale bone glistening. About 38 irregular blade-like gills run roughly parallel, VERTICALLY from top edge to bottom edge, all across. Subtle natural ripples and forks dividing into double gills then rejoining. Tiny pores and dark rust foxing. No radial pattern or vanishing point, no horizon, smooth even diffuse exposure with soft warm occlusion in the folds, straight down orthographic, texture fills entire frame, repeatable and equally detailed on all edges. No border no lettering no shadows cast by other objects no stem or cap silhouette. Real photographic organic texture.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "67ef7ff73af3c463f141fcd749e9a1ea887fccd25aa9783e9eb878f919e72f88",
+    "license": "MIT"
+  },
+  "pileus": {
+    "file": "pileus.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A single seamless repeat texture for a photoreal digital material. Natural matte velvety skin of a wild bolete mushroom fills the entire frame as an unrolled flat patch 55 cm square. Softly mottled warm tobacco, muted amber, milk tea, cream and small patches of burnt umber. Irregular clusters of tiny waterlogged freckles, cracked islands of fine pale tan scales, a few rusty bruises and pinholes. A diversity of small and medium scale weathered surface detail, subtle color, no big prominent isolated features. Straight overhead orthographic, perfectly flat diffuse cross-polarized albedo scan. Tile equally in both axes. Real, photographic and sharp. Absolutely no visible horizon, mushroom silhouette, lighting gradients, hot spots, text, frame or drop shadows.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "b89bf0faea338e4a5c18a1525739a98cdc4c7916835fe12322031a6d260491d0",
+    "license": "MIT"
+  },
+  "heartwood": {
+    "file": "heartwood.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A reference photograph for a photorealistic video-game albedo map. One single square rectified cross section of the weathered heartwood of an old Douglas fir, across the grain. Orthographic, lens perpendicular to cross section. The middle of its subtly irregular annual growth rings is near image centre. The wood surface fills every pixel, extending beyond all four edges, no bark or outside silhouette. Aged, damp cool tawny sienna, grey brown and dark russet fibres, fine annual ring variation, one or two deep narrow radial drying checks, mottled fibrous cambium, minor decay and tiny insect holes. Natural history specimen from a snapped log on a humid Pacific Northwest river bank. The surface is not smooth or varnished. Uniform diffuse softbox flat overcast scan. Accurate understated colour, no shadows, no highlights, no white space, no graphic or text. Prioritise microscopic fibre definition everywhere.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "73e71d96b6432fd3991e2d084985b50326ccf1613540b4a30e10a89295c93e10",
+    "license": "MIT"
+  },
+  "wax": {
+    "file": "wax.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Single material sample for a photorealistic video-game base colour texture. True macro botanical scan of a waxy fleshy agave leaf surface. Just the close cropped smooth translucent epidermis filling every pixel in the square, no visible leaf outline, no margins or tip. Long parallel faintly curving hairline veins running from bottom to top, soft granular bloom with fine waxy striations and very small clustered gold-brown freckle spots. Desaturated silvery pale sea-green blue-grey colour like a frost-covered succulent, subtly darker streaks. No droplets. Full focus edge to edge, no shape or perspective, flat cross-polarized illumination, no shadows, no lighting effects, no text or borders. Neutral albedo of about 65% brightness. Exquisite tactile subtle detail as in a scientific field photograph.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "9c1ae5c552746933871ad5b531eb3f22b85dd491aedf8e89fda637535ddb02c9",
+    "license": "MIT"
+  },
+  "salal": {
+    "file": "salal.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "base": [
+      0.48388671875,
+      0.94873046875
+    ],
+    "coverage": 0.3437156677246094,
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "One single broad leathery evergreen leaf of Gaultheria shallon, Pacific Northwest salal. Isolated transparent botanical specimen scan. Straight orthographic macro of the upper side of ONE leaf, flattened, pointed tip at twelve o’clock, short slender russet petiole at bottom centre. Natural ovate, rounded at the base, tapering to a subtle tip, width about 62 percent of the length. Muted medium olive green, pale yellow-green midrib and distinct richly detailed branching veins. Lifelike tiny nicks along the gently serrated margin, some small rusty spots of weathering and speckle. Entire leaf fills frame vertically with small clear margin on all sides. Diffuse polarised studio light, no cast shadows, no highlights, no drop shadow, no stem beyond the petiole, no text, no marks, no background. High resolution true to life botanical texture, neutral exposure.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+    "license": "MIT"
+  },
+  "needles": {
+    "file": "needles.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Square photogrammetry albedo scan. Camera points vertically down at exactly 65 centimeters across the summer floor of a Pacific Northwest fir grove after a week without rain. Almost continuous natural thick MAT of fallen Douglas fir needles, thousands of fine gold ochre, russet and light straw-brown slender curved needles 20 to 35 mm long lying across each other randomly, peppered with pale broken bark chips, thin weathered dark crooked twigs, small torn brown alder leaf fragments, dark decaying humus underneath in gaps. A little olive moss at random. Distinct individual stems in pin-sharp focus. Dry, tactile and richly textured. Uniform overcast shadowless cross-polarized illumination, no lighting gradient, no vignette. Seamless tileable PBR game texture fills the entire square, no focal object or border, no whole leaves or branches, no cone, no text, no large rocks. Natural variations in brown, no overt saturation or crushed blacks.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "8331a7606a9e1e6fef8720923de881d9841a6d8320b7930d1880f5c6c3b8d31d",
+    "license": "MIT"
+  },
+  "willow": {
+    "file": "willow.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A botanical colour sample for a museum herbarium. Photograph ONE fresh, detached green leaf of Sitka willow (Salix sitchensis), upper face toward camera, lying exactly flat, isolated on transparent alpha. Broadly lanceolate, total length about 3.8 times maximum width. Slender, slightly curved full yellow-olive petiole extends down from the middle bottom of the leaf and the pointed tip faces straight up. Blade is widest just beyond the middle, tapered at both ends with tiny sparse teeth and fine silvered margin. Natural, slightly uneven muted moss green, faint olive at one small edge, a few subtle minute insect specks, pale yellow-green midrib, visible fine arching side veins and realistic tiny reticulate veins and soft satin hairs. Evenly lit botanical cross-polarized scanner sample, tack sharp in every part, natural diffuse colour. One leaf fills 91% of square image height with clear margins on all sides. No shadows, labels, twig, background or other leaves.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+    "license": "MIT"
+  },
+  "drift": {
+    "file": "drift.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Make one square, edge-to-edge fine texture photograph for a game material. Weathered driftwood from a large old Pacific Northwest conifer carried down a stony mountain river. Close focal distance, looking straight at the exposed wood, bark stripped by water and stones. The whole square is filled by one continuous irregular surface of pale silver beige wood. Very fine parallel fibres run straight from the bottom edge to the top edge of the image with subtle changes of direction. Thin age cracks, wind-worn splinters, a few faint cinnamon and grey mineral stains caught in the grooves. Surface covering an area of about 32 cm on each side. All in focus. Soft overcast polarised light for diffuse colour extraction. Natural colour and fine multiscale detail. No planks, edges, long panel boundaries, no bark, no branch, sky, background, water, shadows, text, frame or grid. The same tone and scale on all sides for seamless tiling.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "18a0fef653a9e593daee6948a99d032b9e3f2632c12e25485aad9525a46c7825",
+    "license": "MIT"
+  },
+  "windthrow-4-union": {
+    "file": "windthrow-4-union.json",
+    "input": {
+      "type": "Blender sculpt",
+      "key": "8e5f1aee113a0bab06f738dabf7ab79d3025283778b8df5c55a43f6a99f77df2",
+      "shape": "1c9eb150a060759e8f9b7b58b698f15a2e191ecd06272ab7454b4fe3346f9946",
+      "backend": "d9b09c39a16a02d0edd1a28b94f1cc46347787ecbc3f894272199c8374932e17",
+      "budgets": [
+        14360,
+        3750,
+        968
+      ],
+      "millimetres": 6.6,
+      "version": "5.2.3 LTS",
+      "build": "e13b728c6880",
+      "discarded": 0,
+      "highFaces": 452256
+    },
+    "sha256": "3e16f2694f25feaa9153d1c61599d7def05636862bf36b27425955fdf2945c5f",
+    "license": "MIT"
+  },
+  "windthrow-5-union": {
+    "file": "windthrow-5-union.json",
+    "input": {
+      "type": "Blender sculpt",
+      "key": "271e056ae95b2129e4ea17248e828f50a98ad7defeddc1d152e737d0c7af798a",
+      "shape": "45597846da58365107bed7d43ce8438d452871ecaba1b4d9ce9516263ebda093",
+      "backend": "d9b09c39a16a02d0edd1a28b94f1cc46347787ecbc3f894272199c8374932e17",
+      "budgets": [
+        8290,
+        2150,
+        592
+      ],
+      "millimetres": 4.7,
+      "version": "5.2.3 LTS",
+      "build": "e13b728c6880",
+      "discarded": 160,
+      "highFaces": 269488
+    },
+    "sha256": "c17728d248fcb62e2cb1672f60daa37ea96cc4733cc64d5cf622866166c06c42",
+    "license": "MIT"
+  },
+  "riverstone": {
+    "file": "riverstone.png",
+    "shape": [
+      1024,
+      1024,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "For a AAA natural history game material. Produce just one square, seamless, full-frame orthophotograph of the SURFACE of weathered dark grey river gneiss from a Pacific northwest valley. Natural mid-dark warm and cool gray stone. The rock face covers all four edges. Even overcast diffuse albedo capture with no shadows or specular. About 1 m by 1 m of exposed natural rock. Broken filigree of tiny light quartz and white feldspar crystals with little dark charcoal mica grains. Faint folded irregular foliation and occasional subtle ochre iron stains. Include a very few tiny dusty green pale lichen colonies scattered on the rock, chalky mottling and recessed fissures. Vary scale naturally, avoid any regularity. Retain microscopic grit and tactile detail. No photo of an entire boulder. No loose stones, no beach, no water, no horizon, no edge of rock, no writing. Low contrast large forms, detailed high frequency grain. Continuous tone and same grain scale at each side for seamless tiling.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "eefea43e1de9829442d199d3cbf0ae8d0d5d4148c1defda78b8557cb284cf5e9",
+    "license": "MIT"
+  },
+  "swordpair": {
+    "file": "swordpair.png",
+    "shape": [
+      2048,
+      2048,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A large museum-quality high-resolution scan of exactly TWO detached fronds of western sword fern (Polystichum munitum) on transparent alpha, side by side upright, flat to the scanner, gently pressed and freshly picked. Two individual narrow blades with their full petioles and tips, each long axis straight, vertical, parallel and centered in its own half of the square photograph, no overlap. Both fronds almost fill the height, short bare brown-green petiole at bottom, tapering to a fine point at top. The full width of each blade at its widest is around one fifth its total length. Mature, once pinnate, about forty pairs of long slender lance-shaped pinnae per stem, with asymmetric short forward-facing basal thumb lobes, extremely fine minute sawteeth, tapered points and visible central veins. Natural irregular spaces from pinna to pinna. The left a muted deep forest green frond with old brown specks at its base and worn tips. The right a slightly younger, paler olive yellow-green frond with a few missing or shortened pinnae, delicate papery scales along the rachis. Perfectly diffuse clinical botanical photography with natural color, fine surface pores, branching veins, focus stacked sharp across every part. Keep all outlines intact, especially the delicate tips. No other objects, ground, shadows, text, frame or diagram. The gaps between leaflets are fully transparent.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "40be2fd54e3b1f68deda6c5f5729585cd0d79dcb7c5355f2498e51ace0993b44",
+    "license": "MIT"
+  },
+  "maple": {
+    "file": "maple.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A botanical pigment and silhouette study. A museum herbarium flatbed photograph of ONE fresh detached Pacific Northwest vine maple (Acer circinatum) leaf in early September, upper face visible. Straight overhead with perfect focus. The nearly circular palm blade has NINE unequal shallow triangular lobes with fine double serrations, a heart-shaped base with a narrow cleft. The central tip points straight up. A thin red petiole emerges from the central vein running straight down along the vertical centre of the composition, extends below the low lobes for 14 percent of the image height and is complete. Authentic, richly varied fresh olive yellow-green with branching pale veins radiating from the base, extremely fine tertiary veins, mottled early warm saffron freckles and a few small damaged dark russet serrations. Delicate realistic pigment and papery microstructure. Leaf and stalk together occupy 91 percent of the image height with clear margins on all sides. Cross-polarized neutral studio light. A single leaf isolated on transparent alpha. No cast shadows, backgrounds, branches, other specimens, props, letters or labels.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+    "license": "MIT"
+  },
+  "tread": {
+    "file": "tread.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A field photogrammetry asset, square repeating orthographic phototexture of the compressed earthen surface underfoot on a Pacific Northwest forest footpath. The entire photograph covers only 1.15 m square of the worn earth, no path outline anywhere. True diffuse albedo, even diffuse neutral overcast cross-polarized light. We see only the surface from exactly above. Largely broken patches of compact damp umber sandy loam with subtly differing earth tones, tight flattened sediment, minute soil crumbs and sparse densely set angular mixed grey grit of many sizes, a few embedded weathered flat shingle flakes no larger than a thumbnail. Wind has scattered short pairs of russet Douglas fir needles, a few very small torn pieces of leaf and fine bark fibre in irregular small pockets. The earth is humid and dense, slightly uneven with rain eroded depressions and very subtle wash lines. Quiet believable organic details scattered, never arranged. Normal human colour and natural micro detail. Make it seamlessly tileable on all edges and evenly sharp. Absolutely no tracks or footprints, no isolated large pebbles, no large leaves, no grass, no protruding plant, no flowers, no shell, no cracks, no outline of a path, no cast shadows, no highlights, no vignetting, NO border grid or lettering. Not a scene. Single full bleed albedo texture.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "a69b449424ed56850c0e3e44d4f98ab15e255cee0a6a5bf768e87184ab9a3649",
+    "license": "MIT"
+  },
+  "shingle": {
+    "file": "shingle.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Create a square orthographic photogrammetry base colour material of a bar on a Cascades mountain river. A real botanist's field photo straight down from above with no perspective, a 1.4 metre square of recently exposed, moist glacial shingle. A mix by area: half smooth compact charcoal brown fine sand and grit, etched with tiny water runnels, a third fine slate and granite chips and very small worn stones, a sixth larger flat oval pebbles in a few irregular concentrations. The largest pebble is 55 mm across, the majority are smaller than 10 mm. Local current sorting, meandering thin strings of gravel amid soft pockets of sand in the lee of the stones, subtle diagonal downstream direction. A few dark fractured twiglets and ochre conifer needles caught between grains. Restrained cool greys, warmer faint tan seams and dark wet earth. Micro-contrast and distinctive mineral boundaries. This is a material scan for a physically based game. Slightly damp, diffuse surface, neutral flat polarized light, equal illumination corner to corner, sharp to the corners, seamless square vertical and horizontal repeat full bleed. No standing water, glints, cast shadows, blur, boulders, leaves or vignetting. Avoid any tiled paving pattern, uniform pebble coverage, artistic images, red tint, bright colours, scale bars or writing.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "3db005ab73c89f74bb69e5794deb3cdb1a52cd318ee4918ec32c8c90d84dc4ac",
+    "license": "MIT"
+  },
+  "alluvial": {
+    "file": "alluvial.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A ground texture scanned with a full-frame camera for rock reference. Photorealistic perfectly top-down overhead shot of exactly a 2.3 metre square on a young Pacific Northwest river bar of the west Cascades, current direction top towards bottom. Glacial outwash, hundreds of small multicoloured worn stones and thousands of fine grits with realistic smooth chips ranging from 3 mm to 70 mm across. Muted blue granite and slate greys dominate, some charcoal, muted reddish brown, pale grey quartz. Tiny gravel and loose sand fill the gaps. A few broken sticks 30 mm long or smaller. All stones settled among each other, sorted by water into a mix of denser small rounded cobble lenses with sparser deposits on dark gravel. Most stones are small. Some adjacent stones overlap or sit partly embedded in sediment, irregular natural spacing, authentic macro- and microtexture. Flat overhead, neutral overcast diffuse cross-polarised albedo, no baked light, no cast shadows or highlights, no border gradients, no standing water, no grass, no labels, no glare. Sharp and detailed to the edges. Square seamless material for a game. No evenly sized pebbles, garden or paving design, no obvious repetition, no centre feature.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "5e0780d6cf64082b165c1ca27f4ee1fdb51af7702459bc5dd2d101f58fbc0cb0",
+    "license": "MIT"
+  },
+  "flush": {
+    "file": "flush.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A botanist's orthographic scanner capture of ONE real newly mature salal leaf (Gaultheria shallon, Pacific Northwest), early summer exposed foliage. Slightly narrower than the winter leaves. Muted spring green, a few copper hints at the base and along the delicately toothed edge. Fine, pale yellow-green midrib and subsidiary veins which curve towards the tip. Outer veinlets subtly impressed in the lamina, natural microscopic imperfections and slight left-right asymmetry. Fresh distal leaf, fairly flat, pliable and thin. One single flat leaf seen directly from above, upper surface, centred. Pointed tip at twelve o'clock, a short thin reddish petiole (9 percent of total length) at bottom centre ending near y=95%. The leaf is upright and nearly straight. Leaf width is about 60 percent of the total length. Fill 90% of a square frame vertically while leaving a clear border on all sides. Isolated on truly transparent empty background, with impeccable edges. The blade is opaque, no show-through. Neutral diffuse colour-calibrated photographic light with sharp focus throughout, flattened as for a scanner. No bloom, cast shadows, specular glare, droplets, blur, ground, stems, branches, other leaves, charts, labels, text, rulers, backgrounds or gradients. A faithful material sample for a game, no stylisation.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "9711c2de8b585f41361aef5b50cc4fea41bc567d6c4a1ced5e760ed7e5f74aa6",
+    "license": "MIT"
+  },
+  "patina": {
+    "file": "patina.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A high resolution herbarium specimen scan from life of a SINGLE mature salal leaf (Gaultheria shallon, native Northwest coastal woodland, in winter). Egg shaped with a broad round base and an elongated tip. Deep subdued olive-green surface, some extremely small russet freckles, a few pale flecks, 3 or 4 small irregular rust spots with ochre edges confined to one side. Subtle visible longitudinal yellow-green midrib, six pairs of arching major veins, finest capillary veins and rich veinlet texture. Tiny teeth on margin. Tough and slightly leathery. Still very much alive and predominantly green. One single flat leaf seen directly from above, upper surface, centred. Pointed tip at twelve o'clock, a short thin reddish petiole (9 percent of total length) at bottom centre ending near y=95%. The leaf is upright and nearly straight. Leaf width is about 60 percent of the total length. Fill 90% of a square frame vertically while leaving a clear border on all sides. Isolated on truly transparent empty background, with impeccable edges. The blade is opaque, no show-through. Neutral diffuse colour-calibrated photographic light with sharp focus throughout, flattened as for a scanner. No bloom, cast shadows, specular glare, droplets, blur, ground, stems, branches, other leaves, charts, labels, text, rulers, backgrounds or gradients. A faithful material sample for a game, no stylisation.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "b4cfa0644f68e5e16ac101b0e8c5f8ccdb32d408d3d55a118aad63b5d93f994f",
+    "license": "MIT"
+  },
+  "notch": {
+    "file": "notch.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Orthographic polarised botanical scan of ONE living Gaultheria shallon leaf, real salal cutting from an open creek-side habitat in the Pacific Northwest. Deep neutral leafy green, leathery broad ovate leaf with pointed apex and a delicately toothed edge. Naturally asymmetrical rounded base. Show a small irregular shallow bite taken out of the side margin by a caterpillar, only 5 percent of the leaf's width. A handful of tiny flecks, lightly bronzed rim, natural skin and veinlet texture. Distinct pale midrib tapering towards tip, several branching secondary veins curving upwards and looping inwards at the margins. One single flat leaf seen directly from above, upper surface, centred. Pointed tip at twelve o'clock, a short thin reddish petiole (9 percent of total length) at bottom centre ending near y=95%. The leaf is upright and nearly straight. Leaf width is about 60 percent of the total length. Fill 90% of a square frame vertically while leaving a clear border on all sides. Isolated on truly transparent empty background, with impeccable edges. The blade is opaque, no show-through. Neutral diffuse colour-calibrated photographic light with sharp focus throughout, flattened as for a scanner. No bloom, cast shadows, specular glare, droplets, blur, ground, stems, branches, other leaves, charts, labels, text, rulers, backgrounds or gradients. A faithful material sample for a game, no stylisation.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "953db068471f8a92d0b0f32c58612830d1ab4acd36cd82aa758f3b414bceba35",
+    "license": "MIT"
+  },
+  "basalt": {
+    "file": "basalt.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Create a square orthographic de-lit diffuse reflectance texture (albedo only) of ONE continuous fine-grained weathered basalt rock surface, suitable for a high-end photoreal game tile, approximately 1.25 metres of rock from edge to edge. Fill every last pixel with the same stone face. Geological field photograph detail under even overcast white light. Midvalue cool charcoal grey volcanic groundmass, very fine feldspar flecks, small scattered pitted vesicles, muted grey-blue weathering patches, occasional broken warm rusty brown mineral stains seeping from hairline cracks, sparse desaturated sage and ochre pinpoints of frilly encrusting lichen taking hold in tiny crevices. Subtle discontinuous shallow near-horizontal growth striations. Emphasise fine gritty variety and touchable grain. Even exposure across frame. Natural scale, seamless repeat in both directions. No perspective, no light direction, no long shadows, no highlights, no border, no scene, no horizon, no boulders, no cobbles, no masonry, no thick black seams, no long white lines, no large patches, no text, no charts or labels.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "af21fc46dcb1e2992bcddad337c2391c957d579e4e0f342e0898c65726b9bcf3",
+    "license": "MIT"
+  },
+  "cleft": {
+    "file": "cleft.png",
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Square 1:1 de-lit diffuse reflectance texture for a photoreal volcanic cliff at walking distance. Fill every pixel with a single contiguous, angular, weathered basalt outcrop at true 2.2 metre extent. An orthographic straight-on field scan. Broad broken slate charcoal grey mineral faces, slightly green-blue and warm graphite variation, irregular oblique cleavage and intersecting hairline rust-brown seams; broken edges chip into sharp thin terraces of lighter grey rock, small pale agate flecks in the fractured edges, diffuse ochre iron staining, natural black pores visible when viewed closely. Several scales of fractures with long unbroken faces and dense brittle areas, different sizes and irregular spacing, compressed tilted horizontal cleavage interrupted by diagonals. Diffuse midtones, legible at thumbnail size, physically plausible restraint. Completely soft overcast cross-polarised albedo with no highlights, cast shadows, wet sheen, directional gradient or black cavities. Flat camera flush with surface, no perspective, no skyline, no columns or pebbles, no foliage, no gravel, no human objects, no grid, no illustrative stylisation or stylized polygons. Seamless across all edges. One continuous surface, no labels, text or borders.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "503af4761bfa5839a3dcfa19cde2112862d94633e5da6ecb024b7edfa7644f13",
+    "license": "MIT"
+  },
+  "lupine": {
+    "file": "lupine.png",
+    "shape": [
+      1024,
+      1024,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "Create a botanist's transmission flatbed scan, as two separate cut-out specimens of Pacific large-leaved lupine (Lupinus polyphyllus) on a truly TRANSPARENT empty square. Macro detail at natural saturation, orthographic, shadowless front, neutral white light, diffuse albedo, no lighting direction, no perspective. Two separated objects side by side, a generous empty gap down the centre, each entirely contained within its own half, nothing touching image edges. LEFT HALF: one single broad violet blue STANDARD petal (the banner) of a real lupine flower plucked free, pressed open absolutely flat, camera looking at its inner face. Fan shaped with the very short rounded claw pointing down. It has a pale cream eye near the lower centre and fine inky violet nectar-guide veins branching and radiating upwards, tiny translucent ridges and slightly frayed edges. No wing, keel, sepals, stalk, cluster or rest of flower. RIGHT HALF: one single narrow green leaflet blade from the same species, entire pointed lance shape widest a little above halfway, flat with its tip upwards, base down, pale midrib and exquisite tiny reticulated veins, tiny natural blemishes and ultrafine silky hairs. No stalk. Use most of the height for this leaflet and most of the width of the left half for the single banner petal. No shadows, no handwriting, no specimen labels or scales or props or outlines. Detailed real scanned plant material.",
+      "revision": "2026-05-20",
+      "size": "1K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "0b747c7213b0503c4ca3d0b91b7af34816521288b3cfadbf2ef403b26af7a368",
+    "license": "MIT"
+  },
+  "sedge": {
+    "file": "sedge.png",
+    "shape": [
+      2048,
+      2048,
+      4
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "gemini-nano-banana-3",
+      "prompt": "A meticulous, immensely detailed, color-accurate high-resolution botanical flatbed scan of exactly SIX individual, unbranched Pacific riverbank sedge and wet grass leaf blades detached from the plant. True transparent cutout background with wide empty intervals. The six separate blades form ONE side-by-side horizontal row, perfectly vertical, base down and sharp tips up, straight and entirely flat. Each long narrow ribbon-like specimen is entirely contained inside its own equal-width vertical lane, with no overlap, no other parts. Each about 16 to 23 times longer than wide and about 89% of the image height, space all round it, with a mostly parallel-sided mid section running into a fine tapered point. Nothing touches an image edge. Show intact paler sheathing basal tissue and one continuous pointed tip per blade. FROM LEFT TO RIGHT (1) fresh young pale lime olive green, (2) healthy deep forest green, (3) cool slightly glaucous blue green, (4) grass green with tiny ochre rust spots, (5) aging olive with straw yellow dry upper quarter, (6) old warm tawny desiccated with brown edges. Faithful natural color and subtle variation, fine parallel vascular ridges, gentle pale midrib, fine fibrous translucent margins, tiny brown speckling and natural imperfections. Diffuse neutral flat light, evenly sharp, no cast shadows. No white background, no shadows, no dew drops, no roots, no branching, no stalks, no flowers, no labels or diagrams. An actual macro plant scan, never an illustration.",
+      "revision": "2026-05-20",
+      "size": "2K",
+      "source": null,
+      "transparent": true
+    },
+    "id": null,
+    "sha256": "ae90754ceb52cbd0cc0e361b5d987b2205b507aaa0c3c377795da236b6b4737d",
+    "license": "MIT"
+  },
+  "stump-0-union": {
+    "file": "stump-0-union.json",
+    "input": {
+      "type": "Blender sculpt",
+      "key": "2ca8049ab0a91eb330573cc40a47ad786901e13136b0880f1a674abbde3fa2eb",
+      "shape": "2996d975b77566df82821cb26674aea12b018305ba57017a2bd5c52213b16afb",
+      "backend": "d9b09c39a16a02d0edd1a28b94f1cc46347787ecbc3f894272199c8374932e17",
+      "budgets": [
+        570
+      ],
+      "millimetres": 13,
+      "version": "5.2.3 LTS",
+      "build": "e13b728c6880",
+      "discarded": 0,
+      "highFaces": 71588
+    },
+    "sha256": "ba6004e6a31dae18384e66face2347792fb7871694a9c03eb95df13da5cec574",
+    "license": "MIT"
+  },
+  "beavertail": {
+    "file": "beavertail.png",
+    "shape": [
+      1254,
+      1254,
+      3
+    ],
+    "input": {
+      "aspect": "1:1",
+      "model": "OpenAI image_gen (built-in)",
+      "prompt": "A square, opaque, edge-to-edge raw material texture atlas for a AAA botanical simulation. Four equally sized square quadrants in an exact 2 by 2 grid. Each separate macro photograph fills its quadrant to every edge. No dividers, no borders, no labels. Perfectly frontal polarized diffuse botanical photography with extremely fine in-focus microdetail everywhere, even albedo lighting, natural desert colours. This is a microscopic study of skin surfaces, not whole cactus pads. The first three squares portray a flat 16 centimetre square patch from the middle of a different living spineless beavertail cactus pad (Opuntia basilaris). The skin fills every pixel, no visible pad silhouette. About 5-6 organically staggered rows of small, well-separated, slightly dimpled reddish cinnamon areoles bearing tiny rusty golden-brown fuzzy tufts of almost microscopic glochid bristles in each of these three swatches. Each areole is a small dark velvety dot with subtle flecks, 3-5mm wide. No long spines. Soft velour-like frosted cuticle with intricate powdery bloom, tiny pore grain and subtle violet mottling. TOP LEFT a healthy mature slightly dusty muted blue sage green pad, TOP RIGHT younger fresh light pistachio-sage with slightly golden areoles, BOTTOM LEFT an older muted lavender-grey, olive and plum winter-stressed pad, some corky beige desert scarring and subtle age creases. BOTTOM RIGHT is a full-frame close macro of only the luminous silken petal tissue of one magenta-pink cactus flower. A full swatch of naturally striated pink with delicate thin fine vertical fibrous veins going from rich wine pink at the bottom edge toward a noticeably lighter pale rose pink at the top. No stamens, edges of petals or large folds. Real scientific photographic macro detail, all samples flat and sharp under an even neutral softbox with no perspective, shadow, writing, borders or background. One square image with four precisely abutting textures.",
+      "revision": "2026-12-27",
+      "size": "1254x1254",
+      "source": null,
+      "transparent": false
+    },
+    "id": null,
+    "sha256": "a61ccaa0ad024364ccd84c947ce9c18592b3d1bb1c7505f6205f59bbe6c4c531",
+    "license": "MIT"
+  }
+}

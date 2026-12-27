@@ -1,0 +1,199 @@
+{
+  "id": "cinder",
+  "name": "Cinder Reach",
+  "terrain": "cinder-terrain.json",
+  "seed": 15283,
+  "canopy": "parasol",
+  "understory": {
+    "glass": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "rock": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "tuft": [
+      3,
+      4,
+      5,
+      7,
+      8
+    ],
+    "column": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "forest": {
+    "density": 0.63,
+    "maturity": 0.55,
+    "spacing": 6.45
+  },
+  "floor": {
+    "density": {
+      "glass": 1.324,
+      "tuft": 5.92,
+      "rock": 11.4,
+      "column": 0.24
+    },
+    "sediment": "lag"
+  },
+  "patch": [
+    6,
+    5,
+    26,
+    25
+  ],
+  "walk": [
+    18,
+    -22
+  ],
+  "marks": [
+    {
+      "name": "Garden",
+      "x": 10,
+      "z": 0,
+      "yaw": 47,
+      "pitch": -17,
+      "height": 1.65
+    },
+    {
+      "name": "Collectors",
+      "x": 10.1,
+      "z": 19.2,
+      "yaw": 35,
+      "pitch": 16,
+      "height": 1.55
+    },
+    {
+      "name": "Island",
+      "x": 8.7,
+      "z": 4.7,
+      "yaw": -2,
+      "pitch": 2,
+      "height": 1.65
+    }
+  ],
+  "sky": {
+    "azimuth": -26,
+    "altitude": 13,
+    "light": [
+      0.86,
+      0.87,
+      1
+    ],
+    "horizon": [
+      0.68,
+      0.37,
+      0.31
+    ],
+    "upper": [
+      0.031,
+      0.126,
+      0.22
+    ],
+    "mist": [
+      0.073,
+      0.28,
+      0.315
+    ],
+    "water": [
+      0.014,
+      0.141,
+      0.129
+    ],
+    "air": 0.0098
+  },
+  "ground": {
+    "resolution": 8,
+    "drift": 1,
+    "outcrops": 1.55,
+    "relief": 1.25,
+    "cell": 32,
+    "jointing": {
+      "strike": 11,
+      "dip": 13.6,
+      "interval": 10.37,
+      "erosion": 0.61
+    },
+    "plates": {
+      "pitch": 0.81,
+      "strike": 11
+    }
+  },
+  "trial": "cinder-trial.json",
+  "climate": {
+    "moisture": -0.09,
+    "cover": 0.76,
+    "sun": 227
+  },
+  "shoals": [
+    {
+      "id": "sill",
+      "between": [
+        -54,
+        12
+      ]
+    }
+  ],
+  "hinterland": {
+    "height": 172,
+    "strike": 11,
+    "downstream": 0.58,
+    "woods": {
+      "treeline": 74,
+      "density": 0.69,
+      "reach": 226,
+      "spacing": 9.6
+    }
+  },
+  "strata": {
+    "strength": 0.64,
+    "above": 21,
+    "strike": 11,
+    "dip": 13.6,
+    "spacing": 7.3,
+    "cycles": 1,
+    "talus": {
+      "passes": 12,
+      "resistance": 1.03,
+      "runoff": 0.81
+    }
+  },
+  "materials": {
+    "layers": {
+      "basalt": {
+        "source": "cleft",
+        "gain": 1.034,
+        "depth": 1.48,
+        "roughness": 0.833,
+        "crop": [
+          416,
+          340,
+          1440
+        ]
+      },
+      "gravel": {
+        "source": "alluvial",
+        "gain": 0.98,
+        "depth": 1.046,
+        "roughness": 0.814
+      }
+    }
+  }
+}

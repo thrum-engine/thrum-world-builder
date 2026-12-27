@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "bank-visits",
+  "asset": "game/waterside-encounter",
+  "radius": 0.52,
+  "spacing": 9,
+  "face": "water",
+  "filters": {
+    "aboveWater": [
+      0.03,
+      1.05
+    ],
+    "trail": [
+      0.65,
+      5000
+    ],
+    "moisture": [
+      0.4,
+      1
+    ],
+    "grade": [
+      0,
+      0.39
+    ],
+    "rise": [
+      0,
+      0.32
+    ]
+  }
+}

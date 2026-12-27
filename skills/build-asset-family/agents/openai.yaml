@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build an Asset Family"
+  short_description: "Grow reusable game assets from art direction"
+  default_prompt: "Use $build-asset-family to turn this reference into a family of game assets and show how it holds up in play."

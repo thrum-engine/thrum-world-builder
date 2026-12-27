@@ -1,0 +1,70 @@
+{
+  "seed": 135517,
+  "description": "Cinder Reach, geothermal collectors and juvenile forms in metres",
+  "forms": [
+    {
+      "role": "sentinel",
+      "height": 13.2,
+      "radius": 0.475,
+      "reach": 4.52,
+      "rings": 4,
+      "lean": 0.21
+    },
+    {
+      "role": "spire",
+      "height": 18,
+      "radius": 0.48,
+      "reach": 3.8,
+      "rings": 2,
+      "lean": 0.19
+    },
+    {
+      "role": "elder",
+      "height": 22,
+      "radius": 0.84,
+      "reach": 7.3,
+      "rings": 6,
+      "lean": 0.24
+    },
+    {
+      "role": "coast",
+      "height": 7.6,
+      "radius": 0.37,
+      "reach": 4.1,
+      "rings": 2,
+      "lean": 0.28
+    },
+    {
+      "role": "juvenile",
+      "height": 4.4,
+      "radius": 0.215,
+      "reach": 2.1,
+      "rings": 3,
+      "lean": 0.13
+    },
+    {
+      "role": "bud",
+      "height": 1.56,
+      "radius": 0.071,
+      "reach": 0.96,
+      "rings": 1,
+      "lean": 0.29
+    },
+    {
+      "role": "hollow",
+      "height": 12,
+      "radius": 0.42,
+      "reach": 3.1,
+      "rings": 1,
+      "lean": 0.36
+    },
+    {
+      "role": "lean",
+      "height": 14,
+      "radius": 0.52,
+      "reach": 5.5,
+      "rings": 3,
+      "lean": 0.42
+    }
+  ]
+}

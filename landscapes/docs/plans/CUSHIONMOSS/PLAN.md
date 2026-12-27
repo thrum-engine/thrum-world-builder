@@ -1,0 +1,4 @@
+# CUSHIONMOSS plan
+
+## WP1 Upgrade Forest cushion moss (Hylocomium splendens) to AAA bryophyte craft
+Work strictly inside `factory/scripts/grove/species/cushionmoss.mjs` (moving `cushionmoss` off `pnw-forbs` onto a dedicated `512×512` or `256×256` POT MIT-backed cutout atlas group, keeping total serialized glTF mesh across all 6 variant-LOD models `<= 280 KiB`, and preserving `growSpecies('cushionmoss', v, 0)` with `env === undefined` and smooth `y ≈ 0` draping for `growInSituNurseFlora()`). Iterate with `node factory/scripts/grove/verify-species.mjs cushionmoss --out .orchestrate/evidence/cushionmoss --max-detached 0` and inspect `cushionmoss-v0.png`, `cushionmoss-v1.png`, and `cushionmoss-atlas.png` side by side against `docs/references/gold-salal.png` and `docs/references/gold-salmonberry.png`.

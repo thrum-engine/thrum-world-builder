@@ -1,0 +1,165 @@
+{
+  "title": "Kestrel Tarn",
+  "opening": {"name": "Opening", "yaw": -15, "pitch": 11, "fov": 61},
+  "visit": [
+    [13, 3, 0.85],
+    [8, -4, 0.85],
+    [6.5, -11, 0.85],
+    [8, -17, 0.85],
+    [14, -22, 0.85],
+    [19, -27, 0.85],
+    [19, -34, 0.85],
+    [15, -43, 0.85],
+    [13, -51, 0.85],
+    [12, -57, 0.85]
+  ],
+  "looks": [
+    {
+      "at": 16,
+      "towards": [-21, 2, -30],
+      "strength": 0.44,
+      "radius": 8
+    },
+    {
+      "at": 37,
+      "towards": [-49, 65, -168],
+      "strength": 0.64,
+      "radius": 12
+    }
+  ],
+  "sun": [97, 28],
+  "exposure": 0.093,
+  "projection": {
+    "rect": [-32, -69, 41, 24],
+    "openings": "pockets",
+    "apron": {"slope": 0.0064, "limit": 2.65},
+    "boulders": {"minScale": 0.72, "max": 144, "pixel": 4.2},
+    "views": [
+      {"name": "Opening", "x": 15, "z": 11, "yaw": -15, "pitch": 11, "height": 1.65},
+      {"name": "Flowers", "x": 13, "z": 3, "yaw": -24, "pitch": -17, "height": 1.05},
+      {"name": "Shingle", "x": 6.5, "z": -11, "yaw": -62, "pitch": -6, "height": 1.65},
+      {"name": "Rise", "x": 14, "z": -22, "yaw": -12, "pitch": 6, "height": 1.65},
+      {"name": "Camp", "x": 25, "z": -29, "yaw": -96, "pitch": -2, "height": 1.65},
+      {"name": "Upstream", "x": 12, "z": -57, "yaw": -27, "pitch": 9, "height": 1.65},
+      {"name": "Return", "x": 13, "z": -51, "yaw": 169, "pitch": 1, "height": 1.65},
+      {"name": "Watch", "x": 33, "z": 4, "yaw": -33, "pitch": -21, "height": 18}
+    ],
+    "fineSoil": true,
+    "crowns": {"side": 128, "superSample": 4, "shadow": false},
+    "scatter": {"gravel": 1.12, "seed": 544, "grass": 1.28},
+    "surround": {"reach": 182, "spacing": 1.074, "density": 1.22},
+    "textureMiB": 64,
+    "staticDetail": {
+      "pixels": 1,
+      "extraMiB": 14,
+      "terrainError": 0.061,
+      "leafLevel": 1,
+      "ridgeError": 0.9,
+      "leafBatches": 4,
+      "surveyError": 0.047
+    },
+    "uplands": {
+      "side": 2048,
+      "turf": 0.91,
+      "rock": 0.51,
+      "weathering": 1,
+      "snow": {"line": 46, "fade": 19, "hold": 0.29}
+    }
+  },
+  "river": {
+    "wind": 0.47,
+    "fetch": 67,
+    "bands": [0.19, 0.33],
+    "mirror": 0.2,
+    "foam": 0.73,
+    "lean": true
+  },
+  "weather": {
+    "coverage": 0.624,
+    "kind": 0.07,
+    "haze": 23900,
+    "amount": 0.48,
+    "mist": 0.32,
+    "seed": 808,
+    "centre": [-12, -70],
+    "radius": [91, 121],
+    "density": 0.00006,
+    "drift": [1.21, 0.43],
+    "lean": true,
+    "half_res": true,
+    "economy": false,
+    "pitch": 3690,
+    "base": 1176,
+    "depth_scale": 0.47,
+    "angstrom": 1.4,
+    "banks": [
+      {
+        "centre": [-35, -134],
+        "radius": [151, 71],
+        "moisture": 0.000139,
+        "amount": 0.57,
+        "depth": 15,
+        "softness": 15,
+        "granularity": 26,
+        "erosion": 0.53,
+        "depression": 2.8
+      }
+    ],
+    "variation": 1.7,
+    "stretch": [2.13, 0.77]
+  },
+  "look": {
+    "contrast": 1.1,
+    "saturation": 1.145,
+    "shadow": [0.819, 1.041, 1.127],
+    "mid": [0.986, 1.024, 0.994],
+    "sunlit": [1.1, 0.96, 0.889],
+    "roll": 0.86
+  },
+  "browser": {"detail": "quality", "percent": 100, "adaptive": false, "economy": false, "shelteredSun": true},
+  "lighting": {
+    "golden": {
+      "sun": [326, 27],
+      "exposure": 0.19,
+      "weather": {
+        "coverage": 0.716,
+        "kind": 0.161,
+        "haze": 15970,
+        "amount": 0.53,
+        "seed": 1943,
+        "pitch": 4670,
+        "base": 1436,
+        "depth_scale": 0.452,
+        "banks": [
+          {
+            "centre": [-35, -134],
+            "radius": [151, 71],
+            "moisture": 0.00010981,
+            "amount": 0.4389,
+            "depth": 15,
+            "softness": 15,
+            "granularity": 26,
+            "erosion": 0.53,
+            "depression": 2.8
+          }
+        ]
+      }
+    },
+    "storm": {
+      "sun": [267, 23],
+      "exposure": 0.139,
+      "weather": {
+        "coverage": 0.804,
+        "kind": 0.29,
+        "pitch": 3490,
+        "amount": 0.54,
+        "haze": 18300,
+        "seed": 808,
+        "base": 996,
+        "depth_scale": 0.48
+      }
+    }
+  },
+  "metal": {"detail": "quality", "economy": false, "shelteredSun": true, "percent": 100},
+  "extent": [1280, 720]
+}

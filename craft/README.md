@@ -1,0 +1,209 @@
+# Thrum Characters
+
+I’m building [Thrum](https://github.com/thrum-engine/thrum), a 3D game engine in Rust. [The vision](vision.md) is a shared pipeline for creating exceptionally detailed, editable game assets, from buildings and trees to dragons and people. Thrum is the primary target. The assets should be useful in any engine.
+
+People are our [first production focus](vision.md#our-proving-ground-people). I started by asking how far I could get with a single portrait and no manual sculpting.
+
+The experimental building branch makes [halls](docs/buildings.md) and [shop houses and streets](docs/streets.md) from measured elevations or offline JSON designs, with editable Blender masters, portable GLBs and interactive inspection pages.
+
+<img src="docs/images/orla-turn.jpg" width="49%" alt="Orla in three-quarter view, with light catching the loose curls beside her cheek"> <img src="docs/images/orla-smile.jpg" width="49%" alt="Orla smiling at the camera, with raised cheeks and creases under her eyes">
+
+*Orla, two frames from the real-time viewer. The first is from a turntable. The second catches her mid-smile.*
+
+**[Try the characters in your browser and read how I made them](https://ryannel.dev/projects/thrum-characters/)**
+
+## From a portrait to a performance
+
+A portrait tells me very little about the shape of an ear hidden behind hair, or what happens to someone’s cheeks when they laugh. I use Nano Banana to generate extra views and expressions, and Tripo Studio to get a first pass at the 3D shape. Those views are guesses. Turning the head and watching it move is how I find out where they disagree.
+
+I fit the same mesh to each face, then project the skin onto it and attach the hair to the scalp. Every rig has 52 facial controls. That gives me a useful test. I can play the same animation on different faces and see whether each person still looks like themselves.
+
+<img src="docs/images/ivar-smile.jpg" width="32%" alt="Ivar smiling in a mustard jacket"> <img src="docs/images/mara-smile.jpg" width="32%" alt="Mara smiling beneath a dark curly bob"> <img src="docs/images/ren-smile.jpg" width="32%" alt="Close-up of Ren smiling">
+
+*Ivar, Mara and Ren at the same frame of the same performance. Look at how the lower eyelids lift and the corners of each mouth pull back.*
+
+## Where Thrum fits in
+
+The current focus is full-body characters. The earlier head pipeline exports an animated head as a **glTF 2.0** file at `exports/<id>/face.glb` and an editable Blender project at `exports/<id>/face.blend`. The images above come from the browser viewer. Bringing the full result into Thrum is still a separate step.
+
+The GLB carries joint and facial animation. To match the viewer’s dynamic wrinkles, eye reflections, skin lighting and hair motion, an engine also needs the companion data and equivalent rendering and simulation code. See the [integration notes](docs/faces.md) and [hair guide](docs/hair.md).
+
+See [vision.md](vision.md) for the full-body pipeline direction, asset-side physics and portability goals, and how we prove transfer across held-out subjects. The notes below cover the earlier portrait-head pipeline and historical studies.
+
+[The first sculpting trials](proof/81-sculpt/README.md) compare a full body, a gatehouse and a dragon. You can [replay the public reel example](proof/81-sculpt/HANDOFF.md#public-replay) offline and use the same local viewer to discover how two different interiors produce the same ten images. No portrait, credentials or character templates are needed for that example.
+
+[The depth study](proof/78-depth/README.md) tests how closely a rigged clay head can reproduce a portrait and ten estimated views. The [private capture and fitting command](proof/78-depth/reproduction.md#a-new-portrait) starts with one portrait and leaves published builds untouched.
+
+## Getting started
+
+The public checkout includes the tools, templates and viewer source. **The example captures and built characters are separate.** The localhost links below work after you build the corresponding characters and start the local server.
+
+- **Want to design a character interactively?** [Launch the Character Creation Playground](#character-creation-playground) to roll concepts, lock seeds, explore hair & wardrobe looks, generate the calibrated 10-point turnaround, and export a 3D sculpt package.
+- **Have a portrait?** Install the tools below and [plan a character](#create-a-character) for free. Running the capture plan uses paid services.
+- **Have saved captures?** [Rebuild offline](#rebuild-from-local-captures) without contacting the providers.
+- **Have a published character in your local viewer folder?** [Start the viewer](#inspect-the-characters) to inspect the rig.
+
+### Install the tools
+
+From the repository root, use CPython 3.13, a C++17 compiler available as `c++`, and Node.js. The tested setup uses Node 26 on Apple silicon with macOS Command Line Tools. Python installs Blender’s `bpy` module for authoring and mesh checks. Optional visual tests use Chrome and FFmpeg.
+
+```sh
+npm ci
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python thrum.py status
+```
+
+## Character Creation Playground
+
+The **Character Creation Playground** is a local studio UI for designing characters rapidly—without wrestling ComfyUI node graphs—and preparing them cleanly for 3D reconstruction.
+
+```sh
+.venv/bin/python -m thrum_pipeline.playground
+```
+
+Open [http://127.0.0.1:5210](http://127.0.0.1:5210). The studio walks through five stages while keeping your **Character DNA** variables (`{{identity}}`, `{{face}}`, `{{marks}}`, `{{hair}}`, `{{outfit}}`, `{{pose}}`) and reference images wired automatically:
+
+1. **Explore**: Fast Midjourney-style `1×` / `2×` / `4×` draft rolls (Portrait or Full Body), one-click seed shuffle or lock, drag-and-drop reference images (`Face`, `Body`, `Outfit`, `Hair`, `Pose`, `Style`), and side-by-side 2-roll comparison.
+2. **Confirm**: High-res `2K` / `4K` (or `7.5 MP` H3) take with `1:1` pan/zoom inspection, crop presets (`Face`, `Eyes`, `Hands`, `Feet`), and **Lock as Hero Front**.
+3. **Wardrobe & Hair**: Save and render multiple named hair styles, hair colours, and outfits while keeping core facial and body identity locked.
+4. **10-Point Rotation**: Switch into hairless sculpt preparation (**Cobalt Privacy Pigment**, **Minimal Studio Cover**, or **Unobstructed Anatomy** for private R&D) or clothed turnarounds. Automatically wires Thrum's 10-view MakeHuman pose guides (`front`, `front_west`, `front_east`, `west`, `east`, `back_west`, `back_east`, `back`, `above`, `below`), runs **Wave 1 (4 cardinals) → Wave 2 (6 bracketed obliques & pitches)**, checks silhouette alignment IoU, lets you scrub 360° with a live Guide Overlay slider, and triggers Normal & Depth perception maps.
+5. **3D Handoff**: Exports an offline-replayable package (`views/`, `guides/`, `maps/`, `cameras.json`, `recipe.json`, `sculpt_package.json`) under `workspace/sculpt-ready/<id>/` ready for the Thrum sculpt solver and **Sculpt Inspector**.
+
+### Pluggable Providers & RunPod MiniMax H3
+
+Switch models anytime from the top-right **MODEL** switcher:
+
+- **Nano Banana 3** (`GEMINI_API_KEY` in `.env`) — 1K/2K/4K generation, multi-reference conditioning, and Normal/Depth perception maps.
+- **MiniMax H3 Image on RunPod** (`RUNPOD_API_KEY` in `.env`) — Click the top-right **RunPod** balance pill to monitor live prepaid balance, hourly burn vs. spend-rate limit, today's/30-day spend, pick an H3-capable GPU (`NVIDIA A40`, `L40S`, `A100 80GB`, `H100`, `H200`) with a live cost calculator and automatic `stopAt` safety lease, one-click bootstrap pinned ComfyUI + SHA-256-verified H3 weights over an encrypted SSH tunnel (`127.0.0.1:18188`), view live GPU logs, and stop or terminate cleanly when done.
+- **OpenAI ImageGen** (`OPENAI_API_KEY`) and **Custom HTTP / Serverless** (Flux, Qwen-Image, fal, RunPod Serverless, etc.).
+- **Studio Simulator (Offline / Free)** — Works with `THRUM_OFFLINE=1` at zero API cost using the real 10-view MakeHuman silhouettes.
+
+Projects and local receipts are stored under `workspace/playground/<id>/` (gitignored); reserved holdouts (`sanaa`, `lev`) are protected automatically.
+
+## Create a character
+
+After [installing the local tools](#install-the-tools), give `create` a new ID and a portrait. This first command prints a JSON inventory without writing files or contacting either service.
+
+```sh
+python thrum.py create june --image ./portrait.png --fitted --plan
+```
+
+On a host configured for Nano Banana and a paid Tripo Studio account, the following command submits the missing requests. A fresh portrait with the full fit uses **128 image outputs and two Studio jobs** before retries. See the [build guide](docs/build.md) for a manual Studio handoff, capture stages and review.
+
+```sh
+python thrum.py create june --image ./portrait.png --fitted --adapter pipeline/studio_codex.mjs --render
+```
+
+Repeat the same command after an interruption. To rebuild with complete stored observations and cloud stages disabled, run `python thrum.py create june --fitted --offline --jobs 3`. Use fewer jobs on machines with less memory. The entry point validates a private build before it updates the viewer catalog. Check `exports/june/published.json` for model hashes and `exports/june/review/review.json` for remaining visual questions. With the viewer running, open [June's portrait](http://127.0.0.1:5189/?c=june&shot=Portrait).
+
+## Rebuild from local captures
+
+[Install the tools](#install-the-tools) and restore the corresponding inputs under `sources/<id>/`. For one complete fitted capture, run `python thrum.py create june --fitted --offline --jobs 3`, replacing `june` with the saved ID. For the [example batch](examples/replay.json), restore all its inputs first.
+
+```sh
+python thrum.py create --manifest examples/replay.json --offline --hair recipe --jobs 2 --render --max-images 0 --max-studio-jobs 0
+```
+
+See the [photographic workflow](docs/photographic.md) for Orla’s compact rig and batch instructions.
+
+## Inspect the characters
+
+Once you have a local build under `web/public/characters/`, start the viewer from the repository root. Playback needs no cloud account. Skip `npm ci` if you already installed the dependencies.
+
+```sh
+npm ci
+npm run dev -- --port 5189 --strictPort
+```
+
+Open [the viewer](http://127.0.0.1:5189/). Select an actor in the top bar. **Fit → Performance** shows reference and live mesh at the same pose. Choose another actor there to apply identical controls to both rigs. **Fit → Registration** shows camera and surface evidence. **Fit → Anatomy** exposes the moving mouth and jaw. **Making of** steps through the concept, generated evidence, projection coverage, skin lighting and expression wrinkles. Switch actors within a step to keep the current plate, light angle and strength when supported. Copy the browser address to reopen the same study.
+
+Drag to orbit, scroll to zoom, or use the camera rail. Pause in **Speech** to examine the lower teeth and inner lip. Compare **Compress** and **Stretch** with the crease switch off and on. **Inspect → Albedo** swaps the head colour only. In split view the two selectors set the left and right maps and the divider moves with the pointer or arrow keys. The neck and eye materials stay fixed so a raw map may show an edge at the neck.
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| O | Toggle the 360° turntable. Drag to resume free orbit |
+| S | Compare albedos on the same shaded geometry |
+| T | Alternate the selected study and the combined result |
+| W | Toggle wrinkle relief |
+| L | Rotate the lighting |
+| R | Show the reference image |
+| P | Open Making of |
+| H | Hide or restore controls |
+
+Use `?c=orla`, `?c=ren`, `?c=ivar` or `?c=mara`, `shot=Portrait`, `Face`, `Eyes`, `Brow`, `Mouth`, `Profile` or `Rear`, `lod=0` through `2`, and `lens=110` (millimetres, 24 mm vertical gate). Named albedo values are `combined`, `original`, `direct`, `views`, `first` and `tripo`. Use `npm run build` to assemble **web/dist** for serving over HTTP from a site root. The static viewer has no API or credential dependency.
+
+<details>
+<summary>Local example scenes and development notes</summary>
+
+
+[Open Ren](http://127.0.0.1:5189/?c=ren&shot=Portrait) · [Compare a smile with the reference](http://127.0.0.1:5189/?c=ren&fit=match&study=full&frame=face) · [Compare two rigs in clay](http://127.0.0.1:5189/?c=ren&fit=match&study=full&compare=with-mara&material=Clay) · [Follow the bake](http://127.0.0.1:5189/?c=ren&process=projection) · [Test the backlight](http://127.0.0.1:5189/?c=ren&process=lighting) · [Examine lip shading](http://127.0.0.1:5189/?c=ren&process=lighting&plate=occlusion&pcValue=26) · [Check the F sound](http://127.0.0.1:5189/?c=ren&fit=match&study=F&frame=mouth)
+
+[Open Orla](http://127.0.0.1:5189/?c=orla&shot=Portrait&hair=1) · [Follow her build](http://127.0.0.1:5189/?c=orla&process=pipeline&stage=init) · [Build a batch from portraits](docs/photographic.md)
+
+Orla is the fourth example. Her selected text-only ImageGen portrait supplies the casting and skin detail. The photographic profile uses registered colour, Nano Banana depth and normals, and a fitted moving groom. Her compact rig measures neutral, closed eyes, stretch and compression. It estimates fifteen other targets from the first three characters and keeps their origin visible in review. All four rigs share the same 52 controls.
+
+Ren tests a short, broad face, hooded eyes and a slightly uneven smile. She was initialized with the stock recipe and a new concept. Mara and Ivar are the earlier development characters, with authored recipes. Use the same-input comparison to tell a change in facial anatomy from a change in acting.
+
+[Four-character checkpoint](proof/60-photographic/README.md) · [Fifth character and beard study](proof/61-beard/README.md)
+
+</details>
+
+## Hair
+
+Open [Ren's low knot](http://127.0.0.1:5189/?c=ren), [Ivar's short sweep](http://127.0.0.1:5189/?c=ivar) or [Mara's curly bob](http://127.0.0.1:5189/?c=mara&wind=1). A character with a published groom opens in Portrait with hair enabled. Choose **Inspect → Hair** to compare styles, individual strands, cards, wind, inertia and a shorter cut. Choose **Full detail · LOD 0** from a lighter level to inspect individual fibres.
+
+For a new character use the portrait to drive the style. Start with a local plan.
+
+```sh
+python thrum.py create june --image ./portrait.png --fitted --hair recipe --hair-study-rgb --hair-roots --plan
+```
+
+This route adds three Nano Banana images and one Tripo Studio job to the face build. The turnaround provides the hair shape and flow. A close-cut study and a mask locate growth on the fitted head. A fresh fitted face with retexture totals 131 images and three Studio jobs before retries. Use `--hair-study` in place of `--hair-study-rgb` for eight additional depth and normal estimates. Local presets such as `--hair curls` need no dedicated hair captures. See the [hair guide](docs/hair.md) for execution, offline replay, safe edits and motion checks.
+
+Open [Mara's ear camera](http://127.0.0.1:5189/?c=mara&shot=LeftEar&hair=1&roots=1&wind=0). Under **Inspect**, use **Roots** for all individual strand attachments. Select guides or card pins to see the sparser controls. Use **Left ear** and **Right ear** to check both profiles. Scrub the performance with wind at zero to see the roots follow the skin during expressions. See the [hair review](proof/58-hair/README.md) for before and after images and collision tests.
+
+[Making of → Pipeline](http://127.0.0.1:5189/?c=ren&process=pipeline&stage=init) walks through the actual stages, scripts, review skills and third-party services. Open **Details** for a fresh plan. In [Groom & motion](http://127.0.0.1:5189/?c=ren&process=pipeline&stage=hair), compare the projected loose ends with **Traces**, then inspect the [tie](http://127.0.0.1:5189/?c=ren&hair=1&shot=Gather&wind=0).
+
+With the character and study already available, run `python thrum.py hair mara --render` offline to rebuild just the groom. Use `python thrum.py hair mara --variants` for the other local styles and `python thrum.py hair mara --verify` to check the saved assets. With the viewer running, `python thrum.py hair-review mara` compares the actual groom with the portrait and registered views. Review the most divergent views before signing off.
+
+## What's in the project
+
+| Location | Contents |
+| --- | --- |
+| `exports/<id>/face.glb` | Portable, animated head with a capped neck. Metres, four joints, 52 public facial morphs, fitted correctives, 12 clips and PBR textures |
+| `exports/<id>/face.blend` | Editable Blender look development file with packed images, actions, lights and preview camera |
+| `exports/<id>/hair/` | Optional editable Blender groom on the same head, guide data, texture atlas, projected roots and checks |
+| `web/public/characters/<id>/hair/` | Root and strand buffers plus three head-local card levels with scalp triangle attachments, textures and wind targets |
+| `exports/<id>/face.json` and companion PNGs | Driver data, corneal response, lip and eye atlases, strain, crease masks and blink textures |
+| `templates/master.blend` | Reusable HM08 control cage with facial targets, eyes, mouth parts and deformation skeleton |
+| `web/public/characters/<id>/` | Three character GLBs, viewing manifest, reference stills, alternate colour bakes and animated skin textures |
+| `sources/<id>/` | Concept, capture receipts, original generated views, Tripo sculpts, landmark data and recipe. Private build inputs stay out of the web distribution |
+| `exports/<id>/review/` | Reference comparisons, coverage and checks linked to specific input and asset hashes |
+| `../skills/thrum-face-review/` | A repeatable visual review for uncertain or contradictory evidence |
+| `thrum_pipeline/playground/` and `web/playground.*` | Character Creation Playground server, pluggable image providers, RunPod + MiniMax H3 GPU lifecycle/spend controller, 10-point turnaround prompt compiler, and 5-stage studio UI |
+| `pipeline/`, `web/`, `scripts/` and `tests/` | MIT implementation, real-time shaders, verification tools and regression tests |
+| `proof/` and `exports/checks/` | Development comparisons, acceptance images and machine-readable checks |
+
+See the [build guide](docs/build.md), [texture experiment and integration notes](docs/faces.md), [checks](docs/verification.md) and [source and licence register](docs/provenance.md).
+
+## Licence
+
+The [MIT licence](LICENSE) covers the original implementation. CC0 asset data and generated artwork have separate terms.
+
+The [provider terms review](docs/provider-terms.md) covers the five characters, existing downloads and unresolved questions about releasing editable characters under CC0.
+
+## Current limits
+
+I can check the fit against the captured views and test how the mesh moves through a set of poses. A single portrait still leaves plenty to interpret, especially the teeth, the back of the head and expressions I haven’t seen. I review those by eye. Hair motion also needs a fresh collision check whenever the outfit or animation changes.
+
+The current export focuses on the head and neck. Full wardrobes and VRM export are outside the current scope.
+
+## Historical Archive & Dec-18 Reference
+
+Full Git commit history and unpruned study archives remain preserved in the archived [ryannel/thrum-characters](https://github.com/ryannel/thrum-characters) repository:
+
+- **Dec-18 Portrait Head POC reference:** commit [`a77f71c`](https://github.com/ryannel/thrum-characters/commit/a77f71c) (`archive/dec18-head-poc`)
+- **Dec 18–20 Connected Surface Solver reference:** [`proof/80-surface/`](proof/80-surface/) (with unpruned `proof/80-surface/checks/`, CSV dumps, `proof/79-turntable/`, `proof/72-reconstruction/`, and `proof/78-depth/` study dumps preserved in `ryannel/thrum-characters`)

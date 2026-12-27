@@ -1,0 +1,14 @@
+{
+  "name": "grove-production",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "gltf-validator": "2.0.0-dev.3.10",
+    "meshoptimizer": "0.18.1",
+    "sharp": "0.35.5",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "ajv": "8.21.0"
+  }
+}

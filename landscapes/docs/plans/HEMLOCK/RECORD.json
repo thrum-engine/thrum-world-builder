@@ -1,0 +1,187 @@
+{
+  "module": "HEMLOCK",
+  "adopted": true,
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/HEMLOCK/design-review.md",
+    "commit": "afaf03f1ab74a0d029f39c8b677f2e894e07b019",
+    "hash": "c5b88e08d3b0ff35aef185defd6cd7e68c468ad1a98997c7ac972664da4e5e95",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 2170415,
+      "output": 30094,
+      "turns": 1
+    },
+    "at": "2026-12-26T21:41:17Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "7600f0ea5a538afa59259110cc9132669839e9dd27fa37c4816f6c6a99960b23",
+      "reviews": [
+        {
+          "verdict": "fail",
+          "commit": "e9a3ccb6264845b926f04c7f74129604a1d22d5d",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review-1.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "fail",
+            "WP1.3": "fail",
+            "WP1.4": "pass"
+          },
+          "findings": [
+            {
+              "name": "Camera-stripped hero-cone bough exposes a 1.0-1.3 m bare lower limb and an unclothed 11-15 cm primary-bough tip spike on v1 and v2",
+              "item": "WP1.2",
+              "repeat": false
+            },
+            {
+              "name": "Only the single camera-targeted bough hangs cones from 3D outer twiglets while non-hero cones glue to thick interior boughs and v2's pendant-cone panel exposes a bare bough spike",
+              "item": "WP1.3",
+              "repeat": false
+            }
+          ],
+          "summary": "WP1 fails (`WP1.1` and `WP1.4` pass; `WP1.2` and `WP1.3` fail on two related Must Fix defects in how cone-bearing boughs are built on `v1` and `v2`). [hemlock.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/hemlock.mjs) delivers a clean `512\u00d7512` MIT-sourced 2\u00d72 photographic foliage cutout **atlas group** (`0.333 MiB` ASTC4x4), grounded fluted dark-bark root flare, smooth 4-ring **collared forks**, a nodding J-curved apex leader, and full **species gate** / `planPalette()` / `in-situ` compliance across all four variants and three LODs. However, to clear the `pendant-cone` camera view on `v1` (`pole`) and `v2` (`mature`), `isHeroCone` strips the outer `44%` (`u = 0.56..1.00`) of a prominent lower eye-level primary bough down to a `1.0\u20131.3 m` exposed wooden pole ending in an unclothed `11\u201315 cm` pointed primary-bough wooden spike (`WP1.2`, also jutting directly into `v2`'s `pendant-cone` panel), while building 3D outer cone twiglets only on that single camera-targeted bough and gluing all `10` remaining cones across the other `5` cone-bearing boughs directly onto thick interior bough tubes without 3D outer twiglets (`WP1.3`).",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 6053030,
+            "output": 112909,
+            "turns": 1
+          },
+          "at": "2026-12-27T01:23:13Z"
+        },
+        {
+          "verdict": "pass",
+          "commit": "dafcfc356f7a2d23439f583374e1beed4bf85043",
+          "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "summary": "WP1 passes (`WP1.1`, `WP1.2`, `WP1.3`, and `WP1.4` all `pass` with zero Must Fix findings). Commits `2e66b1e` and `b6f7b6b` (`fe5c8b65e2b0`) in [hemlock.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/hemlock.mjs) resolve both Must Fix defects from [WP1-review-1.md](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/.git/orchestrate/evidence/HEMLOCK/WP1-review-1.md): every cone-bearing limb on `v1` (`pole`) and `v2` (`mature`) now retains full Order-2 sub-boughs, lateral/upper cover sprays, and flanking terminal sprays while extending one continuous welded outer woody shootlet (`woodPath = [...bPath, ...sPts]`) with 3D forked outer sub-twiglets carrying sculpted `1.6\u20132.0 cm` ovoid pendant seed cones across all `3` cone-bearing boughs (`7` cones) on `v1` and all `5` cone-bearing boughs (`11` cones) on `v2`, with zero bare primary-bough tip spikes or interior-pipe cone attachments. Seen whole and in `1:1` macro close-up beside [gold-maple.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-maple.png), [gold-salal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salal.png), and [gold-salmonberry.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salmonberry.png), Western hemlock (*Tsuga heterophylla*) reads convincingly as the real Pacific Northwest conifer with a slender 3D-curled leafy nodding J-leader, feathery horizontal-to-drooping chartreuse-tipped boughs, fluted scaly dark-bark root flare and **collared forks**, a `512\u00d7512` MIT-sourced photographic **atlas group** (`0.333 MiB` ASTC4x4), and clean `planPalette()` and `in-situ` hero-tree budgets.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 8346688,
+            "output": 83329,
+            "turns": 1
+          },
+          "at": "2026-12-27T02:02:13Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The design review of HEMLOCK at .orchestrate/evidence/HEMLOCK/design-review.md asked for changes, with its 3 Must Fix fi",
+        "at": "2026-12-26T21:20:46Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "fe5c8b65e2b01885ed5d902be54968ca601874c4",
+        "checked": "fe5c8b65e2b01885ed5d902be54968ca601874c4",
+        "at": "2026-12-27T01:44:56Z",
+        "reused": [
+          "WP1.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 33614315,
+          "output": 387019,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 56174090,
+          "output": 651422,
+          "turns": 2
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "dafcfc356f7a2d23439f583374e1beed4bf85043",
+        "review": ".orchestrate/evidence/HEMLOCK/WP1-review.md",
+        "checked": "fe5c8b65e2b01885ed5d902be54968ca601874c4",
+        "at": "2026-12-27T02:02:13Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pacific Northwest species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) can be built in parallel in isolated species/<id>.mjs files without shared-file merge conflicts or salmonberry-specific hardcoding.\n\nVerified gap in the current repository:\n- factory/scripts/grove/species/salmonberry.mjs declares atlasGroups['salmonberry-leaves'] and foliageMat: 'salmonberry'. compilePnwAtlases() in botanical-atlas.mjs already compiles species-declared atlasGroups dynamically, and verify-species.mjs plus thrum-assets.mjs already trace primaryAtlas?.traceGrid.\n- However, 8 shared files still hardcode 'salmonberry' / 'salmonberry-leaves':\n  1. factory/scripts/grove/gltf.mjs (cutouts map throws Missing material for any new species cutout foliageMat)\n  2. factory/scripts/grove/catalog.mjs (only traces salmonberry.cutout.png into env.leafForms for kind === 'salmonberry')\n  3. factory/scripts/grove/wind.mjs (free set and intervals() hardcode 'salmonberry')\n  4. factory/scripts/grove/banks.mjs (rough lookup hardcodes salmonberry instead of reading SPECIES roughness)\n  5. factory/scripts/grove/exhibit.mjs (foliageTransmission hardcodes salmonberry instead of reading SPECIES transmission)\n  6. factory/scripts/grove/browser-fit.mjs (priority lookup hardcodes salmonberry)\n  7. factory/scripts/grove/recipe.mjs (assets hardcodes s.id === 'salmonberry' instead of reading species-declared MIT source inputs)\n  8. factory/scripts/grove/botanical-archetypes.test.mjs (hardcodes full.atlases.sort() === ['pnw-bark','pnw-forbs','pnw-leaves','salmonberry-leaves'] and env = id==='salmonberry' ? {leafForms:salmonForms} : null).\n\nBudget note: each 512x512 POT leaf cutout atlas adds 349,525 bytes (~0.33 MiB) ASTC4x4 on Mac Metal, so all 8 species can each declare a dedicated 512x512 photographic leaf atlas derived from MIT sources in factory/environments/grove/sources/ (~2.67 MiB total) while staying well inside the 64 MiB ASTC4x4 ceiling (proven in PNW-INTEGRATION).\n\nRequested plan change:\n- Add a focused prerequisite module SPECIES-PIPELINE (single work package WP1) in docs/plans/ARCHITECTURE.md and docs/plans/SPECIES-PIPELINE/ (DESIGN.md, PLAN.md, DONE.json, LOG.md) to make those shared files dynamically discover species-declared atlasGroups, cutout materials, traceGrid leafForms, roughness, transmission, wind behavior, priority, MIT source inputs, and tests from SPECIES / ATLAS_GROUPS so adding a new species atlas group requires zero edits outside species/<id>.mjs.\n- Update the 8 species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) so they depend on SPECIES-PIPELINE:WP1 (both in ARCHITECTURE.md Needs and each module's DONE.json depends_on) and clarify in ARCHITECTURE.md that species-specific 3D organ helpers may live inside species/<id>.mjs (only placing genuinely shared cross-species primitives in organ-mesh.mjs) to minimize parallel merge conflicts.\n- Keep PNW-INTEGRATION depending on the 8 species modules, preserve all existing botanical quality bars and verification gates in the 8 species plans, keep all assets MIT-compatible, and do not touch ../thrum-engine or raise the 64 MiB ASTC4x4 / 96 MiB mesh budgets.",
+      "at": "2026-12-26T20:50:36Z"
+    },
+    {
+      "task": "The design review of HEMLOCK at .orchestrate/evidence/HEMLOCK/design-review.md asked for changes, with its 3 Must Fix findings.",
+      "at": "2026-12-26T21:20:46Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-26T21:20:46Z"
+  },
+  "design_history": [
+    {
+      "verdict": "changes",
+      "review": ".orchestrate/evidence/HEMLOCK/design-review-1.md",
+      "commit": "da889f105fa3fe1820454bcf3f1221e40da3c2de",
+      "hash": "492c490da48c173a78fa00f9e5b6dd012cc2f0ff72155a44302d849107623d5e",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 3723875,
+        "output": 117721,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:12:49Z"
+    },
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/HEMLOCK/design-review-2.md",
+      "commit": "f2e1ec1c2daab11a3e41a046eede3a360a933dc4",
+      "hash": "c5b88e08d3b0ff35aef185defd6cd7e68c468ad1a98997c7ac972664da4e5e95",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 2792994,
+        "output": 44382,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:26:18Z"
+    }
+  ]
+}

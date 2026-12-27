@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "id": "alpine",
+  "paths": [
+    {
+      "id": "tarn",
+      "points": [
+        [13, 19],
+        [15, 11],
+        [13, 3],
+        [8, -4],
+        [6.5, -11],
+        [8, -17],
+        [14, -22],
+        [19, -27],
+        [19, -34],
+        [15, -43],
+        [13, -51],
+        [12, -57]
+      ],
+      "width": 1.92,
+      "shoulder": 1.8,
+      "maxGrade": 0.31
+    },
+    {
+      "id": "camp-spur",
+      "points": [
+        [19, -34],
+        [22, -29.5],
+        [25, -29]
+      ],
+      "width": 1.64,
+      "shoulder": 1.8,
+      "maxGrade": 0.31
+    }
+  ],
+  "features": [
+    {
+      "kind": "pad",
+      "id": "camp",
+      "center": [25, -29],
+      "size": [6, 5],
+      "yaw": 19,
+      "feather": 4.5
+    },
+    {
+      "kind": "meadow",
+      "id": "snowgrass",
+      "center": [14, -6],
+      "radius": 19,
+      "feather": 6
+    },
+    {
+      "kind": "boulders",
+      "id": "shore",
+      "center": [-25, -11],
+      "radius": 5,
+      "count": 5,
+      "scale": 1.05,
+      "yaw": -23
+    },
+    {
+      "kind": "boulders",
+      "id": "headland",
+      "center": [31, -20],
+      "radius": 6.6,
+      "count": 7,
+      "scale": 1.47,
+      "yaw": 33
+    },
+    {
+      "kind": "boulders",
+      "id": "moraine",
+      "center": [8, -65],
+      "radius": 5.7,
+      "count": 4,
+      "scale": 1.25,
+      "yaw": 54
+    },
+    {
+      "kind": "boulders",
+      "id": "slabs",
+      "center": [23, 8],
+      "radius": 4.4,
+      "count": 5,
+      "scale": 1.12,
+      "yaw": 22
+    },
+    {
+      "kind": "pond",
+      "id": "kestrel",
+      "center": [-21, -43],
+      "size": [50, 54],
+      "yaw": -17,
+      "depth": 5.4,
+      "feather": 9
+    }
+  ],
+  "zones": [
+    {
+      "id": "pollen",
+      "path": [
+        [9, 8],
+        [17, 0],
+        [10, -15],
+        [13, -27]
+      ],
+      "radius": 7,
+      "feather": 4,
+      "density": {"flower": 3.4, "tuft": 1.12}
+    },
+    {
+      "id": "treeline",
+      "path": [
+        [-155, -211],
+        [144, -211]
+      ],
+      "radius": 112,
+      "feather": 34,
+      "density": {"fir": 0, "windthrow": 0}
+    },
+    {
+      "id": "grove",
+      "path": [
+        [28, 2],
+        [39, -14],
+        [40, -47]
+      ],
+      "radius": 11,
+      "feather": 7,
+      "density": {"fir": 2.4},
+      "maturity": 0.74
+    },
+    {
+      "id": "meltwater",
+      "path": [
+        [-44, -24],
+        [-42, -51],
+        [-31, -76]
+      ],
+      "radius": 12,
+      "feather": 9,
+      "density": {"fir": 3.12, "tuft": 1.1}
+    }
+  ]
+}

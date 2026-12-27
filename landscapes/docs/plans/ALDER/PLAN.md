@@ -1,0 +1,4 @@
+# ALDER plan
+
+## WP1 Upgrade Red alder (Alnus rubra) to AAA botanical craft
+Work isolated inside `factory/scripts/grove/species/alder.mjs` (keeping alder-specific 3D strobile/catkin sculptors, custom `grow()`, and any 512×512 photographic `atlasGroups` compiler inside `species/alder.mjs` to avoid parallel merge conflicts). Ensure mature rendered variant `v1` carries 3D woody strobiles at LOD 0 and orders `model.tags.inspect.slice(0, 3)` to frame the bare-wood collared fork, leaf/petiole join, and an unobstructed close-up of the 3D woody strobile cluster. Run `node factory/scripts/grove/verify-species.mjs alder --out .orchestrate/evidence/alder` to iterate on macro sheets and compare side by side against `docs/references/gold-maple.png` (for broadleaf tree branching, bark collars, and crown volume) and `docs/references/gold-salal.png` (for photographic leaf detail).

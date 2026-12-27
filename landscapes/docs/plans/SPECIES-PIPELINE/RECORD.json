@@ -1,0 +1,149 @@
+{
+  "module": "SPECIES-PIPELINE",
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/SPECIES-PIPELINE/design-review.md",
+    "commit": "72e679ecff27a3a544265a4f2d63e77d3e9e849b",
+    "hash": "1de45583c0b9f3bac9eb4e2a07248d0495b284f36f1e5cc4464f9682261fa0d0",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 750348,
+      "output": 22220,
+      "turns": 1
+    },
+    "at": "2026-12-26T21:37:23Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "ff7340c0fd613fc1ea16bf02609d77d50df0f20c591ac03f7f972bb1ae39bc2c",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "dad2afe3bc665f0fb191b755584d7d98dd517df4",
+          "review": ".orchestrate/evidence/SPECIES-PIPELINE/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass"
+          },
+          "summary": "WP1 passes: all `salmonberry` special cases are gone from the shared grove runtime and test suite, and every shared pipeline subsystem (`gltf.mjs`, `catalog.mjs`, `wind.mjs`, `banks.mjs`, `exhibit.mjs`, `in-situ.mjs`, `browser-fit.mjs`, `recipe.mjs`, and `components.mjs`) now resolves per-species photographic cutout **atlas groups**, materials, `traceGrid`/`windGrid` rules, roughness, transmission, browser-fit priorities, and MIT `sources` dynamically from `SPECIES` and `ATLAS_GROUPS`. Independent adversarial probes across single-sheet multi-material species, conifer `windGrid`-only species, standalone-to-world `kit-<stamp>` cache reuse, progressive browser texture fitting, and 9-atlas 13-species `planPalette()` budgets all passed, while fresh **species gate** renders of `salmonberry` match the `docs/references/gold-salmonberry.png` **gold reference** pixel-for-pixel. All eight downstream target **species modules** and `../thrum-engine` remain untouched.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 6450302,
+            "output": 80232,
+            "turns": 1
+          },
+          "at": "2026-12-26T21:47:31Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "The design review of SPECIES-PIPELINE at .orchestrate/evidence/SPECIES-PIPELINE/design-review.md asked for changes, with",
+        "at": "2026-12-26T21:15:39Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "afaf03f1ab74a0d029f39c8b677f2e894e07b019",
+        "checked": "afaf03f1ab74a0d029f39c8b677f2e894e07b019",
+        "at": "2026-12-26T21:37:29Z",
+        "reused": [
+          "WP1.1",
+          "WP1.2"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 9364948,
+          "output": 119033,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 9364948,
+          "output": 119033,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "dad2afe3bc665f0fb191b755584d7d98dd517df4",
+        "review": ".orchestrate/evidence/SPECIES-PIPELINE/WP1-review.md",
+        "checked": "afaf03f1ab74a0d029f39c8b677f2e894e07b019",
+        "at": "2026-12-26T21:47:31Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pacific Northwest species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) can be built in parallel in isolated species/<id>.mjs files without shared-file merge conflicts or salmonberry-specific hardcoding.\n\nVerified gap in the current repository:\n- factory/scripts/grove/species/salmonberry.mjs declares atlasGroups['salmonberry-leaves'] and foliageMat: 'salmonberry'. compilePnwAtlases() in botanical-atlas.mjs already compiles species-declared atlasGroups dynamically, and verify-species.mjs plus thrum-assets.mjs already trace primaryAtlas?.traceGrid.\n- However, 8 shared files still hardcode 'salmonberry' / 'salmonberry-leaves':\n  1. factory/scripts/grove/gltf.mjs (cutouts map throws Missing material for any new species cutout foliageMat)\n  2. factory/scripts/grove/catalog.mjs (only traces salmonberry.cutout.png into env.leafForms for kind === 'salmonberry')\n  3. factory/scripts/grove/wind.mjs (free set and intervals() hardcode 'salmonberry')\n  4. factory/scripts/grove/banks.mjs (rough lookup hardcodes salmonberry instead of reading SPECIES roughness)\n  5. factory/scripts/grove/exhibit.mjs (foliageTransmission hardcodes salmonberry instead of reading SPECIES transmission)\n  6. factory/scripts/grove/browser-fit.mjs (priority lookup hardcodes salmonberry)\n  7. factory/scripts/grove/recipe.mjs (assets hardcodes s.id === 'salmonberry' instead of reading species-declared MIT source inputs)\n  8. factory/scripts/grove/botanical-archetypes.test.mjs (hardcodes full.atlases.sort() === ['pnw-bark','pnw-forbs','pnw-leaves','salmonberry-leaves'] and env = id==='salmonberry' ? {leafForms:salmonForms} : null).\n\nBudget note: each 512x512 POT leaf cutout atlas adds 349,525 bytes (~0.33 MiB) ASTC4x4 on Mac Metal, so all 8 species can each declare a dedicated 512x512 photographic leaf atlas derived from MIT sources in factory/environments/grove/sources/ (~2.67 MiB total) while staying well inside the 64 MiB ASTC4x4 ceiling (proven in PNW-INTEGRATION).\n\nRequested plan change:\n- Add a focused prerequisite module SPECIES-PIPELINE (single work package WP1) in docs/plans/ARCHITECTURE.md and docs/plans/SPECIES-PIPELINE/ (DESIGN.md, PLAN.md, DONE.json, LOG.md) to make those shared files dynamically discover species-declared atlasGroups, cutout materials, traceGrid leafForms, roughness, transmission, wind behavior, priority, MIT source inputs, and tests from SPECIES / ATLAS_GROUPS so adding a new species atlas group requires zero edits outside species/<id>.mjs.\n- Update the 8 species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) so they depend on SPECIES-PIPELINE:WP1 (both in ARCHITECTURE.md Needs and each module's DONE.json depends_on) and clarify in ARCHITECTURE.md that species-specific 3D organ helpers may live inside species/<id>.mjs (only placing genuinely shared cross-species primitives in organ-mesh.mjs) to minimize parallel merge conflicts.\n- Keep PNW-INTEGRATION depending on the 8 species modules, preserve all existing botanical quality bars and verification gates in the 8 species plans, keep all assets MIT-compatible, and do not touch ../thrum-engine or raise the 64 MiB ASTC4x4 / 96 MiB mesh budgets.",
+      "at": "2026-12-26T20:50:36Z"
+    },
+    {
+      "task": "The design review of SPECIES-PIPELINE at .orchestrate/evidence/SPECIES-PIPELINE/design-review.md asked for changes, with its 3 Must Fix findings.",
+      "at": "2026-12-26T21:15:39Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-26T21:15:39Z"
+  },
+  "design_history": [
+    {
+      "verdict": "changes",
+      "review": ".orchestrate/evidence/SPECIES-PIPELINE/design-review-1.md",
+      "commit": "2556fb5933f4a113552caf5db9ed4a5a71b34f51",
+      "hash": "413d9e1034a926d5607ebb9364659d83f35693f51f465dabe138ce87ce11d5d9",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 8598242,
+        "output": 148060,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:05:32Z"
+    },
+    {
+      "verdict": "ok",
+      "review": ".orchestrate/evidence/SPECIES-PIPELINE/design-review-2.md",
+      "commit": "468b4f27117bf093ff4a5d33e8e20a99ba2463c7",
+      "hash": "1de45583c0b9f3bac9eb4e2a07248d0495b284f36f1e5cc4464f9682261fa0d0",
+      "by": "review",
+      "host": "antigravity",
+      "model": "gemini-4-carbon",
+      "effort": "high",
+      "observed": {},
+      "cli": null,
+      "path": "headless",
+      "usage": {
+        "input": 0,
+        "cached": 2835232,
+        "output": 57197,
+        "turns": 1
+      },
+      "at": "2026-12-26T21:20:54Z"
+    }
+  ]
+}

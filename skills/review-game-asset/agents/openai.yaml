@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review a Game Asset"
+  short_description: "Inspect shape, joins and detail in the delivered asset"
+  default_prompt: "Use $review-game-asset to find what breaks the illusion up close and in play."

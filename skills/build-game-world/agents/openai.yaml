@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build a Game World"
+  short_description: "Shape or evolve a playable place in this game"
+  default_prompt: "Use $build-game-world to turn my direction and references into a playable environment here."

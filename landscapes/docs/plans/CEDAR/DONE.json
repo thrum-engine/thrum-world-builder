@@ -1,0 +1,65 @@
+{
+  "module": "CEDAR",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Upgrade Western redcedar (Thuja plicata) to AAA botanical craft",
+      "status": "done",
+      "depends_on": [
+        "SPECIES-PIPELINE:WP1"
+      ],
+      "quality_bar": "Match the photographic foliage, collared wood, and 3D sculpted organ craft of docs/references/gold-maple.png (for wood collar craft and bark continuity) and docs/references/gold-salal.png (for photographic foliage crispness).",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "All variants and LODs of cedar pass glTF validation, topology, bearing, wood-collar junction, root-wind, monotonic LOD, and silhouette continuity gates, and emit 6-panel macro sheets.",
+          "check": "node factory/scripts/grove/verify-species.mjs cedar --out .orchestrate/evidence/cedar",
+          "reads": [
+            "factory/scripts/grove/species/cedar.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit a30a078: .orchestrate/evidence/cedar/cedar-report.json, .orchestrate/evidence/CEDAR/WP1/cedar-report.json, .orchestrate/evidence/CEDAR/WP1/verification-summary.md (glTF 0 errors/0 warnings, 0 topology/normal/wind issues, 0 unsupported solids, 76/77/86/41 shoots with 46/47/48/34 collars, 0 unverified, 0 oldOverhangs, worstDetached 0 across v0..v3, monotonic LODs 17246->4158->704 / 17374->4366->720 / 19148->4638->772 / 10484->2432->448, npm test 473/473 pass)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CEDAR/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Western redcedar (Thuja plicata) reads as the real plant at play scale and close up when compared beside the gold references.",
+          "inspect": "Open .orchestrate/evidence/cedar/cedar-v0.png and cedar-v1.png beside docs/references/gold-maple.png. First say in one sentence whether it reads as a real western redcedar, and if not, what gives it away. Then answer yes or no: 1. the silhouette shows organic staggered J-sweeping boughs rather than rigid Christmas-tree tiers; 2. the fluted buttressed lower trunk grounds naturally; 3. foliage sprays fill the crown and apex cleanly from side, 3/4, and underside views.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit a30a078: .orchestrate/evidence/cedar/cedar-v0.png, .orchestrate/evidence/cedar/cedar-v1.png, .orchestrate/evidence/CEDAR/WP1/cedar-v2.png, .orchestrate/evidence/CEDAR/WP1/cedar-v3.png, .orchestrate/evidence/CEDAR/WP1/cedar-lods.png, .orchestrate/evidence/CEDAR/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CEDAR/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Every close-up anatomical part of Western redcedar (Thuja plicata) uses photographic foliage, collared wood joins, and real 3D sculpted organs with zero floating stalks or X-cards.",
+          "inspect": "From the close-up panels in cedar-v0.png, cedar-v1.png, and cedar-atlas.png: 1. trunk-to-bough collars show continuous fibrous bark grain with zero pipe-stabbed seams; 2. braided scale sprays show realistic organic texture and layered curvature rather than flat triangular polygons; 3. zero bare wooden spikes poke past foliage tips.",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit a30a078: .orchestrate/evidence/cedar/cedar-v0.png, .orchestrate/evidence/cedar/cedar-v1.png, .orchestrate/evidence/cedar/cedar-atlas.png, .orchestrate/evidence/CEDAR/WP1/cedar-atlas.png, .orchestrate/evidence/CEDAR/WP1/verification-summary.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CEDAR/WP1-review.md"
+        },
+        {
+          "id": "WP1.4",
+          "statement": "Changes stay MIT-compatible, isolated to cedar and reusable helpers, and within Metal ASTC4x4 and mesh budgets.",
+          "ask": "Reading the diff for cedar: 1. are all texture inputs derived strictly from MIT sources in the repo? 2. did the change avoid editing unrelated species modules? 3. does any new atlas group keep total 21-species River Bend ASTC4x4 texture memory under 64 MiB?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": "commit a30a078: .orchestrate/evidence/CEDAR/WP1/verification-summary.md (MIT sources salal/flush/patina/moss/bark/drift in factory/environments/grove/sources/ + shared MIT pnw-bark; isolated strictly to factory/scripts/grove/species/cedar.mjs; cedar-leaves 512x512 POT cutout = 349525 bytes / 0.333 MiB ASTC4x4; planPalette 13 PNW species = 7.17 MiB Metal ASTC4x4 / 7.73 MiB mesh, all LOD-0 trees <= 893 KiB and in-situ hero raw bytes <= 939624 B < 1006632 B treeLimit)",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/CEDAR/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}

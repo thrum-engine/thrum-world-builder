@@ -1,0 +1,15 @@
+{
+  "name":"River Bend",
+  "seed":731,
+  "grid":{"width":512,"length":768,"step":1,"origin":[-256,-672]},
+  "river":{"width":32,"fall":0.0025,"depth":2.5,"course":[[-672,13],[-540,-55],[-390,43],[-280,12],[-185,-68],[-115,-54],[-58,-8],[0,0],[40,-9],[96,-18]]},
+  "relief":{"height":107,"slope":0.59,"weathering":8},
+  "bars":[{"z":-33,"side":-1,"length":25,"width":12}],
+  "trail":{"side":1,"offset":8,"width":2.4},
+  "views":[
+    {"name":"Opening","x":19,"z":1,"yaw":-27,"pitch":5,"height":1.65},
+    {"name":"Trail","x":23,"z":18,"yaw":-16,"pitch":-4,"height":1.65},
+    {"name":"Gravel bar","x":-9,"z":-30,"yaw":-8,"pitch":4,"height":1.65},
+    {"name":"Overlook","x":60,"z":55,"yaw":-22,"pitch":-29,"height":83}
+  ]
+}

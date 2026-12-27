@@ -1,0 +1,10 @@
+{
+  "decision": "approved",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Ryan Nel",
+  "source": "Original procedural growth and a text-only OpenAI image_gen atlas. See the beavertail record in factory/environments/grove/sources/inputs.json in the Thrum Environments source pack.",
+  "files": {
+    "world/species/beavertail.mjs": "1b72631675ac4a176e985dc12c6727d176a67c527e44f41ce7979684e9696198",
+    "world/art/beavertail.png": "a61ccaa0ad024364ccd84c947ce9c18592b3d1bb1c7505f6205f59bbe6c4c531"
+  }
+}

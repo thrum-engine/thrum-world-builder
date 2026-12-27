@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "game": "Valley Showcase",
+  "engine": "thrum",
+  "intent": "Free first-person exploration on both banks, with close inspection at the waterline in changing weather.",
+  "worlds": {
+    "river-bend": "world/stand.json",
+    "cinder": "world/cinder.json"
+  },
+  "player": {
+    "eyeHeight": 1.65,
+    "radius": 0.24,
+    "walkMps": 1.78,
+    "sprintMps": 5,
+    "stepHeight": 0.23,
+    "wadingDepth": 0.36
+  },
+  "delivery": {
+    "terrainSamplesPerMetre": 4,
+    "qualityCellMetres": 16,
+    "maxInstances": 8192,
+    "maxPlacementKiB": 512,
+    "maxShapes": 256,
+    "devices": {
+      "mac": {
+        "meshMiB": 96,
+        "textureMiB": 64,
+        "uploadMiBPerFrame": 8
+      },
+      "chrome": {
+        "meshMiB": 64,
+        "textureMiB": 112,
+        "uploadMiBPerFrame": 4
+      }
+    }
+  }
+}

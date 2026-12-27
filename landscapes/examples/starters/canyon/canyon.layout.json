@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "canyon",
+  "paths": [
+    {
+      "id": "wash",
+      "points": [
+        [6, 19],
+        [3, 12],
+        [4.5, 4],
+        [8, -3],
+        [9, -11],
+        [5, -17],
+        [-1, -23],
+        [-3, -32],
+        [-1, -38],
+        [6, -43],
+        [12, -53],
+        [11, -62]
+      ],
+      "width": 2.15,
+      "shoulder": 1.8,
+      "maxGrade": 0.31
+    },
+    {
+      "id": "camp-spur",
+      "points": [
+        [5, -17],
+        [1, -14],
+        [-5, -12],
+        [-10, -14],
+        [-13, -18]
+      ],
+      "width": 1.7,
+      "shoulder": 1.8,
+      "maxGrade": 0.31
+    }
+  ],
+  "features": [
+    {
+      "kind": "pad",
+      "id": "camp",
+      "center": [-13, -18],
+      "size": [6, 5],
+      "yaw": -23,
+      "feather": 3
+    },
+    {
+      "kind": "boulders",
+      "id": "lintel",
+      "center": [-8, 2],
+      "radius": 5.2,
+      "count": 6,
+      "scale": 1.23,
+      "yaw": 25
+    },
+    {
+      "kind": "boulders",
+      "id": "shadow",
+      "center": [15, -20],
+      "radius": 5.4,
+      "count": 6,
+      "scale": 1.37,
+      "yaw": -12
+    },
+    {
+      "kind": "boulders",
+      "id": "pillars",
+      "center": [-14, -42],
+      "radius": 7.5,
+      "count": 6,
+      "scale": 1.67,
+      "yaw": -23
+    },
+    {
+      "kind": "boulders",
+      "id": "knee",
+      "center": [19, -46],
+      "radius": 5.8,
+      "count": 6,
+      "scale": 1.65,
+      "yaw": 52
+    }
+  ],
+  "zones": [
+    {
+      "id": "seep",
+      "path": [
+        [-15, 5],
+        [-14, -5],
+        [-10, -9]
+      ],
+      "radius": 5,
+      "feather": 3,
+      "density": {"tuft": 4.5}
+    },
+    {
+      "id": "south-facing",
+      "path": [
+        [-5, 12],
+        [-7, 1],
+        [-13, -11]
+      ],
+      "radius": 9,
+      "feather": 6,
+      "density": {"beavertail": 3.3, "tuft": 1.9}
+    },
+    {
+      "id": "talus",
+      "path": [
+        [15, -21],
+        [14, -30],
+        [23, -49]
+      ],
+      "radius": 9,
+      "feather": 5,
+      "density": {"beavertail": 2.6, "tuft": 1.6}
+    },
+    {
+      "id": "crown",
+      "path": [
+        [8, 17],
+        [12, 8],
+        [9, 1]
+      ],
+      "radius": 4,
+      "feather": 3,
+      "density": {"beavertail": 2.1, "tuft": 1.6}
+    }
+  ]
+}

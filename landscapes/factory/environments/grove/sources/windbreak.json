@@ -1,0 +1,10 @@
+{
+  "tool": "scripts/stump.mjs",
+  "method": "Original radial shell with buttresses and recessed heartwood",
+  "materials": [
+    "bark",
+    "heartwood"
+  ],
+  "generatorSHA256": "a0c14ec9f89953221431ccef20905d65d25b6640289799fff65c34ca62f99efe",
+  "exportFormat": "glb"
+}

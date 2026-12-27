@@ -1,0 +1,104 @@
+{
+  "name": "Cinder Reach",
+  "seed": 1943,
+  "grid": {
+    "width": 448,
+    "length": 640,
+    "step": 1,
+    "origin": [
+      -224,
+      -552
+    ]
+  },
+  "river": {
+    "width": 22,
+    "fall": 0.0037,
+    "depth": 2.9,
+    "course": [
+      [
+        -552,
+        -71
+      ],
+      [
+        -394,
+        43
+      ],
+      [
+        -270,
+        24
+      ],
+      [
+        -198,
+        -62
+      ],
+      [
+        -140,
+        -67
+      ],
+      [
+        -90,
+        -34
+      ],
+      [
+        -50,
+        -8
+      ],
+      [
+        -14,
+        -3
+      ],
+      [
+        34,
+        -8
+      ],
+      [
+        88,
+        6
+      ]
+    ]
+  },
+  "relief": {
+    "height": 136,
+    "slope": 0.92,
+    "weathering": 6
+  },
+  "bars": [
+    {
+      "z": -8,
+      "side": -1,
+      "length": 27,
+      "width": 6
+    }
+  ],
+  "trail": {
+    "side": 1,
+    "offset": 6,
+    "width": 2.4
+  },
+  "views": [
+    {
+      "name": "Opening",
+      "x": 10,
+      "z": 2,
+      "yaw": -22,
+      "pitch": 5,
+      "height": 1.65
+    },
+    {
+      "name": "Trail",
+      "x": 12,
+      "z": 15,
+      "yaw": -8,
+      "pitch": 2,
+      "height": 1.65
+    },
+    {
+      "name": "Overlook",
+      "x": 55,
+      "z": 46,
+      "yaw": -23,
+      "pitch": -27,
+      "height": 70
+    }
+  ]
+}

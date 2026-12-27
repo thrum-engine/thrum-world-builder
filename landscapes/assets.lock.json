@@ -1,0 +1,13 @@
+{
+  "repository": "local",
+  "version": "0.3.0",
+  "pack": "grove-procedural-sources",
+  "sha256": {
+    "families.json": "a858ea288c4d408495230e263faf4f7e542e35d9605a5620cc147e722dad698a",
+    "sources/inputs.json": "25324851a58850a053e509ad791d8f212a273d8cdcab441b1b21da729f9430a1",
+    "sources/windbreak.json": "fa6a8af11397d1ecab4b092f9f81dffec4e65f2d902b9e8b7a7124b4bd8d1e0c",
+    "sources/LICENSE": "90fd4a0d5595a45bcea8b6c6d37788fb5096f2f68843c4c9becc3aa9cacb308f",
+    "sources/rights.json": "b21c01d50e3095f46047c82c54188edeed0a7b3fb1aaa87e54ad7adaaf396a2b"
+  },
+  "license": "MIT"
+}

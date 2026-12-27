@@ -1,0 +1,18 @@
+; Receiving game. Its settings and scene stay under game ownership.
+config_version=5
+
+[application]
+config/name="Riverkeeper"
+run/main_scene="res://outpost.tscn"
+config/features=PackedStringArray("4.5", "Forward Plus")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+renderer/rendering_method="forward_plus"
+
+[physics]
+common/physics_ticks_per_second=60
+3d/default_gravity=13.0

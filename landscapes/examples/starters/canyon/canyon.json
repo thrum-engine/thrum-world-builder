@@ -1,0 +1,41 @@
+{
+  "id": "canyon",
+  "name": "Sundial Canyon",
+  "biome": "canyon",
+  "terrain": "canyon-terrain.json",
+  "seed": 65137,
+  "forest": {"density": 0, "maturity": 0, "spacing": 9},
+  "floor": {"sediment": "lag"},
+  "patch": [-14, -32, 7, -11],
+  "sky": {
+    "azimuth": -47,
+    "altitude": 29,
+    "light": [1, 0.91, 0.79],
+    "horizon": [0.94, 0.75, 0.53],
+    "upper": [0.085, 0.25, 0.5],
+    "mist": [0.49, 0.31, 0.16],
+    "water": [0.09, 0.12, 0.1],
+    "air": 0.0058
+  },
+  "ground": {
+    "resolution": 4,
+    "cell": 32,
+    "drift": 0.37,
+    "outcrops": 2.28,
+    "relief": 0.83,
+    "jointing": {"strike": 32, "dip": 5, "interval": 7.8, "erosion": 0.48}
+  },
+  "hinterland": {"height": 145, "strike": 32, "downstream": 0.74},
+  "strata": {
+    "strength": 1.36,
+    "above": 3.3,
+    "strike": 16,
+    "dip": 8,
+    "spacing": 5.7,
+    "incision": {"depth": 8.7, "span": 21},
+    "cycles": 2,
+    "talus": {"passes": 3, "resistance": 1.48, "runoff": 0.82},
+    "fracture": 0.87
+  },
+  "trial": "canyon-trial.json"
+}

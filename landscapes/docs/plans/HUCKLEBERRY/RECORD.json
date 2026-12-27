@@ -1,0 +1,104 @@
+{
+  "module": "HUCKLEBERRY",
+  "adopted": true,
+  "design": {
+    "verdict": "ok",
+    "review": ".orchestrate/evidence/HUCKLEBERRY/design-review.md",
+    "commit": "2556fb5933f4a113552caf5db9ed4a5a71b34f51",
+    "hash": "a1995b24e2a33ff4cd8443f3f02f16d53adf6ee209eaafae7d6abf94a51b185c",
+    "by": "review",
+    "host": "antigravity",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "observed": {},
+    "cli": null,
+    "path": "headless",
+    "usage": {
+      "input": 0,
+      "cached": 8375894,
+      "output": 82357,
+      "turns": 1
+    },
+    "at": "2026-12-26T21:02:10Z"
+  },
+  "work_packages": {
+    "WP1": {
+      "definitions": "7db0fb249d6a08ad120b14e6f50a776899b72b0c90d4e0b4501172aa95fabb8f",
+      "reviews": [
+        {
+          "verdict": "pass",
+          "commit": "ca369f128721ab27c12f6a071fb647fa1d093cc4",
+          "review": ".orchestrate/evidence/HUCKLEBERRY/WP1-review.md",
+          "items": {
+            "WP1.1": "pass",
+            "WP1.2": "pass",
+            "WP1.3": "pass",
+            "WP1.4": "pass"
+          },
+          "summary": "WP1 passes: [huckleberry.mjs](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/factory/scripts/grove/species/huckleberry.mjs) upgrades Red huckleberry (*Vaccinium parvifolium*) into a self-contained **species module** with a `512\u00d7512` MIT-backed photographic 2\u00d72 leaf cutout **atlas group** (`0.333 MiB` ASTC4x4), a crooked non-overlapping woody stool base shifting into arching bright-green multi-order canes with normal-blended **collared forks**, two-pass `LeafSpace`-spaced alternate oval leaves on 3D petioles, and single smooth translucent 3D ruby berries with distal 5-point calyx crowns on arched 3D pedicels. Fresh **species gate** execution, independent multi-azimuth/walk-up/LOD/non-hero close-up renders, and MIT/pipeline/budget audits from commit `ca369f128721` confirm zero glTF, topology, normal, collar, or root-wind defects across all three variants and three LODs, strict file isolation, and clean Mac Metal ASTC4x4 (`< 64 MiB`) and mesh (`< 96 MiB`) headroom. Side-by-side inspection against [gold-salmonberry.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salmonberry.png) and [gold-salal.png](file:///Users/ryannel/Workspace/thrum-projects/thrum-environments/docs/references/gold-salal.png) passes every whole-look and close-up anatomical criterion with zero Must Fix defects and three Suggestions.",
+          "host": "antigravity",
+          "model": "gemini-4-carbon",
+          "effort": "high",
+          "observed": {},
+          "cli": null,
+          "path": "headless",
+          "usage": {
+            "input": 0,
+            "cached": 6776511,
+            "output": 85996,
+            "turns": 1
+          },
+          "at": "2026-12-26T23:38:56Z"
+        }
+      ],
+      "authorised": {
+        "by": "plan",
+        "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pa",
+        "at": "2026-12-26T20:50:36Z"
+      },
+      "ends_stretch": true,
+      "ready_for_review": {
+        "commit": "54fb963ee9440c1a116e96fa66e5c1faa2b91368",
+        "checked": "54fb963ee9440c1a116e96fa66e5c1faa2b91368",
+        "at": "2026-12-26T23:26:23Z",
+        "reused": [
+          "WP1.1"
+        ],
+        "host": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "high",
+        "observed": {},
+        "cli": null,
+        "path": "headless",
+        "usage": {
+          "cached": 41075153,
+          "output": 354298,
+          "turns": 1
+        },
+        "session_usage": {
+          "input": 0,
+          "cached": 41075153,
+          "output": 354298,
+          "turns": 1
+        }
+      },
+      "done": {
+        "by": "review",
+        "commit": "ca369f128721ab27c12f6a071fb647fa1d093cc4",
+        "review": ".orchestrate/evidence/HUCKLEBERRY/WP1-review.md",
+        "checked": "54fb963ee9440c1a116e96fa66e5c1faa2b91368",
+        "at": "2026-12-26T23:38:56Z"
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "We need the shared grove pipeline to dynamically support per-species photographic leaf atlases and materials so the 8 Pacific Northwest species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) can be built in parallel in isolated species/<id>.mjs files without shared-file merge conflicts or salmonberry-specific hardcoding.\n\nVerified gap in the current repository:\n- factory/scripts/grove/species/salmonberry.mjs declares atlasGroups['salmonberry-leaves'] and foliageMat: 'salmonberry'. compilePnwAtlases() in botanical-atlas.mjs already compiles species-declared atlasGroups dynamically, and verify-species.mjs plus thrum-assets.mjs already trace primaryAtlas?.traceGrid.\n- However, 8 shared files still hardcode 'salmonberry' / 'salmonberry-leaves':\n  1. factory/scripts/grove/gltf.mjs (cutouts map throws Missing material for any new species cutout foliageMat)\n  2. factory/scripts/grove/catalog.mjs (only traces salmonberry.cutout.png into env.leafForms for kind === 'salmonberry')\n  3. factory/scripts/grove/wind.mjs (free set and intervals() hardcode 'salmonberry')\n  4. factory/scripts/grove/banks.mjs (rough lookup hardcodes salmonberry instead of reading SPECIES roughness)\n  5. factory/scripts/grove/exhibit.mjs (foliageTransmission hardcodes salmonberry instead of reading SPECIES transmission)\n  6. factory/scripts/grove/browser-fit.mjs (priority lookup hardcodes salmonberry)\n  7. factory/scripts/grove/recipe.mjs (assets hardcodes s.id === 'salmonberry' instead of reading species-declared MIT source inputs)\n  8. factory/scripts/grove/botanical-archetypes.test.mjs (hardcodes full.atlases.sort() === ['pnw-bark','pnw-forbs','pnw-leaves','salmonberry-leaves'] and env = id==='salmonberry' ? {leafForms:salmonForms} : null).\n\nBudget note: each 512x512 POT leaf cutout atlas adds 349,525 bytes (~0.33 MiB) ASTC4x4 on Mac Metal, so all 8 species can each declare a dedicated 512x512 photographic leaf atlas derived from MIT sources in factory/environments/grove/sources/ (~2.67 MiB total) while staying well inside the 64 MiB ASTC4x4 ceiling (proven in PNW-INTEGRATION).\n\nRequested plan change:\n- Add a focused prerequisite module SPECIES-PIPELINE (single work package WP1) in docs/plans/ARCHITECTURE.md and docs/plans/SPECIES-PIPELINE/ (DESIGN.md, PLAN.md, DONE.json, LOG.md) to make those shared files dynamically discover species-declared atlasGroups, cutout materials, traceGrid leafForms, roughness, transmission, wind behavior, priority, MIT source inputs, and tests from SPECIES / ATLAS_GROUPS so adding a new species atlas group requires zero edits outside species/<id>.mjs.\n- Update the 8 species modules (HUCKLEBERRY, DOGWOOD, ALDER, CEDAR, HEMLOCK, BLEEDINGHEART, TRILLIUM, FOAMFLOWER) so they depend on SPECIES-PIPELINE:WP1 (both in ARCHITECTURE.md Needs and each module's DONE.json depends_on) and clarify in ARCHITECTURE.md that species-specific 3D organ helpers may live inside species/<id>.mjs (only placing genuinely shared cross-species primitives in organ-mesh.mjs) to minimize parallel merge conflicts.\n- Keep PNW-INTEGRATION depending on the 8 species modules, preserve all existing botanical quality bars and verification gates in the 8 species plans, keep all assets MIT-compatible, and do not touch ../thrum-engine or raise the 64 MiB ASTC4x4 / 96 MiB mesh budgets.",
+      "at": "2026-12-26T20:50:36Z"
+    }
+  ],
+  "planner": {
+    "host": "antigravity",
+    "at": "2026-12-26T20:50:36Z"
+  }
+}

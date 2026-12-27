@@ -1,0 +1,97 @@
+{
+  "module": "SPECIES-PIPELINE",
+  "work_packages": [
+    {
+      "id": "WP1",
+      "name": "Make the shared grove pipeline discover per-species photographic atlases and materials dynamically",
+      "status": "done",
+      "quality_bar": "Zero salmonberry-specific hardcoding remains in gltf.mjs, catalog.mjs, wind.mjs, banks.mjs, exhibit.mjs, browser-fit.mjs, or recipe.mjs: any species/<id>.mjs (or runtime registerSpecies() caller) can declare a MIT-backed 512x512 POT cutout atlas group, cutout foliage/accent materials, traceGrid leafForms, windGrid clamping/pinning/opt-out behavior, roughness, transmission, priority, and MIT source inputs without unused texture bakes or shared-map collisions, while salmonberry continues to pass the species gate at docs/references/gold-salmonberry.png quality.",
+      "items": [
+        {
+          "id": "WP1.1",
+          "statement": "None of gltf.mjs, catalog.mjs, wind.mjs, banks.mjs, exhibit.mjs, browser-fit.mjs, or recipe.mjs mentions salmonberry, and species-pipeline.test.mjs, botanical-archetypes.test.mjs, components.test.mjs, and wind.test.mjs pass across dynamic catalog compilation (with maple and wax MIT sources and zero unused or colliding texture bakes), glTF cutout foliage/accent roughness, clamped and socket-pinned wind intervals plus windGrid opt-out, residentStand roughness, foliageTransmission, hero-tree in-situ spatial batching, and browser-fit priority.",
+          "check": "! grep -En \"salmonberry\" factory/scripts/grove/gltf.mjs factory/scripts/grove/catalog.mjs factory/scripts/grove/wind.mjs factory/scripts/grove/banks.mjs factory/scripts/grove/exhibit.mjs factory/scripts/grove/browser-fit.mjs factory/scripts/grove/recipe.mjs && npm run scratch -- node --test factory/scripts/grove/species-pipeline.test.mjs factory/scripts/grove/botanical-archetypes.test.mjs factory/scripts/grove/components.test.mjs factory/scripts/grove/wind.test.mjs",
+          "reads": [
+            "assets.lock.json",
+            "factory/environments/grove/recipes/families.json",
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/banks.mjs",
+            "factory/scripts/grove/botanical-archetypes.test.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/browser-fit.mjs",
+            "factory/scripts/grove/catalog.mjs",
+            "factory/scripts/grove/components.mjs",
+            "factory/scripts/grove/components.test.mjs",
+            "factory/scripts/grove/exhibit.mjs",
+            "factory/scripts/grove/family.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/materials.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/recipe.mjs",
+            "factory/scripts/grove/species-pipeline.test.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/index.mjs",
+            "factory/scripts/grove/species/salmonberry.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs",
+            "factory/scripts/grove/wind.mjs",
+            "factory/scripts/grove/wind.test.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/SPECIES-PIPELINE/WP1/wp1-1-tests.log",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/SPECIES-PIPELINE/WP1-review.md"
+        },
+        {
+          "id": "WP1.2",
+          "statement": "Salmonberry passes the verify-species.mjs species gate and standalone family.mjs kit export purely through its declarative atlas group traceGrid and MIT sources metadata.",
+          "check": "node factory/scripts/grove/verify-species.mjs salmonberry --out .orchestrate/evidence/species-pipeline && npm run scratch -- node factory/scripts/grove/family.mjs salmonberry {run}/salmonberry",
+          "reads": [
+            "assets.lock.json",
+            "factory/environments/grove/recipes/families.json",
+            "factory/environments/grove/sources/inputs.json",
+            "factory/scripts/grove/archetypes.mjs",
+            "factory/scripts/grove/botanical-atlas.mjs",
+            "factory/scripts/grove/catalog.mjs",
+            "factory/scripts/grove/components.mjs",
+            "factory/scripts/grove/family.mjs",
+            "factory/scripts/grove/gltf.mjs",
+            "factory/scripts/grove/in-situ.mjs",
+            "factory/scripts/grove/macro-inspect.mjs",
+            "factory/scripts/grove/materials.mjs",
+            "factory/scripts/grove/organ-mesh.mjs",
+            "factory/scripts/grove/production.mjs",
+            "factory/scripts/grove/recipe.mjs",
+            "factory/scripts/grove/species-registry.mjs",
+            "factory/scripts/grove/species/index.mjs",
+            "factory/scripts/grove/species/salmonberry.mjs",
+            "factory/scripts/grove/topology.mjs",
+            "factory/scripts/grove/verify-species.mjs"
+          ],
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/SPECIES-PIPELINE/WP1/wp1-2-salmonberry.log",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/SPECIES-PIPELINE/WP1-review.md"
+        },
+        {
+          "id": "WP1.3",
+          "statement": "Any species module or runtime caller can declare a dedicated 512x512 MIT-backed photographic cutout atlas group, cutout materials, traceGrid/windGrid behavior, roughness, transmission, priority, and MIT sources with zero edits outside species/<id>.mjs, zero ../thrum-engine changes, and full budget compliance.",
+          "ask": "Reading the diff for SPECIES-PIPELINE: 1. do gltf.mjs (including accent roughness), catalog.mjs, wind.mjs (clamped intervals, zero-span safety, [0,0] anchor preservation on pinned _WIND vertices, and windGrid: 0/false opt-out), banks.mjs, exhibit.mjs, in-situ.mjs (hero-tree promotion and emitSpatialBatches), browser-fit.mjs, recipe.mjs (keeping species MIT sources in inputs/required out of includes bake triggers and supporting runtime registerSpecies()), and components.mjs dynamically resolve per-species atlas groups and properties from SPECIES and ATLAS_GROUPS? 2. does species-pipeline.test.mjs test a 512x512 cutout atlas group with traceGrid: 2 and maple/wax MIT sources end-to-end across all of those shared modules so a delete-only fake fails? 3. were the 8 target species files and ../thrum-engine left untouched, with MIT provenance and 64 MiB ASTC4x4 / 96 MiB mesh budgets preserved?",
+          "target": "species-macro",
+          "builder_result": "pass",
+          "evidence": ".orchestrate/evidence/SPECIES-PIPELINE/WP1/wp1-3-review.md",
+          "verdict": "pass",
+          "review": ".orchestrate/evidence/SPECIES-PIPELINE/WP1-review.md"
+        }
+      ],
+      "failed_reviews": 0,
+      "failed_reviews_with_repeat": 0
+    }
+  ]
+}
