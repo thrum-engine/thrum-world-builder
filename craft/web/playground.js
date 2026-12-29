@@ -358,8 +358,7 @@ function formatCompactTopbarVersionLabel(v, siblings = []) {
     const idLower = String(v.id || '').toLowerCase();
     originTag = idLower.startsWith('cohort_') ? ' · cohort' : ' · studio';
   }
-  const turn = Number(v.turnaround_count || 0);
-  return turn > 0 ? `${base}${originTag} (${turn}/10)` : `${base}${originTag}`;
+  return `${base}${originTag}`;
 }
 
 function formatDisambiguatedVersionLabel(v, siblings = []) {
