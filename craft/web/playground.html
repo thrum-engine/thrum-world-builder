@@ -3,85 +3,109 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Thrum — Character Creation Playground</title>
+  <title>Thrum — Character Creation Studio</title>
   <link rel="icon" href="/mark.svg">
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('thrum_theme_mode') || 'system';
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (_) {}
+    })();
+  </script>
   <link rel="stylesheet" href="/playground.css">
 </head>
 <body>
-  <!-- Unified Studio Header: Character | 5-Step Journey | Model & GPU -->
+  <!-- Calm Single-Row 3-Zone Studio Header (Split-Pane Safe at 960px & 1280px+) -->
   <header class="topbar">
     <div class="topbar-left">
-      <div class="brand">
-        <img src="/mark.svg" alt="" width="24" height="24">
+      <button id="brandHomeBtn" type="button" class="brand brand-btn" data-tip="Back to Character Library">
+        <img src="/mark.svg" alt="Thrum mark" width="22" height="22">
         <div class="brand-text">
           <strong>THRUM</strong>
           <span>Character Studio</span>
         </div>
-      </div>
+      </button>
 
-      <div class="header-divider"></div>
+      <div id="studioHeaderDivider" class="header-divider" hidden></div>
 
-      <div class="project-bar">
-        <select id="projectSelect" class="select-clean project-select" aria-label="Active character"></select>
-        <button id="newCharBtn" class="btn btn-subtle btn-sm" title="Create a new character project">+ New</button>
+      <div id="studioProjectBar" class="project-bar" hidden>
+        <button id="backToLibraryBtn" type="button" class="btn btn-subtle btn-sm" data-tip="All Characters">←<span class="back-label-long"> Characters</span></button>
+        <span id="activeCharName" class="active-char-name">Character</span>
+        <select id="versionSelect" class="select-clean version-select" aria-label="Active version"></select>
+        <button id="newVersionBtn" type="button" class="btn btn-subtle btn-sm" data-tip="Branch or start a new character version">+<span class="ver-lbl-text"> Version</span></button>
       </div>
     </div>
 
-    <!-- 5-Step Pipeline -->
-    <nav id="stageNav" class="stage-stepper" aria-label="Creation workflow">
+    <!-- 5-Surface Studio Navigation (Overview · 1 Casting · 2 Looks · 3 Turnaround · 4 Sculpt) -->
+    <nav id="stageNav" class="stage-stepper" aria-label="Creation workflow" hidden>
+      <button data-stage="overview" class="stage-btn">
+        <span class="step-icon" aria-hidden="true">◈</span>
+        <span>Overview</span>
+        <span id="pipHero" class="step-pip" hidden data-tip="Character Identity locked"></span>
+      </button>
       <button data-stage="explore" class="stage-btn active">
         <span class="step-num">1</span>
-        <span>Concept</span>
-      </button>
-      <button data-stage="confirm" class="stage-btn">
-        <span class="step-num">2</span>
-        <span>High-Res</span>
-        <span id="pipHero" class="step-pip" hidden title="Hero Front locked"></span>
+        <span>Casting</span>
+        <span id="pipCandidates" class="step-count"></span>
       </button>
       <button data-stage="wardrobe" class="stage-btn">
-        <span class="step-num">3</span>
+        <span class="step-num">2</span>
         <span>Looks</span>
         <span id="pipLooks" class="step-count"></span>
       </button>
       <button data-stage="turnaround" class="stage-btn">
-        <span class="step-num">4</span>
-        <span>10-Pt Turnaround</span>
+        <span class="step-num">3</span>
+        <span>Turnaround</span>
         <span id="pipTurn" class="step-count">0/10</span>
       </button>
-      <button data-stage="handoff" class="stage-btn">
-        <span class="step-num">5</span>
-        <span>3D Export</span>
+      <button data-stage="sculpt" class="stage-btn">
+        <span class="step-num">4</span>
+        <span>Sculpt</span>
+        <span id="pipSculpt" class="step-count" hidden>3D</span>
       </button>
     </nav>
 
-    <!-- Single Source of Truth: Model Picker + RunPod GPU/Balance Guard -->
+    <!-- Compact Right Zone: 3-State Appearance + SFW + Engine/GPU + Queue -->
     <div class="topbar-right">
+      <div id="themePickerMount" class="theme-seg" role="group" aria-label="Appearance theme"></div>
+
+      <button id="sfwToggleBtn" type="button" class="sfw-pill active" data-tip="Toggle Safe-For-Work studio privacy filter" data-kbd="Shift+P">
+        <span>🛡 SFW</span>
+      </button>
+
       <div class="model-switcher-wrap">
-        <button id="modelSwitcherBtn" class="engine-pill" aria-haspopup="true" aria-expanded="false" title="Choose image model">
+        <button id="modelSwitcherBtn" type="button" class="engine-pill" aria-haspopup="true" aria-expanded="false" data-tip="Switch image engine or manage RunPod Cloud GPU">
           <span id="providerStatusDot" class="status-dot"></span>
           <span class="engine-pill-meta">
             <span class="engine-pill-kicker">MODEL</span>
             <strong id="providerPillLabel">Loading…</strong>
           </span>
-          <span class="caret">▾</span>
+          <span class="caret" aria-hidden="true">▾</span>
         </button>
 
-        <!-- Compact, Non-Clipping Model Popover -->
+        <!-- Compact, Non-Clipping Model & Cloud GPU Popover -->
         <div id="modelPopover" class="model-popover" hidden>
           <div class="popover-head">
-            <span>Image Generation Model</span>
-            <button id="openAllProvidersBtn" class="link-btn">Configure →</button>
+            <span>Image Engine &amp; Cloud GPU</span>
+            <button id="openAllProvidersBtn" type="button" class="link-btn">Configure →</button>
           </div>
           <div id="modelPopoverList" class="model-popover-list"></div>
-          <div class="popover-foot">
-            <button id="popoverRunpodBtn" class="btn btn-sm full-w">⚡ RunPod GPUs, Spend &amp; Quota →</button>
+          <div class="popover-foot" style="gap:6px;">
+            <button id="popoverRunpodBtn" type="button" class="btn btn-sm flex-1">⚡ Cloud GPU &amp; Spend →</button>
+            <button id="runpodTopPill" type="button" class="compute-pill" data-tip="Open MiniMax H3 Cloud GPU status">
+              <span id="runpodTopDot" class="status-dot"></span>
+              <span id="runpodTopLabel">GPU</span>
+            </button>
           </div>
         </div>
       </div>
 
-      <button id="runpodTopPill" class="compute-pill" title="Manage RunPod GPUs, live burn rate & balance">
-        <span id="runpodTopDot" class="status-dot"></span>
-        <span id="runpodTopLabel">RunPod</span>
+      <button id="queueTopPill" type="button" class="compute-pill" data-tip="Inspect, reorder, or cancel active &amp; queued renders">
+        <span id="queueTopDot" class="status-dot"></span>
+        <span id="queueTopLabel">Queue</span>
       </button>
     </div>
   </header>
@@ -93,228 +117,54 @@
       <strong id="jobBannerTitle">Generating…</strong>
       <span id="jobBannerDetail" class="muted"></span>
     </div>
-    <div class="job-progress-track">
-      <div id="jobProgressFill" class="job-progress-fill"></div>
+    <div class="job-banner-right">
+      <div class="job-progress-track">
+        <div id="jobProgressFill" class="job-progress-fill"></div>
+      </div>
+      <button id="jobBannerQueueBtn" type="button" class="btn btn-sm">Queue →</button>
     </div>
   </div>
 
+  <!-- Character Library / Home Selection Screen -->
+  <main id="libraryView" class="library-view">
+    <div class="library-container">
+      <div class="library-head">
+        <div>
+          <h1>Characters</h1>
+          <p class="muted">Open any character on its Overview hub, switch disambiguated versions, or start a new character.</p>
+        </div>
+        <button id="libraryNewCharBtn" type="button" class="btn btn-primary">+ New Character</button>
+      </div>
+      <div class="library-toolbar">
+        <input id="librarySearchInput" type="search" class="text-clean library-search-input" placeholder="Search characters or versions…" aria-label="Search characters">
+        <div id="libraryFilterSeg" class="seg-group" role="group" aria-label="Filter characters by stage">
+          <button type="button" data-lib-filter="all" class="active">All</button>
+          <button type="button" data-lib-filter="locked">Identity Locked</button>
+          <button type="button" data-lib-filter="turnaround">10-View Ready</button>
+          <button type="button" data-lib-filter="sculpt">3D Sculpt Baked</button>
+        </div>
+      </div>
+      <div id="characterLibraryGrid" class="character-grid"></div>
+    </div>
+  </main>
+
   <!-- Main Workspace -->
-  <div class="studio-shell" id="studioShell">
-    <!-- Context-Aware Left Studio Rail (Adapts to active stage; hidden on 3D Export) -->
-    <aside class="rail" id="studioRail">
-      <!-- MODE A: Stages 1 & 2 (Concept & High-Res) -->
-      <div id="railModeComposer" class="rail-mode">
-        <div class="rail-tabs" role="tablist">
-          <button data-rail="compose" class="rail-tab active">Prompt</button>
-          <button data-rail="dna" class="rail-tab">Variables <span id="varsCountBadge" class="mini-badge">0</span></button>
-          <button data-rail="refs" class="rail-tab">Refs <span id="refCountBadge" class="mini-badge">0</span></button>
-        </div>
-
-        <!-- Tab 1: Prompt-First Midjourney-Style Composer -->
-        <div id="railCompose" class="rail-scroll">
-          <!-- Stage 2 Context: Source Roll being upscaled/confirmed -->
-          <div id="confirmAnchorCard" class="anchor-card" hidden>
-            <img id="confirmAnchorImg" alt="" hidden>
-            <div class="anchor-card-body">
-              <span class="section-kicker">CONFIRMING FROM</span>
-              <strong id="confirmAnchorTitle">Selected roll</strong>
-              <span id="confirmAnchorSub" class="muted-xs">Pick a roll or render fresh</span>
-            </div>
-          </div>
-
-          <!-- Box 1: The Prompt Itself (Front & Center!) -->
-          <div class="composer-card">
-            <div class="row-between">
-              <label class="section-kicker" for="positiveInput">PROMPT</label>
-              <select id="insertVarSelect" class="select-clean compact-select" aria-label="Insert character variable">
-                <option value="">+ Insert variable…</option>
-              </select>
-            </div>
-            <textarea id="positiveInput" class="textarea-clean" rows="5"
-              placeholder="Describe your character from scratch — age, face, hair, clothing, vibe… (e.g. 32-year-old Scottish sailor, weathered copper freckles, sharp green eyes, dark knit wool sweater)"></textarea>
-            <div id="activeVarsStrip" class="vars-attached-strip" hidden>
-              <span id="activeVarsLabel" class="muted-xs"></span>
-              <button id="jumpToDnaBtn" type="button" class="link-btn">Edit</button>
-            </div>
-          </div>
-
-          <!-- Framing, Resolution & Seed -->
-          <div class="composer-card">
-            <div id="framingQualityRow" class="two-col">
-              <div>
-                <span class="field-caption">Framing</span>
-                <div id="framingSeg" class="seg-group full-w">
-                  <button data-framing="portrait">Portrait</button>
-                  <button data-framing="full_body" class="active">Full Body</button>
-                </div>
-              </div>
-              <div id="composerQualityWrap">
-                <span class="field-caption">Resolution</span>
-                <select id="qualitySelect" class="select-clean full-w"></select>
-              </div>
-            </div>
-
-            <div class="seed-block">
-              <div class="row-between">
-                <span class="field-caption">Seed</span>
-                <span id="seedStateHint" class="muted-xs">Random each roll</span>
-              </div>
-              <div class="seed-row">
-                <button id="seedLockBtn" class="btn-icon" title="Lock or unlock seed">🎲</button>
-                <input id="seedInput" type="number" class="text-clean mono" value="12345" aria-label="Seed">
-                <button id="seedRandBtn" class="btn btn-sm">Shuffle</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Inline Attached References -->
-          <div class="composer-card">
-            <div class="row-between">
-              <span class="section-kicker">REFERENCE IMAGES</span>
-              <button id="jumpToRefsBtn" class="link-btn">+ Add / Manage</button>
-            </div>
-            <div id="inlineRefStrip" class="inline-ref-strip"></div>
-          </div>
-
-          <!-- Collapsible Secondary Controls -->
-          <details id="negDetails" class="accordion-card">
-            <summary>
-              <span>Negative / Exclusions</span>
-              <span id="negModeBadge" class="mini-badge">Woven</span>
-            </summary>
-            <div class="accordion-body">
-              <textarea id="negativeInput" class="textarea-clean" rows="3"
-                placeholder="Things to exclude (airbrushed skin, extra fingers, harsh shadows)…"></textarea>
-            </div>
-          </details>
-
-          <details id="poseDetails" class="accordion-card">
-            <summary>
-              <span>Full-Body Pose &amp; Guide</span>
-              <span id="poseSummaryChip" class="mini-badge">Forward-W</span>
-            </summary>
-            <div class="accordion-body">
-              <label class="field-stack">
-                <span>Pose Preset</span>
-                <select id="poseSelect" class="select-clean full-w"></select>
-              </label>
-              <div class="row-between mt-6">
-                <label class="toggle-mini" title="Attach the 3D MakeHuman silhouette guide to lock pose geometry">
-                  <input id="usePoseGuideToggle" type="checkbox">
-                  <span>Attach 3D Guide</span>
-                </label>
-                <select id="guideStyleSelect" class="select-clean compact-select">
-                  <option value="auto">Auto Guide</option>
-                  <option value="stick">Stick + Arrow</option>
-                  <option value="mono">Mono 3D (H3)</option>
-                  <option value="clay">Cobalt Clay</option>
-                  <option value="none">Off</option>
-                </select>
-              </div>
-            </div>
-          </details>
-
-          <details id="compiledDetails" class="accordion-card">
-            <summary>
-              <span>Preview Exact Prompt Sent</span>
-              <button id="refreshCompileBtn" type="button" class="link-btn">Refresh</button>
-            </summary>
-            <div class="accordion-body">
-              <div id="compiledWarnings" class="compile-warnings"></div>
-              <div id="compiledBindings" class="compile-bindings"></div>
-              <pre id="compiledText" class="compiled-pre">Open to preview the exact compiled prompt…</pre>
-            </div>
-          </details>
-        </div>
-
-        <!-- Tab 2: Optional Persistent Character Variables -->
-        <div id="railDna" class="rail-scroll" hidden>
-          <div class="row-between">
-            <span class="muted-xs">Optional traits kept constant across rolls, Looks, and all 10 turnaround angles. Leave blank to drive everything from your prompt.</span>
-            <span id="dnaSaveState" class="save-pill">Saved</span>
-          </div>
-
-          <div class="composer-card">
-            <span class="section-kicker">IDENTITY &amp; BUILD</span>
-            <div class="two-col">
-              <label class="field-stack"><span>Name</span><input data-dna="name" class="text-clean"></label>
-              <label class="field-stack"><span>Age</span><input data-dna="age" class="text-clean"></label>
-            </div>
-            <div class="two-col">
-              <label class="field-stack"><span>Presentation</span><input data-dna="gender_presentation" class="text-clean"></label>
-              <label class="field-stack"><span>Height (cm)</span><input data-dna="height_cm" type="number" min="130" max="220" class="text-clean"></label>
-            </div>
-            <label class="field-stack"><span>Rig Frame</span>
-              <select data-dna="frame" class="select-clean">
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-              </select>
-            </label>
-            <label class="field-stack"><span>Complexion &amp; Skin</span><textarea data-dna="ancestry_complexion" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Body Build</span><textarea data-dna="build" rows="2" class="textarea-clean"></textarea></label>
-          </div>
-
-          <div class="composer-card">
-            <span class="section-kicker">FACE &amp; MARKS</span>
-            <label class="field-stack"><span>Face Structure</span><textarea data-dna="face_structure" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Eyes &amp; Brows</span><textarea data-dna="eyes" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Nose &amp; Lips</span><textarea data-dna="nose_lips" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Marks, Freckles &amp; Scars</span><textarea data-dna="distinctive_marks" rows="2" class="textarea-clean"></textarea></label>
-          </div>
-
-          <div class="composer-card">
-            <span class="section-kicker">PHOTOGRAPHY &amp; LIGHTING</span>
-            <label class="field-stack"><span>Art Style</span><textarea data-dna="art_style" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Lighting</span><textarea data-dna="lighting" rows="2" class="textarea-clean"></textarea></label>
-            <label class="field-stack"><span>Background</span><textarea data-dna="background" rows="2" class="textarea-clean"></textarea></label>
-          </div>
-
-          <div class="danger-zone-card">
-            <div class="row-between">
-              <span class="muted-xs">Remove this project and its rolls</span>
-              <button id="deleteProjectBtn" type="button" class="btn btn-sm btn-danger">Delete Character</button>
-            </div>
+  <div class="studio-shell" id="studioShell" hidden>
+    <!-- Context-Aware Left Studio Rail (Visible on Looks & Turnaround; hidden on Overview & Casting) -->
+    <aside class="rail" id="studioRail" hidden>
+      <!-- Legacy Confirm rail placeholder (kept hidden so no legacy listeners error) -->
+      <div id="railModeComposer" class="rail-mode" hidden>
+        <div id="confirmAnchorCard" class="anchor-card" hidden>
+          <img id="confirmAnchorImg" alt="" hidden>
+          <div class="anchor-card-body">
+            <span class="section-kicker">CONFIRMING FROM</span>
+            <strong id="confirmAnchorTitle">Selected roll</strong>
+            <span id="confirmAnchorSub" class="muted-xs">Pick a roll or render fresh</span>
           </div>
         </div>
-
-        <!-- Tab 3: Reference Library -->
-        <div id="railRefs" class="rail-scroll" hidden>
-          <div class="ref-upload-card" id="refDropZone">
-            <div class="ref-upload-row">
-              <select id="refRoleSelect" class="select-clean">
-                <option value="face">Face / Identity</option>
-                <option value="body">Body / Build</option>
-                <option value="outfit">Outfit / Wardrobe</option>
-                <option value="hair">Hair Reference</option>
-                <option value="pose">Pose Reference</option>
-                <option value="style">Style / Vibe</option>
-              </select>
-              <label class="btn btn-accent upload-btn">
-                + Upload
-                <input id="refFileInput" type="file" accept="image/*" multiple hidden>
-              </label>
-            </div>
-            <p class="muted-xs">Drop portrait, wardrobe, or hairstyle references here. Toggle each on/off per roll.</p>
-          </div>
-          <div id="refList" class="ref-list"></div>
-        </div>
-
-        <!-- Sticky Contextual Action Footer (Shows exact model readiness right where you click Generate!) -->
-        <div class="rail-footer">
-          <div id="composerReadinessBox" class="readiness-inline" hidden></div>
-          <div class="rail-footer-meta">
-            <span id="footerEngineSummary" class="muted-xs mono">Model · Seed</span>
-            <span class="kbd-hint">⌘↵</span>
-          </div>
-          <div id="footerExploreBtns" class="footer-btn-row">
-            <button id="roll4Btn" class="btn btn-primary flex-1">Roll 4× Grid</button>
-            <button id="roll2Btn" class="btn" title="Generate 2 variations">2×</button>
-            <button id="roll1Btn" class="btn" title="Generate 1 image">1×</button>
-          </div>
-          <div id="footerConfirmBtns" class="footer-btn-row" hidden>
-            <button id="confirm2kBtn" class="btn btn-primary flex-1">Render 2K Confirm</button>
-            <button id="confirm4kBtn" class="btn btn-accent">4K Master</button>
-          </div>
+        <div id="footerConfirmBtns" class="footer-btn-row" hidden>
+          <button id="confirm2kBtn" class="btn btn-primary flex-1">Render 2K Confirm</button>
+          <button id="confirm4kBtn" class="btn btn-accent">4K Master</button>
         </div>
       </div>
 
@@ -404,31 +254,20 @@
           </div>
 
           <div class="composer-card">
-            <span class="section-kicker">SCULPT COVERAGE MODE</span>
-            <div id="coverageCards" class="coverage-cards">
-              <button data-cov="feathered_blue_pigment" class="cov-card active">
-                <strong>Hairless · Cobalt Pigment</strong>
-                <span>Zero-thickness matte paint (Production safe)</span>
-              </button>
-              <button data-cov="minimal_neutral_cover" class="cov-card">
-                <strong>Hairless · Minimal Cover</strong>
-                <span>Ultra-thin neutral fitted studio briefs</span>
-              </button>
-              <button data-cov="unobstructed_anatomy" class="cov-card">
-                <strong>Hairless · Unobstructed (H3)</strong>
-                <span>Bare sculpting reference (Private R&amp;D)</span>
-              </button>
-              <button data-cov="clothed_turnaround" class="cov-card">
-                <strong>Clothed + Active Look</strong>
-                <span>Turnaround wearing your selected hair &amp; outfit</span>
-              </button>
+            <span class="section-kicker">NEXT RENDER SETTINGS</span>
+            <div class="row-between mt-6">
+              <span class="muted-xs">Style</span>
+              <select id="turnCoverageSelect" class="select-clean compact-select">
+                <option value="unobstructed_anatomy">Bare Sculpt (Hairless)</option>
+                <option value="minimal_neutral_cover">Grey Studio Wear</option>
+                <option value="clothed_turnaround">Clothed (Active Look)</option>
+              </select>
             </div>
             <div id="coverageCompatHint" class="compat-hint" hidden></div>
-          </div>
-
-          <div class="composer-card">
-            <span class="section-kicker">POSE GUIDE &amp; QUALITY</span>
-            <select id="turnPoseSelect" class="select-clean full-w"></select>
+            <div class="row-between mt-6">
+              <span class="muted-xs">Pose</span>
+              <select id="turnPoseSelect" class="select-clean compact-select"></select>
+            </div>
             <div class="row-between mt-6">
               <span class="muted-xs">Guide Style</span>
               <select id="turnGuideStyleSelect" class="select-clean compact-select">
@@ -446,12 +285,26 @@
           </div>
 
           <div class="composer-card">
-            <span class="section-kicker">BATCH WAVES</span>
-            <p class="muted-xs">Wave 1 generates the 4 cardinals (Front → Back, Left, Right). Wave 2 brackets the 6 obliques &amp; pitches between them.</p>
+            <div class="row-between">
+              <span class="section-kicker">RENDER BY WAVE</span>
+              <span class="muted-xs">Starts GPU render</span>
+            </div>
+            <p class="muted-xs">Wave 1 renders the 4 cardinals (Front → Back, Left, Right). Wave 2 brackets the 6 obliques &amp; pitches between them.</p>
+            <div id="turnLiveJobBox" class="turn-live-box" hidden></div>
             <div class="wave-btn-stack">
-              <button id="runWave1Btn" class="btn btn-accent full-w">1 · Generate Wave 1 (4 Cardinals)</button>
-              <button id="runWave2Btn" class="btn btn-accent full-w">2 · Generate Wave 2 (6 Obliques &amp; Pitches)</button>
-              <button id="runMapsBtn" class="btn full-w">3 · Predict Normal &amp; Depth Maps</button>
+              <button id="runWave1Btn" type="button" class="btn btn-accent full-w">▶ Render Wave 1 · 4 Cardinals</button>
+              <button id="runWave2Btn" type="button" class="btn btn-accent full-w">▶ Render Wave 2 · 6 Obliques &amp; Pitches</button>
+              <button id="runMapsBtn" type="button" class="btn full-w">▶ Predict Normal &amp; Depth Maps</button>
+            </div>
+          </div>
+
+          <div class="composer-card" id="turnQueueCard">
+            <div class="row-between">
+              <span class="section-kicker">RENDER QUEUE <span id="turnQueueCountBadge" class="mini-badge">0</span></span>
+              <button id="openQueueFromTurnBtn" type="button" class="link-btn">Open Queue ↗</button>
+            </div>
+            <div id="turnQueueInlineList" class="queue-inline-list">
+              <div class="muted-xs">No active or queued renders.</div>
             </div>
           </div>
 
@@ -472,51 +325,308 @@
           <div class="rail-footer-meta">
             <span id="turnEngineSummary" class="muted-xs mono">Model · Seed</span>
           </div>
-          <button id="runAll10Btn" class="btn btn-primary full-w">Run Full 10-Point Rotation</button>
+          <button id="runAll10Btn" type="button" class="btn btn-primary full-w">▶ Render All 10 Views</button>
         </div>
       </div>
     </aside>
 
     <!-- Main Visual Stage Canvas -->
     <main class="stage-area">
-      <!-- STAGE 1: CONCEPT EXPLORATION -->
-      <section id="viewExplore" class="stage-pane">
-        <div class="stage-subbar">
-          <div class="subbar-left">
-            <div id="exploreFilterSeg" class="seg-group compact">
-              <button data-filter="all" class="active">All Rolls</button>
-              <button data-filter="starred">★ Starred</button>
-              <button data-filter="portrait">Portraits</button>
-              <button data-filter="full_body">Full Body</button>
+      <!-- SURFACE 0: CHARACTER OVERVIEW HUB & AGENT HANDOFF -->
+      <section id="viewOverview" class="stage-pane" hidden>
+        <div class="overview-wrap">
+          <div class="overview-hero-grid">
+            <div id="overviewIdentityCard" class="overview-card overview-identity-card">
+              <!-- Populated dynamically by renderOverview() -->
             </div>
-            <span id="exploreCountLabel" class="muted-xs"></span>
-          </div>
-          <div class="subbar-right">
-            <button id="compareModeBtn" class="btn btn-sm" title="Pick any 2 rolls to compare side-by-side">⇄ Compare 2</button>
-          </div>
-        </div>
 
-        <div id="compareSelectBar" class="compare-banner" hidden>
-          <span id="compareSelectHint">Select 2 rolls below to compare side-by-side.</span>
-          <div style="display:flex;gap:6px;">
-            <button id="openCompareNowBtn" class="btn btn-sm btn-primary" disabled>Compare Selected</button>
-            <button id="cancelCompareBtn" class="btn btn-sm">Cancel</button>
-          </div>
-        </div>
-
-        <div id="exploreEmpty" class="empty-hero" hidden>
-          <div class="empty-card">
-            <div class="section-kicker">STEP 1 · CONCEPT EXPLORATION</div>
-            <h2>Start from a blank slate and roll fast</h2>
-            <p>Type a prompt on the left (or drop a reference portrait), pick <strong>Portrait</strong> or <strong>Full Body</strong>, and roll a <strong>4× Grid</strong> until a face and vibe click. Then lock the seed, confirm at high resolution, and take it straight into a 10-point turnaround.</p>
-            <div class="empty-actions">
-              <button id="emptyRoll4Btn" class="btn btn-primary">Roll 4× Drafts</button>
-              <button id="emptyRoll1Btn" class="btn">Roll 1×</button>
+            <div class="overview-card overview-handoff-card">
+              <div class="row-between">
+                <span class="section-kicker">AGENT HANDOFF &amp; 3D SCULPT</span>
+                <span id="overviewStatusPill" class="mini-badge">In Progress</span>
+              </div>
+              <h3 class="mt-6">Land your references, then hand off</h3>
+              <p class="muted-xs">Lock an identity in <strong>1. Casting</strong> and verify any key angles or the bare/bald sculpt reference. Once you're happy with the references, hand off to the agent to run the full 10-view master turnaround, Normal/Depth maps, and 3D sculpt.</p>
+              <div id="overviewChecklist" class="checklist mt-10"></div>
+              <div class="overview-handoff-actions mt-12">
+                <button id="copyAgentBriefBtn" type="button" class="btn btn-primary">📋 Copy Handoff Brief</button>
+                <button id="exportSculptBtn" type="button" class="btn">Export 3D Package</button>
+                <button id="openIntegratedSculptBtn" type="button" class="btn btn-accent" data-tip="Inspect synced 2D references and 3D sculpt mesh directly in the studio">Open 4 · 3D Sculpt →</button>
+              </div>
+              <div id="exportResultBox" class="export-result" hidden></div>
             </div>
           </div>
+
+          <div class="overview-card mt-12">
+            <div class="row-between">
+              <div>
+                <span class="section-kicker">LOCKED CANDIDATE REFERENCES</span>
+                <span id="overviewRefsSub" class="muted-xs" style="margin-left:8px;">Layers &amp; angles signed off for this character</span>
+              </div>
+              <button id="overviewOpenWorkbenchBtn" type="button" class="btn btn-sm btn-accent">Open in Workbench →</button>
+            </div>
+            <div id="overviewRefsStrip" class="overview-refs-strip mt-10"></div>
+          </div>
+
+          <div class="overview-pipeline-grid mt-12" id="overviewPipelineGrid"></div>
+        </div>
+      </section>
+
+      <!-- SURFACE 1: PROMPT-CENTERED CASTING & SIDE-BY-SIDE DOCKED CANDIDATE WORKBENCH -->
+      <section id="viewExplore" class="stage-pane explore-split-layout">
+        <!-- View A: Scrollable Candidate Grid + Pinned Tweak Threads + Docked Prompt Recipe -->
+        <div id="castingGridView" class="casting-grid-view">
+          <div class="stage-subbar">
+            <div class="subbar-left">
+              <div id="exploreFilterSeg" class="seg-group compact">
+                <button data-filter="all" class="active">All</button>
+                <button data-filter="starred">★ Shortlist</button>
+                <button data-filter="full_body">Full Body</button>
+                <button data-filter="portrait">Portraits</button>
+              </div>
+              <span id="exploreCountLabel" class="muted-xs"></span>
+            </div>
+            <div class="subbar-right">
+              <button id="groupByPromptBtn" type="button" class="btn btn-sm btn-accent" data-tip="Group rolls by prompt wording">▤ Grouped</button>
+              <button id="selectModeBtn" type="button" class="btn btn-sm" data-tip="Select rolls (Shift+Click for range, Cmd/Ctrl+Click to toggle)">☑ Select</button>
+              <button id="compareModeBtn" type="button" class="btn btn-sm" data-tip="Pick any 2 candidates to open in the Registered Comparator">⇄ Compare 2</button>
+            </div>
+          </div>
+
+          <div class="casting-scroll-area">
+            <!-- Parallel Tweak-Thread Studio Mount (Step 1 -> Step 2... + Word Diff + P1 Comparator) -->
+            <div id="tweakThreadsMount" class="threads-studio-mount"></div>
+            <div id="bulkSelectBar" class="compare-banner" hidden>
+              <span id="bulkSelectHint">Click cards below to select them.</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button id="bulkSelectAllBtn" type="button" class="btn btn-sm">Select All</button>
+                <button id="bulkSelectUnstarredBtn" type="button" class="btn btn-sm" title="Select all rolls that are not starred">Select Unstarred</button>
+                <button id="bulkClearBtn" type="button" class="btn btn-sm">Clear</button>
+                <button id="bulkDeleteBtn" type="button" class="btn btn-sm btn-danger" disabled>🗑 Delete Selected</button>
+                <button id="cancelSelectBtn" type="button" class="btn btn-sm">Done</button>
+              </div>
+            </div>
+
+            <div id="compareSelectBar" class="compare-banner" hidden>
+              <span id="compareSelectHint">Select 2 candidates below to compare side-by-side.</span>
+              <div style="display:flex;gap:6px;">
+                <button id="openCompareNowBtn" class="btn btn-sm btn-primary" disabled>Compare Selected</button>
+                <button id="cancelCompareBtn" class="btn btn-sm">Cancel</button>
+              </div>
+            </div>
+
+            <div id="exploreEmpty" class="empty-hero" hidden>
+              <div class="empty-card">
+                <div class="section-kicker">STEP 1 · CASTING</div>
+                <h2>Describe your character and roll fast</h2>
+                <p>Type a prompt below and roll <strong>4× candidates</strong> until a face, build, and vibe click. Click any candidate card to open its <strong>In-Place Workbench</strong> — peel layers (Dressed ↔ Grey ↔ Bare ↔ Bald Sculpt Ref), check profile &amp; rear angles, inspect 1:1, and lock your identity for agent handoff.</p>
+                <div class="empty-actions">
+                  <button id="emptyRoll4Btn" class="btn btn-primary">Roll 4× Candidates</button>
+                  <button id="emptyRoll1Btn" class="btn">Roll 1×</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="exploreGrid" class="roll-grid"></div>
+          </div>
+
+          <!-- Docked Bottom P2 Transparent Prompt Recipe & Invariant Composer -->
+          <div class="casting-composer-dock" id="castingComposerDock">
+            <div class="casting-composer-card">
+              <div id="promptRecipeMount"></div>
+              <div id="inlineRefStrip" class="inline-ref-strip" hidden></div>
+
+              <div class="casting-prompt-row">
+                <div class="casting-prompt-col">
+                  <textarea id="positiveInput" class="textarea-clean casting-prompt-input" rows="2"
+                    placeholder="Describe your character — age, face, hair, clothing, vibe… (⌘↵ to roll)"></textarea>
+                  <div id="activeVarsStrip" class="harness-foot-row">
+                    <button id="toggleLivePromptPeekBtn" type="button" class="harness-toggle-btn" title="Click to view the exact framing, pose, layer & lighting text added by the harness">
+                      <span id="harnessSummaryText">+ Harness: Forward-W · Grey + Bare · 85mm f/8</span>
+                      <span class="caret">▾</span>
+                    </button>
+                    <div class="harness-foot-right">
+                      <span id="activeVarsLabel" class="muted-xs"></span>
+                      <button id="clearPromptForVarsBtn" type="button" class="link-btn" hidden>Reset to Variables</button>
+                      <button id="jumpToDnaBtn" type="button" class="link-btn" hidden>Edit Variables</button>
+                    </div>
+                  </div>
+                  <div id="livePromptPeek" class="harness-peek-box" hidden>
+                    <div id="livePromptPeekBody" class="harness-peek-text">Loading harness text…</div>
+                  </div>
+                </div>
+                <div id="footerExploreBtns" class="casting-roll-actions">
+                  <button id="roll4Btn" class="btn btn-primary" title="Roll 4 candidates (⌘↵)">Roll 4×</button>
+                  <div class="casting-roll-sub">
+                    <button id="roll2Btn" class="btn btn-sm" title="Generate 2 candidates">2×</button>
+                    <button id="roll1Btn" class="btn btn-sm" title="Generate 1 candidate">1×</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="casting-controls-bar">
+                <div class="casting-controls-left">
+                  <div id="framingQualityRow" class="casting-pill-group">
+                    <div id="framingSeg" class="seg-group compact">
+                      <button data-framing="full_body" class="active">Full Body</button>
+                      <button data-framing="portrait">Portrait</button>
+                    </div>
+                    <div id="composerQualityWrap">
+                      <select id="qualitySelect" class="select-clean compact-select" aria-label="Resolution"></select>
+                    </div>
+                    <select id="stylePresetSelect" class="select-clean compact-select" aria-label="Visual Style">
+                      <option value="photoreal">Studio</option>
+                      <option value="cinematic_photo">Candid</option>
+                      <option value="anime" disabled>Anime</option>
+                    </select>
+                  </div>
+
+                  <div id="studioWearControls" class="casting-wear-pills">
+                    <label class="toggle-mini">
+                      <input id="studioWearToggle" type="checkbox" checked>
+                      <span id="studioWearLabel">Grey</span>
+                    </label>
+                    <label class="toggle-mini">
+                      <input id="dualGreyNudeToggle" type="checkbox" checked>
+                      <span>+ Bare</span>
+                    </label>
+                  </div>
+
+                  <div class="casting-seed-pill" title="Seed control (click dice to lock/unlock)">
+                    <button id="seedLockBtn" class="btn-icon btn-icon-xs" title="Lock or unlock seed">🎲</button>
+                    <input id="seedInput" type="number" class="text-clean mono seed-inline-input" value="12345" aria-label="Seed">
+                    <button id="seedRandBtn" class="link-btn" title="Shuffle seed">↻</button>
+                    <span id="seedStateHint" class="sr-only">Random each roll</span>
+                  </div>
+                </div>
+
+                <div class="casting-controls-right">
+                  <select id="insertVarSelect" class="select-clean compact-select" aria-label="Insert character variable" hidden>
+                    <option value="">+ Var…</option>
+                  </select>
+                  <button type="button" class="btn btn-sm" data-open-tools="dna">Variables <span id="varsCountBadge" class="mini-badge">0</span></button>
+                  <button type="button" class="btn btn-sm" data-open-tools="refs" id="jumpToRefsBtn">Refs <span id="refCountBadge" class="mini-badge">0</span></button>
+                  <button type="button" class="btn btn-sm" data-open-tools="advanced">Pose &amp; Neg</button>
+                  <span id="footerEngineSummary" class="sr-only"></span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div id="exploreGrid" class="roll-grid"></div>
+        <!-- View B: Side-by-Side Docked Candidate Workbench -->
+        <div id="candidateWorkbench" class="workbench-shell" hidden>
+          <div class="workbench-topbar">
+            <div class="workbench-topbar-left">
+              <button id="wbBackBtn" type="button" class="btn btn-sm" data-tip="Close Workbench">✕ Close</button>
+              <button id="wbToggleExpandBtn" type="button" class="btn btn-sm" data-tip="Toggle side-by-side split vs full-width Workbench">⤢ Expand</button>
+              <div class="workbench-title-group">
+                <strong id="wbTitle">Candidate</strong>
+                <span id="wbSeedBadge" class="mini-badge mono">Seed —</span>
+                <span id="wbStatusBadge" class="mini-badge">Candidate</span>
+              </div>
+            </div>
+            <div class="workbench-topbar-right">
+              <button id="wbPinThreadBtn" type="button" class="btn btn-sm" data-tip="Pin this candidate as an iterative Tweak Thread">⇄ Pin Thread</button>
+              <button id="wbPrevCandBtn" type="button" class="btn btn-sm" data-tip="Previous candidate" data-kbd="←">‹</button>
+              <button id="wbNextCandBtn" type="button" class="btn btn-sm" data-tip="Next candidate" data-kbd="→">›</button>
+              <button id="wbShortlistBtn" type="button" class="btn btn-sm">★ Shortlist</button>
+              <button id="wbDeleteBtn" type="button" class="btn btn-sm btn-danger">Delete</button>
+              <button id="wbLockBtn" type="button" class="btn btn-ok">★ Lock Identity</button>
+            </div>
+          </div>
+
+          <div class="workbench-body">
+            <!-- Left: Shared P1 Multi-Mode Registered Visual Comparator + Filmstrip -->
+            <div class="workbench-stage">
+              <div class="workbench-loupe-bar">
+                <span class="section-kicker">COMPARE PEEL AGAINST</span>
+                <select id="wbBaselineSelect" class="select-clean compact-select" aria-label="Comparison baseline layer"></select>
+              </div>
+              <div id="wbComparatorMount" style="flex:1;min-height:280px;display:flex;"></div>
+              <div id="wbViewport" hidden>
+                <div id="wbZoomStage" class="wb-zoom-stage">
+                  <div id="wbComparePane" class="wb-compare-pane" hidden>
+                    <img id="wbCompareImg" alt="Comparison layer" draggable="false">
+                    <span id="wbCompareTag" class="turn-split-tag">Reference</span>
+                  </div>
+                  <div class="wb-active-pane">
+                    <img id="wbMainImg" alt="Active candidate take" draggable="false" hidden>
+                    <div id="wbSfwBarsMount"></div>
+                    <div id="wbEmptyMsg" class="empty-inline" hidden></div>
+                  </div>
+                </div>
+                <div id="wbMetaHud" class="canvas-hud"></div>
+              </div>
+              <div id="wbFilmstrip" class="wb-filmstrip"></div>
+            </div>
+
+            <!-- Right (36%): Peel Layers, Check Angles, Fidelity, Prompt -->
+            <aside class="workbench-controls">
+              <div class="composer-card">
+                <div class="row-between">
+                  <span class="section-kicker">1. LAYERS (SAME PERSON &amp; POSE)</span>
+                  <span id="wbActiveViewLabel" class="mini-badge">Front 0°</span>
+                </div>
+                <p class="muted-xs mt-4">Click a rendered layer to switch, or click an unrendered layer to peel from your anchor + high-res face crop.</p>
+                <div id="wbLayerBtns" class="wb-layer-grid mt-8"></div>
+              </div>
+
+              <div class="composer-card">
+                <div class="row-between">
+                  <span class="section-kicker">2. CHECK KEY ANGLES</span>
+                  <span class="muted-xs">Before agent turnaround</span>
+                </div>
+                <div id="wbAngleBtns" class="wb-angle-grid mt-8"></div>
+                <label class="field-stack mt-8">
+                  <span>Back &amp; Profile Traits <span class="muted-xs">(applied to side/rear checks &amp; turnaround)</span></span>
+                  <textarea id="wbBackProfileInput" rows="2" class="textarea-clean" placeholder="e.g. graceful curved lower back, fuller sculpted high-lifted glutes, defined shoulder blades"></textarea>
+                </label>
+              </div>
+
+              <div class="composer-card">
+                <div class="row-between">
+                  <span class="section-kicker">3. HIGH-RES FIDELITY</span>
+                  <span id="wbCurrentResBadge" class="mini-badge mono">—</span>
+                </div>
+                <p class="muted-xs mt-4">Promote the active layer &amp; angle to high resolution before locking.</p>
+                <div class="footer-btn-row mt-8">
+                  <button id="wbPromoteConfirmBtn" type="button" class="btn btn-accent flex-1">Confirm (16.6 MP)</button>
+                  <button id="wbPromoteMasterBtn" type="button" class="btn flex-1">Master (47.6 MP)</button>
+                </div>
+              </div>
+
+              <div class="composer-card" id="wbFaceCropCard" hidden>
+                <div class="row-between">
+                  <span class="section-kicker">NATIVE 1:1 FACE ANCHOR</span>
+                  <span class="mini-badge ok">Identity Locked</span>
+                </div>
+                <div class="wb-face-crop-row mt-6">
+                  <img id="wbFaceCropImg" alt="Auto-extracted face crop" class="wb-face-crop-thumb">
+                  <div class="muted-xs">Extracted at full native resolution and automatically bound as a 1:1 Face Reference on peels and angle checks so cranial and facial proportions stay consistent.</div>
+                </div>
+              </div>
+
+              <details class="accordion-card">
+                <summary><span>Prompt &amp; Re-Roll Controls</span></summary>
+                <div class="accordion-body">
+                  <textarea id="wbPromptSnapshot" rows="3" class="textarea-clean" placeholder="Edit prompt to re-roll from here…"></textarea>
+                  <div class="footer-btn-row mt-8">
+                    <button id="wbReroll1Btn" type="button" class="btn btn-sm btn-primary">Re-Roll 1×</button>
+                    <button id="wbReroll4Btn" type="button" class="btn btn-sm">Re-Roll 4×</button>
+                    <button id="wbUsePromptBtn" type="button" class="btn btn-sm flex-1">Load into Composer</button>
+                  </div>
+                  <details class="accordion-card mt-8">
+                    <summary><span>Exact Prompt Sent to Model</span></summary>
+                    <div class="accordion-body">
+                      <pre id="wbCompiledPre" class="compiled-pre"></pre>
+                    </div>
+                  </details>
+                </div>
+              </details>
+            </aside>
+          </div>
+        </div>
       </section>
 
       <!-- STAGE 2: HIGH-RES CONFIRM & 1:1 INSPECT -->
@@ -531,7 +641,7 @@
               <button data-crop="feet">Feet</button>
             </div>
             <button id="confirmResetZoom" class="btn btn-sm mono">1.0×</button>
-            <span class="muted-xs">Scroll to zoom · Drag to pan</span>
+            <span class="muted-xs">Pinch to zoom · Two-finger swipe or drag to pan · Double-click to zoom</span>
           </div>
           <div class="subbar-right">
             <button id="lockHeroFrontBtn" class="btn btn-ok">★ Lock as Hero Front</button>
@@ -559,68 +669,79 @@
         </div>
       </section>
 
-      <!-- STAGE 3: LOOKS (WARDROBE & HAIR GALLERY) -->
+      <!-- STAGE 3: LOOKS (WARDROBE & HAIR GALLERY + P1 COMPARATOR) -->
       <section id="viewWardrobe" class="stage-pane" hidden>
         <div class="stage-subbar">
           <div class="subbar-left">
             <strong id="wardrobeActiveLookTitle">Lookbook Renders</strong>
-            <span class="muted-xs">Explore hairstyles, hair colours, and outfits on your locked person</span>
+            <span class="muted-xs">Vary hairstyles &amp; outfits while checking facial likeness against your locked Identity Anchor</span>
           </div>
           <div class="subbar-right">
-            <button id="goToTurnaroundBtn" class="btn btn-ok">Next: 10-Pt Turnaround →</button>
+            <button id="wardrobeToggleCompareBtn" type="button" class="btn btn-sm" data-tip="Compare selected Look against Locked Hero Identity">⇄ Compare vs. Base Identity</button>
           </div>
         </div>
-        <div id="wardrobeGrid" class="roll-grid"></div>
+        <div class="wardrobe-main-body">
+          <div id="wardrobeComparatorWrap" hidden style="min-height:380px;display:flex;flex-direction:column;"></div>
+          <div id="wardrobeGrid" class="roll-grid"></div>
+        </div>
       </section>
 
-      <!-- STAGE 4: 10-POINT TURNAROUND -->
+      <!-- STAGE 4: 10-POINT TURNAROUND (WITH P1 REGISTERED LOUPE & SELF-DECODING METRICS) -->
       <section id="viewTurnaround" class="stage-pane" hidden>
         <div class="turnaround-workspace">
           <div class="turntable-stage">
-            <div class="row-between">
+            <div class="row-between" style="flex-wrap:wrap;">
               <div>
                 <strong id="turnActiveTitle" style="display:block;">Direct Front (0°)</strong>
-                <span class="muted-xs">Drag or press ← / → to orbit</span>
+                <span class="muted-xs">Press ← / → to orbit · Space to blink against reference</span>
               </div>
-              <div id="turnChannelSeg" class="seg-group compact">
-                <button data-ch="photo" class="active">Photo</button>
-                <button data-ch="normal">Normal</button>
-                <button data-ch="depth">Depth</button>
-                <button data-ch="guide">Guide</button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <select id="turnCompareTargetSelect" class="select-clean compact-select" aria-label="Turnaround comparison reference" data-tip="Choose reference to blink, wipe, or contour-check against active angle">
+                  <option value="none">Single Angle</option>
+                  <option value="guide">vs. 3D Pose Guide</option>
+                  <option value="hero">vs. Hero Front (0°)</option>
+                </select>
+                <div id="turnChannelSeg" class="seg-group compact">
+                  <button data-ch="photo" class="active">Photo</button>
+                  <button data-ch="normal">Normal</button>
+                  <button data-ch="depth">Depth</button>
+                  <button data-ch="guide">Guide</button>
+                </div>
               </div>
             </div>
 
-            <div class="turntable-viewport" id="turntableViewport">
-              <img id="turnMainImg" class="turn-img" alt="Turntable angle" draggable="false" hidden>
-              <img id="turnGuideOverlay" class="turn-guide-overlay" alt="" draggable="false" hidden>
-              <div id="turnEmptyMsg" class="empty-inline">
-                Angle not generated yet — click <strong>Generate / Re-roll Angle</strong> below or run <strong>Wave 1</strong>.
+            <div id="turnComparatorMount" style="flex:1;min-height:360px;display:flex;"></div>
+            <div class="turntable-viewport" id="turntableViewport" hidden>
+              <div id="turnZoomStage" class="turn-zoom-stage">
+                <div id="turnHeroSplit" class="turn-hero-split" hidden>
+                  <img id="turnHeroSplitImg" class="turn-img" alt="Locked Hero Master" draggable="false">
+                  <span class="turn-split-tag">Hero Master</span>
+                </div>
+                <div class="turn-active-pane">
+                  <img id="turnMainImg" class="turn-img" alt="Turntable angle" draggable="false" hidden>
+                  <img id="turnGuideOverlay" class="turn-guide-overlay" alt="" draggable="false" hidden>
+                  <div id="turnEmptyMsg" class="empty-inline"></div>
+                </div>
               </div>
+              <button id="turnZoomResetBtn" type="button" class="inspect-zoom-pill">1.0×</button>
               <div id="turnHud" class="canvas-hud"></div>
             </div>
 
             <div class="turntable-foot">
               <div class="orbit-bar">
                 <div class="orbit-nav-group">
-                  <button id="orbitPrevBtn" class="btn btn-sm" title="Previous angle (←)">◀</button>
+                  <button id="orbitPrevBtn" type="button" class="btn btn-sm" data-tip="Previous turnaround angle" data-kbd="←">◀</button>
                   <span id="orbitPosLabel" class="mono muted-xs">Front 0° · 1/8</span>
-                  <button id="orbitNextBtn" class="btn btn-sm" title="Next angle (→)">▶</button>
+                  <button id="orbitNextBtn" type="button" class="btn btn-sm" data-tip="Next turnaround angle" data-kbd="→">▶</button>
                 </div>
                 <div class="orbit-pitch-group">
-                  <button id="orbitAboveBtn" class="btn btn-sm">Above +28°</button>
-                  <button id="orbitBelowBtn" class="btn btn-sm">Below −22°</button>
+                  <button id="orbitAboveBtn" type="button" class="btn btn-sm">Above +28°</button>
+                  <button id="orbitBelowBtn" type="button" class="btn btn-sm">Below -22°</button>
                 </div>
               </div>
-              <div class="row-between gap-10">
-                <label class="slider-wrap">
-                  <span>Guide Overlay</span>
-                  <input id="guideOpacity" type="range" min="0" max="100" value="0">
-                  <output id="guideOpacityOut" class="mono">0%</output>
-                </label>
-              </div>
               <div class="angle-reroll-row">
-                <input id="angleRetryNote" class="text-clean compact-input" placeholder="Tweak this angle (e.g. wider fingers)…">
-                <button id="rerollAngleBtn" class="btn btn-primary btn-sm">Generate / Re-roll Angle</button>
+                <input id="angleRetryNote" class="text-clean compact-input" placeholder="Tweak this angle (e.g. wider fingers, neutral chin)…">
+                <button id="rerollAngleBtn" type="button" class="btn btn-primary btn-sm">Generate / Re-roll Angle</button>
               </div>
             </div>
           </div>
@@ -628,49 +749,185 @@
           <div class="turnaround-sheet">
             <div class="row-between">
               <span class="section-kicker">10-POINT CONTACT SHEET</span>
-              <button id="goToHandoffBtn" class="btn btn-sm btn-ok">Next: 3D Export →</button>
+              <span id="turnSheetSummary" class="muted-xs">Hover any Pose Match badge for threshold &amp; guidance</span>
             </div>
             <div id="turnGrid" class="turn-grid-10"></div>
           </div>
         </div>
       </section>
 
-      <!-- STAGE 5: 3D EXPORT (Full-Width Handoff Dashboard) -->
+      <!-- SURFACE 5: INTEGRATED 4 · SCULPT (SAME-ORIGIN 2D <-> 3D INSPECTOR) -->
+      <section id="viewSculpt" class="stage-pane" hidden>
+        <div id="sculptStageMount" class="sculpt-stage-wrap"></div>
+      </section>
+
+      <!-- STAGE 5: LEGACY EXPORT WRAPPER (Kept hidden; export controls now live in Overview Hub) -->
       <section id="viewHandoff" class="stage-pane" hidden>
-        <div class="handoff-wrap">
-          <div class="handoff-card">
-            <div class="section-kicker">STEP 5 · 3D SCULPT HANDOFF</div>
-            <h2>Ready for 3D Reconstruction</h2>
-            <p class="muted">Export your locked Hero concept, Wardrobe &amp; Hair looks, 10-point turnaround, MakeHuman pose guides, camera calibration, and Normal/Depth maps into an offline-replayable Thrum package.</p>
-
-            <div id="handoffChecklist" class="checklist"></div>
-
-            <div class="handoff-actions">
-              <button id="exportSculptBtn" class="btn btn-primary">Export 3D Sculpt Package</button>
-              <a href="http://127.0.0.1:5173/sculpt.html" target="_blank" rel="noopener" class="btn">Open Sculpt Inspector ↗</a>
-            </div>
-
-            <div id="exportResultBox" class="export-result" hidden></div>
-          </div>
-
-          <div class="handoff-preview-card">
-            <div class="row-between">
-              <span class="section-kicker">10-POINT SCULPT SHEET PREVIEW</span>
-              <span id="handoffViewCount" class="mini-badge">0/10</span>
-            </div>
-            <div id="handoffStrip" class="handoff-strip"></div>
-          </div>
-        </div>
+        <div id="handoffChecklist" hidden></div>
+        <span id="handoffViewCount" hidden>0/10</span>
+        <div id="handoffStrip" hidden></div>
       </section>
     </main>
+  </div>
+
+  <!-- Casting Settings Slide-Over Drawer (Variables, Refs, Pose/Negative/Exact Prompt) -->
+  <div id="castingToolsDrawer" class="drawer-backdrop" hidden>
+    <div class="drawer-panel">
+      <div class="modal-head">
+        <div>
+          <strong>Casting Studio Settings</strong>
+          <span class="muted-xs">Character variables, reference images, pose guide &amp; negative prompt</span>
+        </div>
+        <button id="closeCastingToolsBtn" type="button" class="btn-icon">✕</button>
+      </div>
+      <div class="drawer-tabs">
+        <button data-tools-tab="dna" class="drawer-tab active">Variables</button>
+        <button data-tools-tab="refs" class="drawer-tab">References</button>
+        <button data-tools-tab="advanced" class="drawer-tab">Pose &amp; Prompt</button>
+      </div>
+      <div class="drawer-body">
+        <!-- Tab 1: Persistent Character Variables -->
+        <div id="railDna" class="tools-tab-pane">
+          <div id="dnaOverrideBanner" class="dna-override-banner" hidden>
+            <div>
+              <strong>Prompt is overriding Variables</strong>
+              <div class="muted-xs">Your Prompt box has custom text, so edits here won't be used on MiniMax H3 until you clear it.</div>
+            </div>
+            <button id="dnaClearPromptBtn" type="button" class="btn btn-sm btn-primary">Clear Prompt &amp; Use Variables</button>
+          </div>
+          <div class="row-between mb-8">
+            <span class="muted-xs">Optional traits kept constant across rolls, Looks, and turnaround angles.</span>
+            <span id="dnaSaveState" class="save-pill">Saved</span>
+          </div>
+
+          <div class="composer-card">
+            <span class="section-kicker">IDENTITY &amp; BUILD</span>
+            <div class="two-col">
+              <label class="field-stack"><span>Name</span><input data-dna="name" class="text-clean" placeholder="e.g. Mara, Ciara, Torsten"></label>
+              <label class="field-stack"><span>Age</span><input data-dna="age" class="text-clean" placeholder="e.g. 29"></label>
+            </div>
+            <div class="two-col">
+              <label class="field-stack"><span>Subject / Gender</span><input data-dna="gender_presentation" class="text-clean" placeholder="e.g. adult woman, older man"></label>
+              <label class="field-stack"><span>Height (cm)</span><input data-dna="height_cm" type="number" min="130" max="220" class="text-clean" placeholder="e.g. 171"></label>
+            </div>
+            <label class="field-stack"><span>Rig Frame</span>
+              <select data-dna="frame" class="select-clean">
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </label>
+            <label class="field-stack"><span>Complexion &amp; Skin</span><textarea data-dna="ancestry_complexion" rows="2" class="textarea-clean" placeholder="e.g. warm brown complexion with uneven natural warmth"></textarea></label>
+            <label class="field-stack"><span>Body Build</span><textarea data-dna="build" rows="2" class="textarea-clean" placeholder="e.g. athletic natural proportions, defined shoulders"></textarea></label>
+            <label class="field-stack"><span>Back &amp; Profile Traits <span class="muted-xs">(used on rear &amp; side angles)</span></span><textarea data-dna="back_profile" rows="2" class="textarea-clean" placeholder="e.g. graceful curved lower back, fuller sculpted high-lifted glutes"></textarea></label>
+          </div>
+
+          <div class="composer-card mt-10">
+            <span class="section-kicker">FACE &amp; MARKS</span>
+            <label class="field-stack"><span>Face Structure</span><textarea data-dna="face_structure" rows="2" class="textarea-clean" placeholder="e.g. heart-shaped face, wide cheekbones"></textarea></label>
+            <label class="field-stack"><span>Eyes &amp; Brows</span><textarea data-dna="eyes" rows="2" class="textarea-clean" placeholder="e.g. amber-brown irises, strong arched brows"></textarea></label>
+            <label class="field-stack"><span>Nose &amp; Lips</span><textarea data-dna="nose_lips" rows="2" class="textarea-clean" placeholder="e.g. rounded nose, full lips in calm neutral expression"></textarea></label>
+            <label class="field-stack"><span>Marks, Freckles &amp; Scars</span><textarea data-dna="distinctive_marks" rows="2" class="textarea-clean" placeholder="e.g. light scattered freckles across nose bridge"></textarea></label>
+          </div>
+
+          <div class="composer-card mt-10">
+            <span class="section-kicker">PHOTOGRAPHY &amp; LIGHTING</span>
+            <label class="field-stack"><span>Camera &amp; Finish</span><textarea data-dna="art_style" rows="2" class="textarea-clean" placeholder="e.g. unretouched colour casting photograph, 85 mm at f/8"></textarea></label>
+            <label class="field-stack"><span>Lighting</span><textarea data-dna="lighting" rows="2" class="textarea-clean" placeholder="e.g. even, flat, symmetrical wrap-around diffuse neutral studio light"></textarea></label>
+            <label class="field-stack"><span>Background</span><textarea data-dna="background" rows="2" class="textarea-clean" placeholder="e.g. empty uninterrupted uniformly bright pure white seamless background"></textarea></label>
+          </div>
+
+          <div class="danger-zone-card mt-10">
+            <div class="row-between">
+              <span class="muted-xs">Remove this project and its rolls</span>
+              <button id="deleteProjectBtn" type="button" class="btn btn-sm btn-danger">Delete Character</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Reference Library -->
+        <div id="railRefs" class="tools-tab-pane" hidden>
+          <div class="ref-upload-card" id="refDropZone">
+            <div class="ref-upload-row">
+              <select id="refRoleSelect" class="select-clean">
+                <option value="face">Face / Identity</option>
+                <option value="body">Body / Build</option>
+                <option value="outfit">Outfit / Wardrobe</option>
+                <option value="hair">Hair Reference</option>
+                <option value="pose">Pose Reference</option>
+                <option value="style">Style / Vibe</option>
+              </select>
+              <label class="btn btn-accent upload-btn">
+                + Upload
+                <input id="refFileInput" type="file" accept="image/*" multiple hidden>
+              </label>
+            </div>
+            <p class="muted-xs">Drop portrait, wardrobe, or hairstyle references here. Toggle each on/off per roll.</p>
+          </div>
+          <div id="refList" class="ref-list mt-10"></div>
+        </div>
+
+        <!-- Tab 3: Pose, Negative & Compiled Prompt -->
+        <div id="railAdvanced" class="tools-tab-pane" hidden>
+          <details id="negDetails" class="accordion-card" open>
+            <summary>
+              <span>Negative / Exclusions</span>
+              <span id="negModeBadge" class="mini-badge">Woven</span>
+            </summary>
+            <div class="accordion-body">
+              <textarea id="negativeInput" class="textarea-clean" rows="3"
+                placeholder="Things to exclude (airbrushed skin, extra fingers, harsh shadows)…"></textarea>
+            </div>
+          </details>
+
+          <details id="poseDetails" class="accordion-card mt-10" open>
+            <summary>
+              <span>Full-Body Pose &amp; Guide</span>
+              <span id="poseSummaryChip" class="mini-badge">Forward-W</span>
+            </summary>
+            <div class="accordion-body">
+              <label class="field-stack">
+                <span>Pose Preset</span>
+                <select id="poseSelect" class="select-clean full-w"></select>
+              </label>
+              <div class="row-between mt-6">
+                <label class="toggle-mini" title="Attach the 3D MakeHuman silhouette guide to lock pose geometry">
+                  <input id="usePoseGuideToggle" type="checkbox">
+                  <span>Attach 3D Guide</span>
+                </label>
+                <select id="guideStyleSelect" class="select-clean compact-select">
+                  <option value="auto">Auto Guide</option>
+                  <option value="stick">Stick + Arrow</option>
+                  <option value="mono">Mono 3D (H3)</option>
+                  <option value="clay">Cobalt Clay</option>
+                  <option value="none">Off</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <details id="compiledDetails" class="accordion-card mt-10">
+            <summary>
+              <span>Preview Exact Prompt Sent</span>
+              <button id="refreshCompileBtn" type="button" class="link-btn">Refresh</button>
+            </summary>
+            <div class="accordion-body">
+              <div id="compiledWarnings" class="compile-warnings"></div>
+              <div id="compiledBindings" class="compile-bindings"></div>
+              <pre id="compiledText" class="compiled-pre">Open to preview the exact compiled prompt…</pre>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Image Inspect Modal -->
   <div id="inspectModal" class="modal-backdrop" hidden>
     <div class="modal-card modal-wide">
       <div class="modal-head">
-        <div>
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <strong id="inspectTitle">Inspect Roll</strong>
+          <span id="inspectPosBadge" class="mini-badge mono">1 / 1</span>
           <span id="inspectMeta" class="muted-xs"></span>
         </div>
         <div class="modal-head-actions">
@@ -683,13 +940,45 @@
         </div>
       </div>
       <div class="inspect-body">
-        <div class="inspect-img-wrap">
-          <img id="inspectImg" alt="Inspected image">
+        <div class="inspect-img-wrap" id="inspectImgWrap">
+          <button id="inspectPrevBtn" type="button" class="inspect-nav-btn prev" title="Previous image (←)">‹</button>
+          <div class="inspect-img-stage" id="inspectImgStage">
+            <img id="inspectImg" alt="Inspected image" draggable="false">
+          </div>
+          <button id="inspectNextBtn" type="button" class="inspect-nav-btn next" title="Next image (→)">›</button>
+          <button id="inspectZoomResetBtn" type="button" class="inspect-zoom-pill" title="Pinch to zoom · Two-finger swipe or drag to pan · Click to reset">1.0×</button>
         </div>
         <div class="inspect-details">
-          <span class="section-kicker">EXACT PROMPT SENT</span>
-          <pre id="inspectPromptPre" class="compiled-pre mt-6"></pre>
-          <div id="inspectExtraMeta" class="info-card mt-12"></div>
+          <div class="inspect-edit-card">
+            <div class="row-between">
+              <span class="section-kicker">SEED &amp; PROMPT CONTROLS</span>
+              <span class="muted-xs">← / → to browse rolls</span>
+            </div>
+            <div class="seed-row mt-6">
+              <button id="inspectSeedLockToggle" type="button" class="btn-icon" title="Lock or unlock seed">🔒</button>
+              <input id="inspectSeedInput" type="number" class="text-clean mono" aria-label="Roll seed">
+              <button id="inspectSeedShuffleBtn" type="button" class="btn btn-sm">Shuffle</button>
+              <button id="inspectApplySeedBtn" type="button" class="btn btn-sm">Use Seed</button>
+            </div>
+            <label class="field-stack mt-10">
+              <span>Prompt (edit &amp; re-roll directly from here)</span>
+              <textarea id="inspectPromptEdit" rows="3" class="textarea-clean" placeholder="Edit your character prompt…"></textarea>
+            </label>
+            <div class="inspect-reroll-row mt-8">
+              <button id="inspectReroll1Btn" type="button" class="btn btn-sm btn-primary">Re-Roll 1×</button>
+              <button id="inspectReroll4Btn" type="button" class="btn btn-sm">Re-Roll 4×</button>
+              <button id="inspectSavePromptBtn" type="button" class="btn btn-sm">Apply to Composer</button>
+            </div>
+          </div>
+
+          <div id="inspectExtraMeta" class="info-card mt-10"></div>
+
+          <details class="accordion-card mt-10" open>
+            <summary><span>Exact Prompt Sent to Model</span></summary>
+            <div class="accordion-body">
+              <pre id="inspectPromptPre" class="compiled-pre"></pre>
+            </div>
+          </details>
         </div>
       </div>
     </div>
@@ -714,8 +1003,8 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <strong>New Character Project</strong>
-          <span class="muted-xs">Start from a curated template or blank slate</span>
+          <strong>New Character</strong>
+          <span class="muted-xs">Create a new character in your studio library</span>
         </div>
         <button id="closeNewCharBtn" class="btn-icon">✕</button>
       </div>
@@ -724,10 +1013,16 @@
           <span>Character Name</span>
           <input id="newCharName" class="text-clean" placeholder="e.g. Nadia, Mateo, Soren…">
         </label>
-        <label class="field-stack mt-12">
-          <span>Starter Template</span>
-          <select id="newCharPreset" class="select-clean"></select>
-        </label>
+        <div class="two-col mt-12">
+          <label class="field-stack">
+            <span>First Version Label</span>
+            <input id="newCharVersionLabel" class="text-clean" value="v1" placeholder="e.g. v1, Concept, Photoreal">
+          </label>
+          <label class="field-stack">
+            <span>Starter Template</span>
+            <select id="newCharPreset" class="select-clean"></select>
+          </label>
+        </div>
         <p class="muted-xs mt-12">Holdout subjects (<code>sanaa</code>, <code>lev</code>) are automatically protected and cannot be overwritten.</p>
         <div class="modal-foot">
           <button id="cancelNewCharBtn" class="btn">Cancel</button>
@@ -737,27 +1032,87 @@
     </div>
   </div>
 
-  <!-- RunPod & Providers Slide-Over Drawer -->
+  <!-- New Version / Branch Modal -->
+  <div id="newVersionModal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <strong id="newVersionModalTitle">New Version</strong>
+          <span class="muted-xs">Save a separate take or branch your current work without overwriting it</span>
+        </div>
+        <button id="closeNewVersionBtn" class="btn-icon">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-stack">
+          <span>Version Name</span>
+          <input id="newVersionLabelInput" class="text-clean" placeholder="e.g. v2, Sculpt Pass, Winter Outfit…">
+        </label>
+        <div class="version-mode-grid mt-12">
+          <label class="version-mode-card">
+            <input type="radio" name="newVersionMode" value="branch" checked>
+            <div>
+              <strong>Branch from current version</strong>
+              <span class="muted-xs">Copies your prompt, variables, references, looks, and rolls as an independent snapshot.</span>
+            </div>
+          </label>
+          <label class="version-mode-card">
+            <input type="radio" name="newVersionMode" value="blank">
+            <div>
+              <strong>Start fresh blank version</strong>
+              <span class="muted-xs">Opens a clean slate under the same character (great for a separate shoot or pass).</span>
+            </div>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button id="cancelNewVersionBtn" class="btn">Cancel</button>
+          <button id="confirmNewVersionBtn" class="btn btn-primary">Create Version</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud GPU & Providers Slide-Over Drawer -->
   <div id="providersModal" class="drawer-backdrop" hidden>
     <div class="drawer-panel drawer-wide">
       <div class="modal-head">
         <div>
-          <strong>Providers &amp; RunPod GPUs</strong>
-          <span class="muted-xs">Manage RunPod GPU pods &amp; spend for MiniMax H3, or configure any image provider</span>
+          <strong>Cloud GPU &amp; Image Models</strong>
+          <span class="muted-xs">One-click RunPod GPU for MiniMax H3, or configure other image models</span>
         </div>
         <button id="closeProvidersBtn" class="btn-icon">✕</button>
       </div>
 
       <div class="drawer-tabs">
-        <button data-drawer-tab="runpod" class="drawer-tab active">RunPod &amp; MiniMax H3</button>
-        <button data-drawer-tab="providers" class="drawer-tab">All Image Providers</button>
+        <button data-drawer-tab="runpod" class="drawer-tab active">MiniMax H3 Cloud GPU</button>
+        <button data-drawer-tab="providers" class="drawer-tab">All Image Models</button>
       </div>
 
-      <!-- Tab 1: RunPod GPU & Spend Control Center -->
+      <!-- Tab 1: Simple-First MiniMax H3 Cloud GPU Control -->
       <div id="drawerTabRunpod" class="drawer-body">
         <div class="row-between">
-          <span class="muted-xs" id="runpodConnNote">Checking RunPod account…</span>
+          <span class="muted-xs" id="runpodConnNote">Checking cloud GPU status…</span>
           <button id="refreshRunpodBtn" class="btn btn-sm">↻ Refresh</button>
+        </div>
+
+        <!-- Primary One-Click GPU Card -->
+        <div id="rpSimpleStatusCard" class="gpu-hero-card">
+          <div class="muted-xs">Checking MiniMax H3 GPU status…</div>
+        </div>
+
+        <!-- Live Setup Logs (only shown when user expands or on error) -->
+        <div id="rpBootstrapBox" class="bootstrap-box" hidden>
+          <div class="row-between">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="rpBootSpinner" class="spinner" hidden></span>
+              <strong id="rpBootTitle">MiniMax H3 Status</strong>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button id="rpUseH3NowBtn" class="btn btn-sm btn-ok" hidden>Use MiniMax H3</button>
+              <button id="rpDisconnectTunnelBtn" class="btn btn-sm" hidden>Disconnect</button>
+            </div>
+          </div>
+          <div id="rpBootMsg" class="muted-xs"></div>
+          <pre id="rpBootLogs" class="compiled-pre" hidden></pre>
         </div>
 
         <div class="metric-grid" id="runpodMetrics">
@@ -784,89 +1139,115 @@
           </div>
         </div>
 
-        <div id="rpBootstrapBox" class="bootstrap-box" hidden>
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span id="rpBootSpinner" class="spinner" hidden></span>
-              <strong id="rpBootTitle">MiniMax H3 Connection</strong>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button id="rpUseH3NowBtn" class="btn btn-sm btn-ok" hidden>Select MiniMax H3</button>
-              <button id="rpDisconnectTunnelBtn" class="btn btn-sm btn-danger" hidden>Close Tunnel</button>
-            </div>
+        <!-- Recent Pod & Render Activity / Error Diagnostics -->
+        <details id="rpDiagDetails" class="advanced-details">
+          <summary>
+            <span>Pod &amp; Render Activity Log</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span id="rpDiagCountBadge" class="mini-badge">0 events</span>
+              <button id="clearDiagBtn" type="button" class="link-btn" title="Clear log">Clear</button>
+            </span>
+          </summary>
+          <div class="advanced-details-body">
+            <div id="rpDiagList" class="diag-list"><div class="muted-xs">No recent errors or pod events.</div></div>
           </div>
-          <div id="rpBootMsg" class="muted-xs"></div>
-          <pre id="rpBootLogs" class="compiled-pre" hidden></pre>
-        </div>
+        </details>
 
-        <div class="runpod-box">
-          <div class="row-between">
-            <h4>Launch New MiniMax H3 Pod</h4>
-            <span class="mini-badge accent">Auto-Stop Protected</span>
-          </div>
-          <div class="two-col">
-            <label class="field-stack">
-              <span>GPU Instance (≥48 GB VRAM)</span>
-              <select id="rpGpuSelect" class="select-clean"></select>
-            </label>
-            <label class="field-stack">
-              <span>Data Center</span>
-              <select id="rpDcSelect" class="select-clean">
-                <option value="CA-MTL-1">CA-MTL-1 (Canada Secure)</option>
-                <option value="CA-MTL-3">CA-MTL-3 (Canada Secure)</option>
-                <option value="CA-MTL-4">CA-MTL-4 (Canada Secure)</option>
-                <option value="EU-RO-1">EU-RO-1 (Europe Secure)</option>
-                <option value="US-KS-2">US-KS-2 (US Secure)</option>
-                <option value="US-TX-3">US-TX-3 (US Secure)</option>
-                <option value="ANY">Any Available Secure Cloud</option>
-              </select>
-            </label>
-          </div>
-          <div class="two-col">
-            <label class="field-stack">
-              <span>Safety Auto-Stop Lease</span>
-              <select id="rpLeaseSelect" class="select-clean">
-                <option value="30">30 minutes</option>
-                <option value="60" selected>60 minutes (Recommended)</option>
-                <option value="90">90 minutes</option>
-                <option value="120">2 hours</option>
-                <option value="180">3 hours</option>
-              </select>
-            </label>
-            <label class="field-stack">
-              <span>Container Disk (GB)</span>
-              <input id="rpDiskInput" type="number" min="120" max="300" step="10" value="180" class="text-clean mono">
-            </label>
-          </div>
-          <label class="toggle-mini">
-            <input id="rpAutoBootCheck" type="checkbox" checked>
-            <span>Auto-install pinned MiniMax H3 + ComfyUI &amp; open encrypted SSH tunnel</span>
-          </label>
-          <div class="cost-preview-bar">
-            <span id="rpCostEstimate" class="mono">Calculating live RunPod pricing…</span>
-            <button id="rpLaunchBtn" class="btn btn-primary">Launch H3 Pod</button>
-          </div>
-        </div>
-
-        <div class="runpod-box">
-          <div class="row-between">
-            <h4>Your RunPod Pods</h4>
-            <span id="rpPodCountBadge" class="mini-badge">0 pods</span>
-          </div>
-          <div id="runpodPodsList" class="runpod-list">Loading RunPod pods…</div>
-          <div id="rpLogsWrap" hidden>
-            <div class="row-between mt-6">
-              <span class="section-kicker">LIVE POD GPU &amp; SETUP LOGS</span>
-              <button id="rpCloseLogsBtn" class="link-btn">Hide</button>
+        <!-- Advanced Hardware, Pod List & Raw Logs tucked cleanly away -->
+        <details id="rpAdvancedDetails" class="advanced-details">
+          <summary>Advanced GPU &amp; Pod Controls <span id="rpPodCountBadge" class="mini-badge">0 pods</span></summary>
+          <div class="advanced-details-body">
+            <div class="runpod-box">
+              <div class="row-between">
+                <h4>Your RunPod Pods</h4>
+                <span class="muted-xs">Stop or terminate pods to stop billing</span>
+              </div>
+              <div id="runpodPodsList" class="runpod-list">Loading RunPod pods…</div>
+              <div id="rpLogsWrap" hidden>
+                <div class="row-between mt-6">
+                  <span class="section-kicker">LIVE GPU LOGS</span>
+                  <button id="rpCloseLogsBtn" class="link-btn">Hide</button>
+                </div>
+                <pre id="rpPodLogsPre" class="compiled-pre"></pre>
+              </div>
             </div>
-            <pre id="rpPodLogsPre" class="compiled-pre"></pre>
+
+            <div class="runpod-box">
+              <div class="row-between">
+                <h4>Launch Custom GPU Pod</h4>
+                <span class="mini-badge accent">Auto-Stop Protected</span>
+              </div>
+              <div class="two-col">
+                <label class="field-stack">
+                  <span>GPU Instance (≥48 GB VRAM)</span>
+                  <select id="rpGpuSelect" class="select-clean"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Region</span>
+                  <select id="rpDcSelect" class="select-clean">
+                    <option value="ANY" selected>Any Available Region (Best Stock)</option>
+                    <option value="H3_GLOBAL">Non-Excluded Only (CA / IS / NO / JP / AU)</option>
+                    <option value="CA-MTL-1">CA-MTL-1 (Canada)</option>
+                    <option value="CA-MTL-3">CA-MTL-3 (Canada)</option>
+                    <option value="EU-RO-1">EU-RO-1 (Europe)</option>
+                    <option value="US-KS-2">US-KS-2 (US)</option>
+                    <option value="US-TX-3">US-TX-3 (US)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="two-col">
+                <label class="field-stack">
+                  <span>Auto-Stop Safety Timer</span>
+                  <select id="rpLeaseSelect" class="select-clean">
+                    <option value="30">30 minutes</option>
+                    <option value="60" selected>60 minutes (Recommended)</option>
+                    <option value="90">90 minutes</option>
+                    <option value="120">2 hours</option>
+                    <option value="180">3 hours</option>
+                  </select>
+                </label>
+                <label class="field-stack">
+                  <span>Disk Size (GB)</span>
+                  <input id="rpDiskInput" type="number" min="60" max="300" step="10" value="100" class="text-clean mono">
+                </label>
+              </div>
+              <label class="toggle-mini">
+                <input id="rpAutoBootCheck" type="checkbox" checked>
+                <span>Automatically prepare MiniMax H3 and connect when ready</span>
+              </label>
+              <div class="cost-preview-bar">
+                <span id="rpCostEstimate" class="mono">Calculating live RunPod pricing…</span>
+                <button id="rpLaunchBtn" class="btn btn-primary">Launch GPU</button>
+              </div>
+            </div>
           </div>
-        </div>
+        </details>
       </div>
 
       <!-- Tab 2: All Image Providers -->
       <div id="drawerTabProviders" class="drawer-body" hidden>
         <div id="providersList" class="provider-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Render Queue Drawer (Inspect, Reorder & Cancel Active/Queued Renders) -->
+  <div id="queueModal" class="modal-backdrop drawer-backdrop" hidden>
+    <div class="drawer-panel">
+      <div class="modal-head">
+        <div>
+          <strong>Render Queue</strong>
+          <div id="queueDrawerSub" class="muted-xs">Reorder upcoming angles or cancel queued renders</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button id="queueClearBtn" type="button" class="btn btn-sm">Clear Finished</button>
+          <button id="closeQueueModalBtn" type="button" class="icon-btn">✕</button>
+        </div>
+      </div>
+      <div class="drawer-body" id="queueDrawerBody">
+        <div id="queueDrawerList" class="queue-drawer-list">
+          <div class="muted-xs">Queue is empty.</div>
+        </div>
       </div>
     </div>
   </div>
