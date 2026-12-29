@@ -1,0 +1,374 @@
+/**
+ * P2 — Transparent Prompt Recipe, Reorderable DNA Blocks & Invariant Inspector (WP-3)
+ *
+ * Mirrors the exact system rules of `thrum_pipeline/playground/prompt_engine.py`:
+ *  1. Exposes explicit `Trait Recipe (Variables Active)` vs `Freeform Override` mode
+ *     so structured DNA variables are NEVER silently bypassed without user intent.
+ *  2. Lets users reorder (◀ / ▶) and toggle individual DNA trait blocks to control
+ *     clause priority, assembling them cleanly on roll or syncing directly.
+ *  3. Displays Locked Photoreal Optics & Rig Pose invariants explicitly so artists
+ *     see which clauses hold photographic skin fidelity and rig alignment.
+ *  4. Detects MiniMax H3 CGI-poison buzzwords (`_H3_POISON_RE`: "photorealistic",
+ *     "hyperrealistic", "3d modelling studio", "skin pores", "unreal engine", "8k uhd")
+ *     and offers a 1-click Clean Buzzwords action.
+ *  5. Translates `<Picture 1..N>` compiler placeholders into human-readable named
+ *     reference cards with thumbnails.
+ */
+
+import { escapeHtml } from './ui-kit.js';
+
+export const H3_POISON_TERMS_RE = /\b(photorealistic|hyper-?realistic|ultra-?realistic|3d\s+model(?:ling)?(?:\s+studio)?|3d\s+render|cgi|unreal\s+engine|octane\s+render|true\s+skin\s+pores|natural\s+skin\s+pores|visible\s+skin\s+pores|8k\s+uhd)\b/gi;
+
+const DEFAULT_BLOCK_ORDER = [
+  'identity',
+  'ancestry_complexion',
+  'build',
+  'face_structure',
+  'eyes',
+  'nose_lips',
+  'distinctive_marks',
+];
+
+const BLOCK_META = {
+  identity: { label: 'Identity & Stature', dnaField: 'gender_presentation' },
+  ancestry_complexion: { label: 'Complexion', dnaField: 'ancestry_complexion' },
+  build: { label: 'Build', dnaField: 'build' },
+  face_structure: { label: 'Face', dnaField: 'face_structure' },
+  eyes: { label: 'Eyes & Brows', dnaField: 'eyes' },
+  nose_lips: { label: 'Nose & Lips', dnaField: 'nose_lips' },
+  distinctive_marks: { label: 'Marks', dnaField: 'distinctive_marks' },
+};
+
+function recipePrefsKey(charId) {
+  return `thrum_recipe_prefs_${charId || 'default'}`;
+}
+
+export function loadRecipePrefs(charId) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(recipePrefsKey(charId)) || '{}');
+    const order = Array.isArray(raw.order)
+      ? [
+        ...raw.order.filter((k) => DEFAULT_BLOCK_ORDER.includes(k)),
+        ...DEFAULT_BLOCK_ORDER.filter((k) => !raw.order.includes(k)),
+      ]
+      : [...DEFAULT_BLOCK_ORDER];
+    const disabled = Array.isArray(raw.disabled) ? raw.disabled : [];
+    return { order, disabled, mode: raw.mode || 'auto' };
+  } catch (_) {
+    return { order: [...DEFAULT_BLOCK_ORDER], disabled: [], mode: 'auto' };
+  }
+}
+
+export function saveRecipePrefs(charId, prefs) {
+  try {
+    localStorage.setItem(recipePrefsKey(charId), JSON.stringify(prefs));
+  } catch (_) {}
+}
+
+export function extractTraitBlocks(proj) {
+  const dna = proj?.dna || {};
+  const values = {};
+
+  const idBits = [];
+  const age = String(dna.age || '').trim();
+  const gender = String(dna.gender_presentation || '').trim();
+  if (age && gender) idBits.push(`${age}-year-old ${gender}`);
+  else if (gender) idBits.push(gender);
+  else if (age) idBits.push(`${age}-year-old adult`);
+  if (dna.height_cm) idBits.push(`${dna.height_cm} cm tall`);
+  values.identity = idBits.join(', ');
+
+  for (const key of DEFAULT_BLOCK_ORDER) {
+    if (key === 'identity') continue;
+    values[key] = String(dna[key] || '').trim();
+  }
+  return values;
+}
+
+export function assembleOrderedTraitProse(proj, prefs = null) {
+  if (!proj) return '';
+  const p = prefs || loadRecipePrefs(proj.id);
+  const vals = extractTraitBlocks(proj);
+  const parts = [];
+  for (const key of p.order) {
+    if (p.disabled.includes(key)) continue;
+    if (vals[key]) parts.push(vals[key]);
+  }
+  return parts.join(', ');
+}
+
+export function detectPoisonBuzzwords(text) {
+  const matches = String(text || '').match(H3_POISON_TERMS_RE) || [];
+  return Array.from(new Set(matches.map((m) => m.toLowerCase())));
+}
+
+export function stripPoisonBuzzwords(text) {
+  return String(text || '')
+    .replace(H3_POISON_TERMS_RE, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/(^,\s*|\s*,\s*$)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Translate raw `<Picture N>` reference bindings from `/compile-prompt` into
+ * human-readable reference pills with optional image thumbnails.
+ */
+export function renderFriendlyBindingsHtml(bindings, { project = null, fileUrlFn = null, guideUrlFn = null } = {}) {
+  if (!Array.isArray(bindings) || !bindings.length) {
+    return '<span class="muted-xs">Text-only generation — no reference images bound to this roll.</span>';
+  }
+  const roleFriendly = {
+    pose: '3D Pose Silhouette Guide',
+    pose_guide: '3D Pose Silhouette Guide',
+    face: 'Identity Face Anchor',
+    face_crop: 'Native 1:1 Face Crop',
+    hero_front: 'Locked Hero Front',
+    body: 'Body Proportion Reference',
+    outfit: 'Wardrobe Reference',
+    hair: 'Hairstyle Reference',
+    parent: 'Previous Step Anchor',
+  };
+  return bindings.map((b, idx) => {
+    const slotNum = b.slot || b.index || (idx + 1);
+    const label = b.label || roleFriendly[b.role] || `Reference ${slotNum}`;
+    let thumbUrl = '';
+    if (project && fileUrlFn && b.relpath) {
+      thumbUrl = fileUrlFn(project.id, b.relpath);
+    } else if (project && guideUrlFn && (b.role === 'pose' || b.role === 'pose_guide')) {
+      thumbUrl = guideUrlFn(project.guide_style || 'auto', b.view_id || 'front');
+    } else if (project && fileUrlFn) {
+      const matchedRef = (project.references || []).find((r) => r.id === b.ref_id || r.label === b.label);
+      if (matchedRef?.relpath) thumbUrl = fileUrlFn(project.id, matchedRef.relpath);
+    }
+    return `
+      <span class="ref-binding-pill" data-tip="Bound to engine slot Picture ${slotNum} (${escapeHtml(b.role || 'reference')})">
+        ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="">` : '<span class="mini-badge accent">Ref</span>'}
+        <strong>Ref ${slotNum}:</strong>
+        <span>${escapeHtml(label)}</span>
+      </span>
+    `;
+  }).join('');
+}
+
+/**
+ * Mount the interactive Transparent Prompt Recipe Header + Reorderable DNA Chips +
+ * Locked Invariants + H3 Buzzword Guard directly above `#positiveInput`.
+ */
+export function mountPromptRecipeBar({
+  containerEl,
+  textareaEl,
+  getProject,
+  getFraming,
+  getDualWear,
+  getPoseLabel,
+  onSyncPromptText,
+  onOpenVariablesTab,
+}) {
+  if (!containerEl) return null;
+
+  containerEl.innerHTML = `
+    <div class="recipe-header-bar">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="seg-group" data-recipe-mode-seg aria-label="Prompt assembly mode">
+          <button type="button" data-rmode="recipe" data-tip="Compose subject automatically from ordered Character Trait blocks below">Trait Recipe</button>
+          <button type="button" data-rmode="override" data-tip="Custom freeform subject prose (bypasses trait blocks while keeping locked optics & pose)">Freeform Override</button>
+        </div>
+        <span class="muted-xs" data-recipe-status-note></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="link-btn" data-recipe-edit-all data-tip="Edit all character trait fields">Edit Traits ↗</button>
+      </div>
+    </div>
+    <div class="recipe-blocks-strip" data-recipe-chips aria-label="Ordered trait blocks and locked invariants"></div>
+    <div class="poison-warning-bar" data-poison-bar hidden>
+      <span data-poison-msg></span>
+      <button type="button" class="btn btn-sm btn-accent" data-poison-clean>Clean CGI Buzzwords</button>
+    </div>
+  `;
+
+  const modeSeg = containerEl.querySelector('[data-recipe-mode-seg]');
+  const statusNote = containerEl.querySelector('[data-recipe-status-note]');
+  const chipsEl = containerEl.querySelector('[data-recipe-chips]');
+  const poisonBar = containerEl.querySelector('[data-poison-bar]');
+  const poisonMsg = containerEl.querySelector('[data-poison-msg]');
+
+  function refresh() {
+    const proj = getProject?.();
+    if (!proj) return;
+    const prefs = loadRecipePrefs(proj.id);
+    const vals = extractTraitBlocks(proj);
+    const filledKeys = prefs.order.filter((k) => Boolean(vals[k]));
+    const assembled = assembleOrderedTraitProse(proj, prefs);
+    const curText = String(textareaEl?.value ?? proj.positive_template ?? '').trim();
+
+    const isOverridden = prefs.mode === 'override'
+      || (prefs.mode === 'auto' && Boolean((proj.positive_template || '').trim()) && curText !== assembled && filledKeys.length > 0);
+    const activeMode = filledKeys.length === 0 ? 'override' : (isOverridden ? 'override' : 'recipe');
+
+    for (const b of modeSeg.querySelectorAll('button[data-rmode]')) {
+      b.classList.toggle('active', b.dataset.rmode === activeMode);
+    }
+
+    if (filledKeys.length === 0) {
+      statusNote.textContent = 'No structured traits filled yet — typing freeform subject.';
+    } else if (activeMode === 'recipe') {
+      statusNote.textContent = `${filledKeys.filter((k) => !prefs.disabled.includes(k)).length}/${filledKeys.length} trait blocks active · Click to toggle, ◀ ▶ to reorder`;
+    } else {
+      statusNote.textContent = `Freeform text overrides ${filledKeys.length} saved traits · Switch to Trait Recipe to re-enable blocks`;
+    }
+
+    // Render reorderable trait chips + locked invariant pills
+    const chipHtml = [];
+    prefs.order.forEach((key) => {
+      const val = vals[key];
+      if (!val) return;
+      const isOff = prefs.disabled.includes(key);
+      const meta = BLOCK_META[key];
+      const activePos = filledKeys.indexOf(key);
+      chipHtml.push(`
+        <div class="recipe-chip ${isOff ? 'is-off' : ''} ${activeMode === 'override' ? 'is-bypassed' : ''}"
+          data-trait-key="${key}"
+          data-tip="${activeMode === 'override' ? 'Currently bypassed by Freeform Override' : (isOff ? 'Muted — click to include in prompt' : 'Active — click to mute, or use arrows to reorder')}: ${escapeHtml(val)}">
+          ${activePos > 0 ? `<button type="button" class="recipe-chip-move" data-move-key="${key}" data-dir="-1" aria-label="Move ${escapeHtml(meta.label)} earlier">◀</button>` : ''}
+          <span class="recipe-chip-k" data-toggle-key="${key}">${escapeHtml(meta.label)}</span>
+          <span class="recipe-chip-v" data-edit-field="${meta.dnaField}">${escapeHtml(val)}</span>
+          ${activePos < filledKeys.length - 1 ? `<button type="button" class="recipe-chip-move" data-move-key="${key}" data-dir="1" aria-label="Move ${escapeHtml(meta.label)} later">▶</button>` : ''}
+        </div>
+      `);
+    });
+
+    // Locked Style & Rig Invariants (always active!)
+    const framing = getFraming?.() || 'full_body';
+    const opticsLabel = framing === 'portrait'
+      ? '105mm f/5.6 Natural Daylight'
+      : (proj.style_preset === 'cinematic_photo' ? '50mm Candid Daylight' : '85mm f/8 Studio Daylight');
+    chipHtml.push(`
+      <span class="recipe-chip is-invariant"
+        data-tip="Locked Photoreal Optics Invariant"
+        data-tip-detail="Enforces real camera focal length and unretouched skin optics automatically — no 'photorealistic' buzzwords needed.">
+        <span aria-hidden="true">🔒</span>
+        <span class="recipe-chip-k">Optics:</span>
+        <span>${escapeHtml(opticsLabel)}</span>
+      </span>
+    `);
+
+    if (framing === 'full_body') {
+      const poseLbl = getPoseLabel?.() || 'Forward-W';
+      const wearLbl = getDualWear?.() || 'Grey + Bare';
+      chipHtml.push(`
+        <span class="recipe-chip is-invariant"
+          data-tip="Locked Rig Pose & Coverage Invariant"
+          data-tip-detail="Keeps arms, stance, and studio coverage calibrated for 10-view turnaround & 3D sculpt fitting.">
+          <span aria-hidden="true">🔒</span>
+          <span class="recipe-chip-k">Rig:</span>
+          <span>${escapeHtml(`${poseLbl} · ${wearLbl}`)}</span>
+        </span>
+      `);
+    }
+
+    chipsEl.innerHTML = chipHtml.join('');
+
+    // Check for CGI poison buzzwords in current textarea
+    const poison = detectPoisonBuzzwords(textareaEl?.value || '');
+    if (poison.length > 0) {
+      poisonBar.hidden = false;
+      poisonMsg.textContent = `Heads-up: "${poison.join('", "')}" triggers plastic CGI shading on MiniMax H3 (and is stripped by the compiler). Locked 85mm/105mm Optics already enforces real photographic skin.`;
+    } else {
+      poisonBar.hidden = true;
+    }
+  }
+
+  modeSeg.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-rmode]');
+    const proj = getProject?.();
+    if (!btn || !proj) return;
+    const prefs = loadRecipePrefs(proj.id);
+    if (btn.dataset.rmode === 'recipe') {
+      prefs.mode = 'recipe';
+      saveRecipePrefs(proj.id, prefs);
+      const assembled = assembleOrderedTraitProse(proj, prefs);
+      await onSyncPromptText?.(assembled, { isTraitRecipe: true });
+    } else {
+      prefs.mode = 'override';
+      saveRecipePrefs(proj.id, prefs);
+      const cur = String(textareaEl?.value || '').trim() || assembleOrderedTraitProse(proj, prefs);
+      await onSyncPromptText?.(cur, { isTraitRecipe: false });
+    }
+    refresh();
+  });
+
+  chipsEl.addEventListener('click', async (e) => {
+    const proj = getProject?.();
+    if (!proj) return;
+    const moveBtn = e.target.closest('[data-move-key]');
+    if (moveBtn) {
+      e.stopPropagation();
+      const key = moveBtn.dataset.moveKey;
+      const dir = Number(moveBtn.dataset.dir);
+      const prefs = loadRecipePrefs(proj.id);
+      const vals = extractTraitBlocks(proj);
+      const visible = prefs.order.filter((k) => Boolean(vals[k]));
+      const visIdx = visible.indexOf(key);
+      const swapKey = visible[visIdx + dir];
+      if (swapKey) {
+        const iA = prefs.order.indexOf(key);
+        const iB = prefs.order.indexOf(swapKey);
+        [prefs.order[iA], prefs.order[iB]] = [prefs.order[iB], prefs.order[iA]];
+        prefs.mode = 'recipe';
+        saveRecipePrefs(proj.id, prefs);
+        await onSyncPromptText?.(assembleOrderedTraitProse(proj, prefs), { isTraitRecipe: true });
+        refresh();
+      }
+      return;
+    }
+
+    const toggleEl = e.target.closest('[data-toggle-key]');
+    if (toggleEl) {
+      const key = toggleEl.dataset.toggleKey;
+      const prefs = loadRecipePrefs(proj.id);
+      if (prefs.disabled.includes(key)) {
+        prefs.disabled = prefs.disabled.filter((k) => k !== key);
+      } else {
+        prefs.disabled.push(key);
+      }
+      prefs.mode = 'recipe';
+      saveRecipePrefs(proj.id, prefs);
+      await onSyncPromptText?.(assembleOrderedTraitProse(proj, prefs), { isTraitRecipe: true });
+      refresh();
+      return;
+    }
+
+    const editEl = e.target.closest('[data-edit-field]');
+    if (editEl) {
+      onOpenVariablesTab?.(editEl.dataset.editField);
+    }
+  });
+
+  containerEl.querySelector('[data-recipe-edit-all]')?.addEventListener('click', () => {
+    onOpenVariablesTab?.();
+  });
+
+  containerEl.querySelector('[data-poison-clean]')?.addEventListener('click', async () => {
+    if (!textareaEl) return;
+    const cleaned = stripPoisonBuzzwords(textareaEl.value);
+    await onSyncPromptText?.(cleaned, { isTraitRecipe: false });
+    refresh();
+  });
+
+  textareaEl?.addEventListener('input', () => {
+    const proj = getProject?.();
+    if (proj) {
+      const prefs = loadRecipePrefs(proj.id);
+      const assembled = assembleOrderedTraitProse(proj, prefs);
+      if (textareaEl.value.trim() && textareaEl.value.trim() !== assembled) {
+        prefs.mode = 'override';
+        saveRecipePrefs(proj.id, prefs);
+      }
+    }
+    refresh();
+  });
+
+  return { refresh };
+}
