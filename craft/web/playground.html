@@ -93,11 +93,11 @@
             <button id="openAllProvidersBtn" type="button" class="link-btn">Configure →</button>
           </div>
           <div id="modelPopoverList" class="model-popover-list"></div>
-          <div class="popover-foot" style="gap:6px;">
-            <button id="popoverRunpodBtn" type="button" class="btn btn-sm flex-1">⚡ Cloud GPU &amp; Spend →</button>
-            <button id="runpodTopPill" type="button" class="compute-pill" data-tip="Open MiniMax H3 Cloud GPU status">
+          <div class="popover-foot">
+            <button id="runpodTopPill" type="button" class="btn btn-sm full-w" data-tip="Manage MiniMax H3 Cloud GPU pod &amp; prepaid balance">
               <span id="runpodTopDot" class="status-dot"></span>
-              <span id="runpodTopLabel">GPU</span>
+              <span>⚡ Cloud GPU · </span>
+              <span id="runpodTopLabel">Status</span>
             </button>
           </div>
         </div>
@@ -227,7 +227,7 @@
           </div>
           <div class="footer-btn-row">
             <button id="rollLookBtn" class="btn btn-primary flex-1">Render Active Look</button>
-            <button id="rollLook2Btn" class="btn">2×</button>
+            <button id="rollLook2Btn" class="btn" aria-label="Render 2 Look variations" data-tip="Render 2 variations of Active Look">2×</button>
           </div>
         </div>
       </div>
@@ -528,8 +528,8 @@
             </div>
             <div class="workbench-topbar-right">
               <button id="wbPinThreadBtn" type="button" class="btn btn-sm" data-tip="Pin this candidate as an iterative Tweak Thread">⇄ Pin Thread</button>
-              <button id="wbPrevCandBtn" type="button" class="btn btn-sm" data-tip="Previous candidate" data-kbd="←">‹</button>
-              <button id="wbNextCandBtn" type="button" class="btn btn-sm" data-tip="Next candidate" data-kbd="→">›</button>
+              <button id="wbPrevCandBtn" type="button" class="btn btn-sm" aria-label="Previous candidate" data-tip="Previous candidate" data-kbd="←">‹</button>
+              <button id="wbNextCandBtn" type="button" class="btn btn-sm" aria-label="Next candidate" data-tip="Next candidate" data-kbd="→">›</button>
               <button id="wbShortlistBtn" type="button" class="btn btn-sm">★ Shortlist</button>
               <button id="wbDeleteBtn" type="button" class="btn btn-sm btn-danger">Delete</button>
               <button id="wbLockBtn" type="button" class="btn btn-ok">★ Lock Identity</button>
@@ -544,20 +544,6 @@
                 <select id="wbBaselineSelect" class="select-clean compact-select" aria-label="Comparison baseline layer"></select>
               </div>
               <div id="wbComparatorMount" style="flex:1;min-height:280px;display:flex;"></div>
-              <div id="wbViewport" hidden>
-                <div id="wbZoomStage" class="wb-zoom-stage">
-                  <div id="wbComparePane" class="wb-compare-pane" hidden>
-                    <img id="wbCompareImg" alt="Comparison layer" draggable="false">
-                    <span id="wbCompareTag" class="turn-split-tag">Reference</span>
-                  </div>
-                  <div class="wb-active-pane">
-                    <img id="wbMainImg" alt="Active candidate take" draggable="false" hidden>
-                    <div id="wbSfwBarsMount"></div>
-                    <div id="wbEmptyMsg" class="empty-inline" hidden></div>
-                  </div>
-                </div>
-                <div id="wbMetaHud" class="canvas-hud"></div>
-              </div>
               <div id="wbFilmstrip" class="wb-filmstrip"></div>
             </div>
 
@@ -629,45 +615,8 @@
         </div>
       </section>
 
-      <!-- STAGE 2: HIGH-RES CONFIRM & 1:1 INSPECT -->
-      <section id="viewConfirm" class="stage-pane" hidden>
-        <div class="stage-subbar">
-          <div class="subbar-left">
-            <div id="confirmCropBtns" class="seg-group compact">
-              <button data-crop="full" class="active">Full</button>
-              <button data-crop="face">Face</button>
-              <button data-crop="eyes">Eyes</button>
-              <button data-crop="hands">Hands</button>
-              <button data-crop="feet">Feet</button>
-            </div>
-            <button id="confirmResetZoom" class="btn btn-sm mono">1.0×</button>
-            <span class="muted-xs">Pinch to zoom · Two-finger swipe or drag to pan · Double-click to zoom</span>
-          </div>
-          <div class="subbar-right">
-            <button id="lockHeroFrontBtn" class="btn btn-ok">★ Lock as Hero Front</button>
-            <button id="goToWardrobeBtn" class="btn">Looks →</button>
-            <button id="skipToTurnaroundBtn" class="btn btn-subtle" title="Skip wardrobe and go straight to hairless 10-point sculpt turnaround">10-Pt Turnaround →</button>
-          </div>
-        </div>
-
-        <div class="confirm-workspace">
-          <div class="confirm-canvas-wrap" id="confirmViewport">
-            <img id="confirmImg" alt="Selected character take" draggable="false" hidden>
-            <div id="confirmEmpty" class="empty-inline">
-              Select a roll from <strong>Concept</strong> or click <strong>Render 2K Confirm</strong> in the left panel to inspect eyes, skin pores, and hands at 1:1.
-            </div>
-            <div id="confirmMetaOverlay" class="canvas-hud" hidden></div>
-          </div>
-
-          <aside class="confirm-sidebar">
-            <span class="section-kicker">SELECTED TAKE</span>
-            <div id="confirmInfoCard" class="info-card muted-xs mt-6">No take selected yet.</div>
-
-            <span class="section-kicker mt-12" style="display:block;">RECENT TAKES</span>
-            <div id="confirmStrip" class="mini-thumb-grid mt-6"></div>
-          </aside>
-        </div>
-      </section>
+      <!-- STAGE 2: CONSOLIDATED INTO DOCKED CANDIDATE WORKBENCH (#viewExplore) -->
+      <section id="viewConfirm" class="stage-pane" hidden></section>
 
       <!-- STAGE 3: LOOKS (WARDROBE & HAIR GALLERY + P1 COMPARATOR) -->
       <section id="viewWardrobe" class="stage-pane" hidden>
@@ -711,28 +660,13 @@
             </div>
 
             <div id="turnComparatorMount" style="flex:1;min-height:360px;display:flex;"></div>
-            <div class="turntable-viewport" id="turntableViewport" hidden>
-              <div id="turnZoomStage" class="turn-zoom-stage">
-                <div id="turnHeroSplit" class="turn-hero-split" hidden>
-                  <img id="turnHeroSplitImg" class="turn-img" alt="Locked Hero Master" draggable="false">
-                  <span class="turn-split-tag">Hero Master</span>
-                </div>
-                <div class="turn-active-pane">
-                  <img id="turnMainImg" class="turn-img" alt="Turntable angle" draggable="false" hidden>
-                  <img id="turnGuideOverlay" class="turn-guide-overlay" alt="" draggable="false" hidden>
-                  <div id="turnEmptyMsg" class="empty-inline"></div>
-                </div>
-              </div>
-              <button id="turnZoomResetBtn" type="button" class="inspect-zoom-pill">1.0×</button>
-              <div id="turnHud" class="canvas-hud"></div>
-            </div>
 
             <div class="turntable-foot">
               <div class="orbit-bar">
                 <div class="orbit-nav-group">
-                  <button id="orbitPrevBtn" type="button" class="btn btn-sm" data-tip="Previous turnaround angle" data-kbd="←">◀</button>
+                  <button id="orbitPrevBtn" type="button" class="btn btn-sm" aria-label="Previous turnaround angle" data-tip="Previous turnaround angle" data-kbd="←">◀</button>
                   <span id="orbitPosLabel" class="mono muted-xs">Front 0° · 1/8</span>
-                  <button id="orbitNextBtn" type="button" class="btn btn-sm" data-tip="Next turnaround angle" data-kbd="→">▶</button>
+                  <button id="orbitNextBtn" type="button" class="btn btn-sm" aria-label="Next turnaround angle" data-tip="Next turnaround angle" data-kbd="→">▶</button>
                 </div>
                 <div class="orbit-pitch-group">
                   <button id="orbitAboveBtn" type="button" class="btn btn-sm">Above +28°</button>
@@ -778,7 +712,7 @@
           <strong>Casting Studio Settings</strong>
           <span class="muted-xs">Character variables, reference images, pose guide &amp; negative prompt</span>
         </div>
-        <button id="closeCastingToolsBtn" type="button" class="btn-icon">✕</button>
+        <button id="closeCastingToolsBtn" type="button" class="btn-icon" aria-label="Close Casting Studio Settings" data-tip="Close drawer" data-kbd="Esc">✕</button>
       </div>
       <div class="drawer-tabs">
         <button data-tools-tab="dna" class="drawer-tab active">Variables</button>
@@ -936,7 +870,7 @@
           <button id="inspectPromoteConfirmBtn" class="btn btn-sm btn-accent">↗ High-Res</button>
           <button id="inspectHeroBtn" class="btn btn-sm btn-ok">★ Set Hero Front</button>
           <button id="inspectDeleteBtn" class="btn btn-sm btn-danger">Delete</button>
-          <button id="closeInspectBtn" class="btn-icon">✕</button>
+          <button id="closeInspectBtn" type="button" class="btn-icon" aria-label="Close Inspect Roll" data-tip="Close" data-kbd="Esc">✕</button>
         </div>
       </div>
       <div class="inspect-body">
@@ -992,7 +926,7 @@
           <strong>Side-by-Side Comparison</strong>
           <span class="muted-xs">Pick a winner to lock its seed and take it to High-Res</span>
         </div>
-        <button id="closeCompareBtn" class="btn-icon">✕</button>
+        <button id="closeCompareBtn" type="button" class="btn-icon" aria-label="Close Comparison" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
       <div id="compareModalBody" class="compare-grid"></div>
     </div>
@@ -1006,7 +940,7 @@
           <strong>New Character</strong>
           <span class="muted-xs">Create a new character in your studio library</span>
         </div>
-        <button id="closeNewCharBtn" class="btn-icon">✕</button>
+        <button id="closeNewCharBtn" type="button" class="btn-icon" aria-label="Close New Character" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
       <div class="modal-body">
         <label class="field-stack">
@@ -1040,7 +974,7 @@
           <strong id="newVersionModalTitle">New Version</strong>
           <span class="muted-xs">Save a separate take or branch your current work without overwriting it</span>
         </div>
-        <button id="closeNewVersionBtn" class="btn-icon">✕</button>
+        <button id="closeNewVersionBtn" type="button" class="btn-icon" aria-label="Close New Version" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
       <div class="modal-body">
         <label class="field-stack">
@@ -1079,7 +1013,7 @@
           <strong>Cloud GPU &amp; Image Models</strong>
           <span class="muted-xs">One-click RunPod GPU for MiniMax H3, or configure other image models</span>
         </div>
-        <button id="closeProvidersBtn" class="btn-icon">✕</button>
+        <button id="closeProvidersBtn" type="button" class="btn-icon" aria-label="Close Cloud GPU &amp; Models" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
 
       <div class="drawer-tabs">
@@ -1241,7 +1175,7 @@
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           <button id="queueClearBtn" type="button" class="btn btn-sm">Clear Finished</button>
-          <button id="closeQueueModalBtn" type="button" class="icon-btn">✕</button>
+          <button id="closeQueueModalBtn" type="button" class="icon-btn" aria-label="Close Render Queue" data-tip="Close" data-kbd="Esc">✕</button>
         </div>
       </div>
       <div class="drawer-body" id="queueDrawerBody">

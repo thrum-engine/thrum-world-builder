@@ -68,6 +68,10 @@
   --radius-lg: 14px;
   --topbar-h: 48px;
   --rail-w: 304px;
+  --z-popover: 60;
+  --z-modal: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
 }
 
 html[data-theme="dark"] {
@@ -2167,7 +2171,7 @@ html[data-theme="dark"] .turn-guide-overlay { mix-blend-mode: screen; }
   border-radius: var(--radius);
   box-shadow: var(--shadow-pop);
   overflow: hidden;
-  z-index: 95;
+  z-index: var(--z-popover);
 }
 .popover-head, .popover-foot {
   display: flex;
@@ -2213,7 +2217,7 @@ html[data-theme="dark"] .turn-guide-overlay { mix-blend-mode: screen; }
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 130;
+  z-index: var(--z-modal);
   padding: 16px;
 }
 .drawer-backdrop { justify-content: flex-end; padding: 0; }
@@ -2415,7 +2419,7 @@ html[data-theme="dark"] .turn-guide-overlay { mix-blend-mode: screen; }
 /* Instant Accessible Tooltip (role="tooltip", ~110ms hover + :focus-visible) */
 .studio-tooltip {
   position: fixed;
-  z-index: 260;
+  z-index: var(--z-tooltip);
   max-width: 310px;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
@@ -2461,7 +2465,7 @@ html[data-theme="dark"] .turn-guide-overlay { mix-blend-mode: screen; }
   position: fixed;
   bottom: 16px;
   right: 16px;
-  z-index: 240;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 8px;

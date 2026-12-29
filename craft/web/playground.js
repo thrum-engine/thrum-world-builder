@@ -86,20 +86,14 @@ const state = {
   activeTurnView: 'front',
   turnChannel: 'photo', // photo | normal | depth | guide
   guideOpacity: 0,
-  confirmZoom: 1,
-  confirmPan: { x: 0, y: 0 },
   inspectZoom: 1,
   inspectPan: { x: 0, y: 0 },
-  turnZoom: 1,
-  turnPan: { x: 0, y: 0 },
   activeCandidateId: null,
   wbView: 'front',
   wbLayer: 'studio_grey',
   wbCompare: false,
   wbMaximized: false,
   wbBaselineKey: 'auto',
-  wbZoom: 1,
-  wbPan: { x: 0, y: 0 },
   librarySearch: '',
   libraryFilter: 'all',
   rangeAnchorGroupKey: null,
@@ -2343,79 +2337,7 @@ function openCompareModal() {
 }
 
 function renderConfirm() {
-  const proj = state.project;
-  if (!proj) return;
-  const g = getGen(state.selectedGenId) || getGen(proj.hero_front_id) || proj.generations.slice().reverse()[0] || null;
-  state.selectedGenId = g?.id || null;
-
-  const img = $('#confirmImg');
-  const empty = $('#confirmEmpty');
-  const hud = $('#confirmMetaOverlay');
-
-  if (!g) {
-    img.hidden = true;
-    hud.hidden = true;
-    empty.hidden = false;
-    $('#confirmInfoCard').textContent = 'No take selected yet. Roll a draft in Explore or click Render 2K Confirm.';
-  } else {
-    img.hidden = false;
-    hud.hidden = false;
-    empty.hidden = true;
-    img.src = fileUrl(proj.id, g.image_relpath);
-    applyConfirmTransform();
-    const isHero = proj.hero_front_id === g.id;
-    hud.textContent = `${g.width}×${g.height} · ${g.provider} · Seed ${g.seed} · ${Math.round(state.confirmZoom * 100)}%`;
-    $('#lockHeroFrontBtn').textContent = isHero ? '✓ Locked as Hero Front' : '★ Lock as Hero Front';
-    $('#confirmInfoCard').innerHTML = `
-      <div><strong>${g.stage.toUpperCase()}</strong> · ${g.framing.replace('_', ' ')} · ${g.quality_tier}</div>
-      <div class="mono" style="margin-top:4px;">Seed: ${g.seed} · ${g.width}×${g.height}</div>
-      <div>Model: ${g.model}</div>
-      <div>Time: ${g.duration_s}s · Pose: ${g.pose_preset}</div>
-      ${g.prompt ? `<div class="muted-xs" style="margin-top:6px;line-height:1.4;max-height:96px;overflow-y:auto;">${escapeHtml(g.prompt)}</div>` : ''}
-    `;
-  }
-
-  const strip = $('#confirmStrip');
-  strip.innerHTML = '';
-  const candidates = proj.generations
-    .filter((x) => x.stage !== 'turnaround')
-    .slice()
-    .reverse()
-    .slice(0, 12);
-  for (const item of candidates) {
-    const div = document.createElement('div');
-    div.className = `mini-thumb ${item.id === state.selectedGenId ? 'active' : ''}`;
-    div.innerHTML = `<img src="${fileUrl(proj.id, item.image_relpath)}" alt="">`;
-    div.addEventListener('click', () => {
-      state.selectedGenId = item.id;
-      resetConfirmZoom();
-      syncStudioUrl({ push: false });
-      renderConfirm();
-    });
-    strip.appendChild(div);
-  }
-}
-
-function applyConfirmTransform() {
-  const img = $('#confirmImg');
-  img.style.transform = `translate(${state.confirmPan.x}px, ${state.confirmPan.y}px) scale(${state.confirmZoom})`;
-  $('#confirmResetZoom').textContent = `${state.confirmZoom.toFixed(1)}×`;
-}
-
-function resetConfirmZoom() {
-  state.confirmZoom = 1;
-  state.confirmPan = { x: 0, y: 0 };
-  applyConfirmTransform();
-}
-
-function setConfirmCrop(crop) {
-  for (const b of $$('#confirmCropBtns button')) b.classList.toggle('active', b.dataset.crop === crop);
-  if (crop === 'full') resetConfirmZoom();
-  else if (crop === 'face') { state.confirmZoom = 2.8; state.confirmPan = { x: 0, y: 240 }; }
-  else if (crop === 'eyes') { state.confirmZoom = 4.6; state.confirmPan = { x: 0, y: 420 }; }
-  else if (crop === 'hands') { state.confirmZoom = 2.4; state.confirmPan = { x: 0, y: 40 }; }
-  else if (crop === 'feet') { state.confirmZoom = 2.8; state.confirmPan = { x: 0, y: -320 }; }
-  applyConfirmTransform();
+  // Consolidated into Side-by-Side Docked Candidate Workbench + P1 Comparator
 }
 
 function renderWardrobe() {
@@ -2477,28 +2399,65 @@ function renderWardrobe() {
   }
 
   const grid = $('#wardrobeGrid');
-  const wItems = proj.generations.filter((g) => g.stage === 'wardrobe').slice().reverse();
+  const wItems = proj.generations.filter((g) => g.stage === 'wardrobe' && !state.hiddenGenIds.has(g.id)).slice().reverse();
+  const cmpWrap = $('#wardrobeComparatorWrap');
+  const cmpToggle = $('#wardrobeToggleCompareBtn');
+  if (cmpToggle) {
+    cmpToggle.classList.toggle('btn-accent', state.wardrobeCompareOpen);
+  }
+  if (cmpWrap) {
+    const showCmp = Boolean(state.wardrobeCompareOpen && wItems.length > 0);
+    cmpWrap.hidden = !showCmp;
+    if (showCmp && wardrobeComparator) {
+      const selLookGen = wItems.find((g) => g.id === state.wardrobeSelectedGenId) || wItems[0];
+      state.wardrobeSelectedGenId = selLookGen?.id || null;
+      const locked = getLockedCandidate(proj);
+      const heroGen = (locked ? getCandidateDisplayGen(locked, { view: 'front' }) : null) || getGen(proj.hero_front_id);
+      const lkName = proj.looks.find((l) => l.id === selLookGen.look_id)?.name || 'Active Look';
+      wardrobeComparator.setPair(
+        heroGen ? {
+          id: heroGen.id,
+          src: fileUrl(proj.id, heroGen.image_relpath),
+          label: `Base Identity · Seed ${heroGen.seed}`,
+          sub: `${heroGen.width}×${heroGen.height}`,
+          sfwHtml: sfwBarsHtml(heroGen),
+        } : null,
+        {
+          id: selLookGen.id,
+          src: fileUrl(proj.id, selLookGen.image_relpath),
+          label: `Look · ${lkName}`,
+          sub: `Seed ${selLookGen.seed} · ${selLookGen.width}×${selLookGen.height}`,
+          sfwHtml: sfwBarsHtml(selLookGen),
+        }
+      );
+    }
+  }
+
   grid.innerHTML = '';
   if (!wItems.length) {
-    grid.innerHTML = '<div class="empty-inline" style="grid-column:1/-1;">Click <strong>Render Active Look</strong> in the left studio rail to test hairstyles, colors, and outfits on your locked character.</div>';
+    grid.innerHTML = '<div class="empty-inline" style="grid-column:1/-1;">Click <strong>Render Active Look</strong> in the left studio rail to test hairstyles, colours, and outfits on your locked character.</div>';
     return;
   }
   for (const g of wItems) {
     const lkName = proj.looks.find((l) => l.id === g.look_id)?.name || 'Look';
+    const isCmpSel = state.wardrobeCompareOpen && g.id === state.wardrobeSelectedGenId;
     const card = document.createElement('div');
-    card.className = 'roll-card';
+    card.className = `roll-card ${isCmpSel ? 'is-wb-selected' : ''}`;
     card.innerHTML = `
       <div class="roll-thumb-wrap" data-inspect="${g.id}">
-        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${lkName}" loading="lazy">
+        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lkName)}" loading="lazy">
       </div>
       <div class="roll-foot">
         <div class="roll-foot-top">
-          <strong class="roll-foot-title" title="${lkName}">${lkName}</strong>
+          <strong class="roll-foot-title" data-tip="${escapeHtml(lkName)}">${escapeHtml(lkName)}</strong>
           <span class="muted-xs mono">${g.width}×${g.height}</span>
         </div>
         <div class="roll-foot-bot">
           <span class="muted-xs mono">Seed ${g.seed}</span>
-          <button class="tiny-btn ${g.starred ? 'starred' : ''}" data-star="${g.id}">★</button>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="tiny-btn" data-cmp-look="${g.id}" data-tip="Compare this Look against Locked Hero Identity">⇄</button>
+            <button type="button" class="tiny-btn ${g.starred ? 'starred' : ''}" data-star="${g.id}" data-tip="Shortlist Look">★</button>
+          </div>
         </div>
       </div>
     `;
@@ -2506,6 +2465,13 @@ function renderWardrobe() {
   }
   for (const el of $$('#wardrobeGrid [data-inspect]')) {
     el.addEventListener('click', () => openInspectModal(el.dataset.inspect));
+  }
+  for (const btn of $$('#wardrobeGrid [data-cmp-look]')) {
+    btn.addEventListener('click', () => {
+      state.wardrobeSelectedGenId = btn.dataset.cmpLook;
+      state.wardrobeCompareOpen = true;
+      renderWardrobe();
+    });
   }
   for (const btn of $$('#wardrobeGrid [data-star]')) {
     btn.addEventListener('click', async () => {
@@ -2563,27 +2529,46 @@ function renderTurnaround() {
   else if (state.turnChannel === 'depth' && vmaps.depth) mainSrc = fileUrl(proj.id, vmaps.depth);
   else if (state.turnChannel === 'photo' && rec) mainSrc = fileUrl(proj.id, rec.image_relpath);
 
-  if (mainSrc) {
-    mainImg.src = mainSrc;
-    mainImg.hidden = false;
-    emptyMsg.hidden = true;
-  } else {
-    mainImg.hidden = true;
-    emptyMsg.hidden = false;
-  }
+  const cmpTargetSel = $('#turnCompareTargetSelect');
+  if (cmpTargetSel) cmpTargetSel.value = state.turnCompareTarget || 'none';
 
-  if (state.guideOpacity > 0 && state.turnChannel !== 'guide') {
-    guideOv.src = guideUrl(proj.guide_style, curSpec.id);
-    guideOv.style.opacity = String(state.guideOpacity / 100);
-    guideOv.hidden = false;
-  } else {
-    guideOv.hidden = true;
-  }
+  // Mount Shared P1 Registered Comparator in Turnaround Loupe
+  if (turnComparator) {
+    const decodedQc = rec?.qc ? formatTurnaroundMetricBadge(rec.qc) : null;
+    const chNames = { photo: 'Photo', normal: 'Normal Map', depth: 'Depth Map', guide: '3D Pose Guide' };
+    const itemB = mainSrc ? {
+      id: rec?.id || `${curSpec.id}:${state.turnChannel}`,
+      src: mainSrc,
+      label: `${curSpec.short_label} (${chNames[state.turnChannel] || state.turnChannel})`,
+      sub: rec
+        ? `${rec.width}×${rec.height} · Seed ${rec.seed}${decodedQc ? ` · ${decodedQc.label}` : ''}`
+        : `${curSpec.label} Reference Guide`,
+      sfwHtml: (rec && state.turnChannel === 'photo') ? sfwBarsHtml(rec) : '',
+    } : null;
 
-  const tv = $('#turntableViewport');
-  tv.querySelectorAll('.sfw-bars, .turn-viewport-busy').forEach((el) => el.remove());
-  if (rec && state.turnChannel === 'photo' && isSensitiveGen(rec)) {
-    tv.insertAdjacentHTML('beforeend', sfwBarsHtml(rec));
+    let itemA = null;
+    if (itemB && state.turnCompareTarget === 'guide') {
+      itemA = {
+        id: `guide:${curSpec.id}`,
+        src: guideUrl(proj.guide_style, curSpec.id),
+        label: `3D Pose Guide · ${curSpec.short_label}`,
+        sub: 'Standard MakeHuman rig camera silhouette',
+        sfwHtml: '',
+      };
+    } else if (itemB && state.turnCompareTarget === 'hero') {
+      const locked = getLockedCandidate(proj);
+      const hGen = heroGen || (locked ? getCandidateDisplayGen(locked, { view: 'front' }) : null) || (slots.front ? getGen(slots.front) : null);
+      if (hGen) {
+        itemA = {
+          id: hGen.id,
+          src: fileUrl(proj.id, hGen.image_relpath),
+          label: `Hero Front (0°) · Seed ${hGen.seed}`,
+          sub: `${hGen.width}×${hGen.height}`,
+          sfwHtml: sfwBarsHtml(hGen),
+        };
+      }
+    }
+    turnComparator.setPair(itemA, itemB);
   }
 
   // Live rendering status for Stage 4 (sidebar banner + active tile overlays + main viewport pill)
@@ -2647,10 +2632,12 @@ function renderTurnaround() {
   }
   renderTurnQueueInline();
 
-  const qcText = rec?.qc ? ` · IoU ${rec.qc.aligned_iou} ${rec.qc.passed ? '✓' : '⚠'}` : '';
-  hud.textContent = rec
-    ? `${curSpec.short_label} · ${rec.width}×${rec.height} · Seed ${rec.seed}${qcText}`
-    : `${curSpec.short_label} · Pending`;
+  const decodedCurQc = rec?.qc ? formatTurnaroundMetricBadge(rec.qc) : null;
+  if (hud) {
+    hud.textContent = rec
+      ? `${curSpec.short_label} · ${rec.width}×${rec.height} · Seed ${rec.seed}${decodedCurQc ? ` · ${decodedCurQc.label}` : ''}`
+      : `${curSpec.short_label} · Pending`;
+  }
 
   const grid = $('#turnGrid');
   grid.innerHTML = '';
@@ -2661,15 +2648,18 @@ function renderTurnaround() {
     const isQueued = !isNowRendering && pendingViews.has(v.id);
     const tile = document.createElement('div');
     tile.className = `turn-tile ${v.id === state.activeTurnView ? 'active' : ''} ${isNowRendering ? 'is-rendering' : ''}`;
-    let qcBadge = `<span class="qc-dot wait">W${v.wave}</span>`;
+    let qcBadge = `<span class="qc-dot wait" data-tip="Wave ${v.wave} angle — not rendered yet">Wave ${v.wave}</span>`;
     if (isNowRendering) {
-      qcBadge = '<span class="qc-dot wait">…</span>';
+      qcBadge = '<span class="qc-dot wait">Rendering…</span>';
     } else if (vrec?.qc) {
-      const iouNum = Number(vrec.qc.aligned_iou);
-      const iouShort = iouNum >= 0.995 ? '1.0' : iouNum.toFixed(2).replace(/^0/, '');
-      qcBadge = `<span class="qc-dot ${vrec.qc.passed ? 'pass' : 'warn'}" title="Silhouette IoU ${iouNum.toFixed(2)}">${vrec.qc.passed ? '✓' : '⚠'}${iouShort}</span>`;
+      const m = formatTurnaroundMetricBadge(vrec.qc);
+      if (m) {
+        qcBadge = `<span class="qc-dot ${m.cls}" tabindex="0" data-tip="${escapeHtml(m.tip)}" data-tip-detail="${escapeHtml(m.detail)}">${escapeHtml(m.label)}</span>`;
+      } else {
+        qcBadge = '<span class="qc-dot pass">Ready</span>';
+      }
     } else if (vrec) {
-      qcBadge = '<span class="qc-dot pass">✓</span>';
+      qcBadge = '<span class="qc-dot pass">Ready</span>';
     }
     const busyOverlay = isNowRendering
       ? '<div class="turn-tile-overlay"><span class="spinner"></span><span>Rendering…</span></div>'
@@ -2762,6 +2752,7 @@ function switchStage(stage, { pushUrl = true } = {}) {
   if (stage === 'confirm') renderConfirm();
   if (stage === 'wardrobe') renderWardrobe();
   if (stage === 'turnaround') renderTurnaround();
+  if (stage === 'sculpt') sculptController?.render?.();
   if (stage === 'handoff') renderHandoff();
   if ($('#compiledDetails')?.open) refreshCompiledPrompt();
 }
@@ -3337,9 +3328,11 @@ async function refreshCompiledPrompt() {
     });
     $('#compiledText').textContent = res.positive + (res.negative ? `\n\n[NEGATIVE]\n${res.negative}` : '');
     $('#compiledWarnings').textContent = (res.warnings || []).join(' ');
-    $('#compiledBindings').innerHTML = (res.reference_bindings || []).map(
-      (b, idx) => `<span class="mini-badge accent">#${idx + 1} ${b.role}: ${b.label}</span>`
-    ).join('');
+    $('#compiledBindings').innerHTML = renderFriendlyBindingsHtml(res.reference_bindings, {
+      project: state.project,
+      fileUrlFn: fileUrl,
+      guideUrlFn: guideUrl,
+    });
   } catch (err) {
     $('#compiledText').textContent = `Preview error: ${err.message}`;
   }
@@ -3363,9 +3356,11 @@ async function refreshTurnCompiledPrompt() {
       }),
     });
     $('#turnCompiledText').textContent = res.positive + (res.negative ? `\n\n[NEGATIVE]\n${res.negative}` : '');
-    $('#turnCompiledBindings').innerHTML = (res.reference_bindings || []).map(
-      (b, idx) => `<span class="mini-badge accent">#${idx + 1} ${b.role}: ${b.label}</span>`
-    ).join('');
+    $('#turnCompiledBindings').innerHTML = renderFriendlyBindingsHtml(res.reference_bindings, {
+      project: state.project,
+      fileUrlFn: fileUrl,
+      guideUrlFn: guideUrl,
+    });
   } catch (err) {
     $('#turnCompiledText').textContent = `Preview error: ${err.message}`;
   }
@@ -4000,7 +3995,13 @@ function renderRunpodUI(ov) {
     });
     hero.querySelector('[data-hero-terminate]')?.addEventListener('click', async (e) => {
       const pid = e.currentTarget.dataset.heroTerminate;
-      if (!window.confirm('Shut down and delete this GPU pod completely ($0.00/hr)? Your characters and images are saved locally and unaffected.')) return;
+      const ok = await confirmActionModal({
+        title: 'Shut Down Cloud GPU Pod?',
+        body: 'This will terminate the cloud pod completely ($0.00/hr). Your characters and generated images are saved locally and unaffected.',
+        confirmLabel: 'Shut Down GPU',
+        danger: true,
+      });
+      if (!ok) return;
       hero.className = 'gpu-hero-card is-busy';
       hero.innerHTML = `
         <div class="gpu-hero-top"><div class="gpu-hero-title"><span class="spinner"></span><span>Shutting down GPU…</span></div></div>
@@ -4023,7 +4024,12 @@ function renderRunpodUI(ov) {
     hero.querySelector('[data-hero-switch]')?.addEventListener('click', async (e) => {
       const nextTier = e.currentTarget.dataset.heroSwitch;
       const tierName = nextTier === 'fast_80gb' ? 'Fast 80 GB (A100 · ~$2.09/hr)' : 'Budget 48 GB (from $0.59/hr)';
-      if (!window.confirm(`Shut down your current GPU and switch to ${tierName}?`)) return;
+      const ok = await confirmActionModal({
+        title: 'Switch Cloud GPU Tier?',
+        body: `Shut down your current GPU pod and launch ${tierName}?`,
+        confirmLabel: `Switch to ${nextTier === 'fast_80gb' ? '80 GB' : '48 GB'}`,
+      });
+      if (!ok) return;
       hero.className = 'gpu-hero-card is-busy';
       hero.innerHTML = `
         <div class="gpu-hero-top"><div class="gpu-hero-title"><span class="spinner"></span><span>Switching to ${tierName}…</span></div></div>
@@ -4120,8 +4126,14 @@ function renderRunpodUI(ov) {
     b.addEventListener('click', async () => {
       const act = b.dataset.rpAct;
       const pid = b.dataset.rpId;
-      if (act === 'terminate' && !window.confirm(`Permanently terminate pod ${pid}? Its disk will be deleted and billing will stop.`)) {
-        return;
+      if (act === 'terminate') {
+        const ok = await confirmActionModal({
+          title: `Terminate Pod ${pid}?`,
+          body: 'Its temporary cloud disk will be deleted and all RunPod billing for this pod will stop.',
+          confirmLabel: 'Terminate Pod',
+          danger: true,
+        });
+        if (!ok) return;
       }
       const lease = Number($('#rpLeaseSelect').value) || 60;
       try {
@@ -4324,7 +4336,13 @@ function bindEvents() {
     if (!state.project) return;
     const verLabel = state.project.version_label || 'v1';
     const charName = state.project.character_name || state.project.title;
-    if (!window.confirm(`Delete "${charName} (${verLabel})" and all its rolls permanently?`)) return;
+    const ok = await confirmActionModal({
+      title: `Delete ${charName} (${verLabel})?`,
+      body: `This will permanently remove "${charName} (${verLabel})" and all of its generated rolls from disk.`,
+      confirmLabel: 'Delete Character Version',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const deadId = state.project.id;
       const groupId = state.project.character_group || state.project.id;
@@ -4352,9 +4370,9 @@ function bindEvents() {
     if (!e.target.closest('.model-switcher-wrap')) toggleModelPopover(false);
   });
   $('#openAllProvidersBtn').addEventListener('click', () => openProvidersDrawer('providers'));
-  $('#popoverRunpodBtn').addEventListener('click', () => openProvidersDrawer('runpod'));
-  $('#runpodTopPill').addEventListener('click', () => openProvidersDrawer('runpod'));
-  $('#skipToTurnaroundBtn').addEventListener('click', () => switchStage('turnaround'));
+  $('#popoverRunpodBtn')?.addEventListener('click', () => openProvidersDrawer('runpod'));
+  $('#runpodTopPill')?.addEventListener('click', () => openProvidersDrawer('runpod'));
+  $('#skipToTurnaroundBtn')?.addEventListener('click', () => switchStage('turnaround'));
 
   // Providers & RunPod Drawer (click X or dimmed backdrop to close)
   const closeProvidersDrawer = () => {
@@ -4412,7 +4430,12 @@ function bindEvents() {
     const gpuInfo = (state.runpodCatalog?.gpus || []).find((x) => x.id === gpuId);
     const needsExplicit = gpuInfo?.approval === 'explicit';
     const warnLine = needsExplicit ? '\n\n⚠️ PREMIUM / EXPERIMENTAL GPU — EXPLICIT APPROVAL REQUIRED.' : '';
-    if (!window.confirm(`Rent a billable RunPod GPU?${warnLine}\n\n${gpuId} in ${dcId}\n${est}\n\nPod will automatically stop after ${leaseMin} min.`)) {
+    const ok = await confirmActionModal({
+      title: 'Launch Billable RunPod GPU?',
+      body: `${gpuId} in ${dcId}\n${est}${warnLine}\n\nPod will automatically stop after ${leaseMin} min.`,
+      confirmLabel: 'Launch GPU Pod',
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -4733,10 +4756,9 @@ function bindEvents() {
     state.selectedRollIds = [];
     renderExplore();
   });
-  $('#bulkDeleteBtn').addEventListener('click', async () => {
+  $('#bulkDeleteBtn').addEventListener('click', () => {
     const picked = [...state.selectedRollIds];
     if (!picked.length || !state.project) return;
-    // Expand any paired cards so both SFW & Bare layers are removed together
     const idsSet = new Set();
     for (const gid of picked) {
       const grp = findPairGroupForGen(gid);
@@ -4744,24 +4766,34 @@ function bindEvents() {
       else idsSet.add(gid);
     }
     const ids = Array.from(idsSet);
-    if (!window.confirm(`Delete ${picked.length} selected roll${picked.length === 1 ? '' : 's'} permanently?`)) return;
-    const btn = $('#bulkDeleteBtn');
-    btn.disabled = true;
-    btn.textContent = `Deleting ${picked.length}…`;
-    let deleted = 0;
-    for (const gid of ids) {
-      try {
-        await api(`/api/projects/${encodeURIComponent(state.project.id)}/generations/${encodeURIComponent(gid)}`, { method: 'DELETE' });
-        deleted += 1;
-      } catch (_) {}
-    }
-    state.selectedRollIds = [];
-    state.selectMode = false;
-    state.project = await api(`/api/projects/${encodeURIComponent(state.project.id)}`);
-    if (ids.includes(state.selectedGenId)) state.selectedGenId = null;
-    await refreshProjectsList();
-    renderAll();
-    toast(`Deleted ${picked.length} roll${picked.length === 1 ? '' : 's'}`, 'ok');
+    const projId = state.project.id;
+    runUndoableAction({
+      message: `Deleted ${picked.length} selected roll${picked.length === 1 ? '' : 's'}`,
+      applyOptimistic: () => {
+        ids.forEach((id) => state.hiddenGenIds.add(id));
+        state.selectedRollIds = [];
+        state.selectMode = false;
+        if (ids.includes(state.selectedGenId)) state.selectedGenId = null;
+        renderAll();
+      },
+      rollbackOptimistic: () => {
+        ids.forEach((id) => state.hiddenGenIds.delete(id));
+        renderAll();
+      },
+      commitAction: async () => {
+        for (const gid of ids) {
+          try {
+            await api(`/api/projects/${encodeURIComponent(projId)}/generations/${encodeURIComponent(gid)}`, { method: 'DELETE' });
+          } catch (_) {}
+          state.hiddenGenIds.delete(gid);
+        }
+        if (state.project?.id === projId) {
+          state.project = await api(`/api/projects/${encodeURIComponent(projId)}`);
+          await refreshProjectsList();
+          renderAll();
+        }
+      },
+    });
   });
 
   $('#compareModeBtn').addEventListener('click', () => {
@@ -4781,7 +4813,7 @@ function bindEvents() {
   $('#openCompareNowBtn').addEventListener('click', openCompareModal);
   $('#closeCompareBtn').addEventListener('click', () => { $('#compareModal').hidden = true; });
 
-  // Stage 2: Confirm High-Res & Zoom/Pan
+  // Stage 2: High-res promotion (consolidated into Workbench; legacy buttons guarded)
   const runConfirm = (tier) => runGeneration({
     stage: 'confirm',
     framing: state.framing,
@@ -4797,96 +4829,8 @@ function bindEvents() {
     custom_positive: $('#positiveInput').value,
     custom_negative: $('#negativeInput').value,
   });
-  $('#confirm2kBtn').addEventListener('click', () => runConfirm('confirm'));
-  $('#confirm4kBtn').addEventListener('click', () => runConfirm('master'));
-  $('#confirmResetZoom').addEventListener('click', resetConfirmZoom);
-  for (const b of $$('#confirmCropBtns button')) {
-    b.addEventListener('click', () => setConfirmCrop(b.dataset.crop));
-  }
-  $('#lockHeroFrontBtn').addEventListener('click', async () => {
-    if (!state.selectedGenId) return toast('Select or render a take first', 'err');
-    await patchGeneration(state.selectedGenId, { pin_hero_front: true });
-    toast('Locked Hero Front & seed!', 'ok');
-  });
-  $('#goToWardrobeBtn').addEventListener('click', () => switchStage('wardrobe'));
-
-  const cv = $('#confirmViewport');
-  let draggingConfirm = false;
-  let dragStart = { x: 0, y: 0 };
-
-  const zoomAtPoint = (nextZoom, clientX, clientY) => {
-    const clamped = Math.max(0.5, Math.min(8, nextZoom));
-    const rect = cv.getBoundingClientRect();
-    const cx = clientX - (rect.left + rect.width / 2);
-    const cy = clientY - (rect.top + rect.height / 2);
-    const ratio = clamped / state.confirmZoom;
-    state.confirmPan = {
-      x: cx - (cx - state.confirmPan.x) * ratio,
-      y: cy - (cy - state.confirmPan.y) * ratio,
-    };
-    state.confirmZoom = clamped;
-    applyConfirmTransform();
-  };
-
-  // Native macOS trackpad gestures:
-  // - Pinch-to-zoom (ctrlKey/metaKey wheel) -> smooth cursor-anchored zoom
-  // - Two-finger swipe (non-ctrl smooth pixel wheel) -> smooth pan
-  // - Traditional mouse wheel (line mode or discrete notches) -> gentle cursor-anchored zoom
-  cv.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const isPinch = e.ctrlKey || e.metaKey;
-    const isDiscreteMouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 100 && Number.isInteger(e.deltaY));
-    if (isPinch) {
-      const clampedDy = Math.max(-60, Math.min(60, e.deltaY));
-      const scaleFactor = Math.exp(-clampedDy * 0.012);
-      zoomAtPoint(state.confirmZoom * scaleFactor, e.clientX, e.clientY);
-    } else if (isDiscreteMouseWheel) {
-      const step = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      zoomAtPoint(state.confirmZoom * step, e.clientX, e.clientY);
-    } else {
-      // Smooth two-finger trackpad pan
-      state.confirmPan = {
-        x: state.confirmPan.x - e.deltaX,
-        y: state.confirmPan.y - e.deltaY,
-      };
-      applyConfirmTransform();
-    }
-  }, { passive: false });
-
-  // Safari native gesturestart / gesturechange pinch support
-  let gestureBaseZoom = 1;
-  cv.addEventListener('gesturestart', (e) => {
-    e.preventDefault();
-    gestureBaseZoom = state.confirmZoom;
-  }, { passive: false });
-  cv.addEventListener('gesturechange', (e) => {
-    e.preventDefault();
-    zoomAtPoint(gestureBaseZoom * e.scale, e.clientX, e.clientY);
-  }, { passive: false });
-
-  // Double-click toggles cleanly between Fit (1x) and 2.5x zoomed into the clicked point
-  cv.addEventListener('dblclick', (e) => {
-    if (Math.abs(state.confirmZoom - 1) > 0.15) {
-      resetConfirmZoom();
-    } else {
-      zoomAtPoint(2.5, e.clientX, e.clientY);
-    }
-  });
-
-  cv.addEventListener('pointerdown', (e) => {
-    draggingConfirm = true;
-    cv.style.cursor = 'grabbing';
-    dragStart = { x: e.clientX - state.confirmPan.x, y: e.clientY - state.confirmPan.y };
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (!draggingConfirm) return;
-    state.confirmPan = { x: e.clientX - dragStart.x, y: e.clientY - dragStart.y };
-    applyConfirmTransform();
-  });
-  window.addEventListener('pointerup', () => {
-    draggingConfirm = false;
-    cv.style.cursor = '';
-  });
+  $('#confirm2kBtn')?.addEventListener('click', () => runConfirm('confirm'));
+  $('#confirm4kBtn')?.addEventListener('click', () => runConfirm('master'));
 
   // Stage 3: Wardrobe & Hair
   const collectLookPayload = () => ({
@@ -4954,7 +4898,11 @@ function bindEvents() {
   };
   $('#rollLookBtn').addEventListener('click', () => rollWardrobe(1));
   $('#rollLook2Btn').addEventListener('click', () => rollWardrobe(2));
-  $('#goToTurnaroundBtn').addEventListener('click', () => switchStage('turnaround'));
+  $('#goToTurnaroundBtn')?.addEventListener('click', () => switchStage('turnaround'));
+  $('#wardrobeToggleCompareBtn')?.addEventListener('click', () => {
+    state.wardrobeCompareOpen = !state.wardrobeCompareOpen;
+    renderWardrobe();
+  });
 
   // Stage 4: 10-Point Rotation
   $('#turnCoverageSelect')?.addEventListener('change', (e) => {
@@ -4969,97 +4917,21 @@ function bindEvents() {
       renderTurnaround();
     });
   }
-  $('#turnCompareHeroBtn')?.addEventListener('click', () => {
-    state.turnCompareHero = !state.turnCompareHero;
+  $('#turnCompareTargetSelect')?.addEventListener('change', (e) => {
+    state.turnCompareTarget = e.target.value || 'none';
     renderTurnaround();
   });
-  $('#guideOpacity').addEventListener('input', (e) => {
+  $('#guideOpacity')?.addEventListener('input', (e) => {
     state.guideOpacity = Number(e.target.value);
-    $('#guideOpacityOut').textContent = `${state.guideOpacity}%`;
+    if ($('#guideOpacityOut')) $('#guideOpacityOut').textContent = `${state.guideOpacity}%`;
     renderTurnaround();
   });
 
-  // Compact Turntable Orbit Bar buttons
+  // Compact Turntable Orbit Bar buttons (zoom/pan handled by shared P1 turnComparator)
   $('#orbitPrevBtn').addEventListener('click', () => stepOrbit(-1));
   $('#orbitNextBtn').addEventListener('click', () => stepOrbit(1));
   $('#orbitAboveBtn').addEventListener('click', () => { state.activeTurnView = 'above'; renderTurnaround(); });
   $('#orbitBelowBtn').addEventListener('click', () => { state.activeTurnView = 'below'; renderTurnaround(); });
-
-  const tv = $('#turntableViewport');
-  let orbitDrag = false;
-  let orbitStartX = 0;
-  let turnPanStart = { x: 0, y: 0 };
-
-  const applyTurnTransform = () => {
-    const stg = $('#turnZoomStage');
-    if (stg) stg.style.transform = `translate(${state.turnPan.x}px, ${state.turnPan.y}px) scale(${state.turnZoom})`;
-    const pill = $('#turnZoomResetBtn');
-    if (pill) pill.textContent = `${state.turnZoom.toFixed(1)}×`;
-  };
-  const resetTurnZoom = () => {
-    state.turnZoom = 1;
-    state.turnPan = { x: 0, y: 0 };
-    applyTurnTransform();
-  };
-  const zoomTurnAt = (nextZoom, clientX, clientY) => {
-    const clamped = Math.max(0.6, Math.min(8, nextZoom));
-    const rect = tv.getBoundingClientRect();
-    const cx = clientX - (rect.left + rect.width / 2);
-    const cy = clientY - (rect.top + rect.height / 2);
-    const ratio = clamped / state.turnZoom;
-    state.turnPan = {
-      x: cx - (cx - state.turnPan.x) * ratio,
-      y: cy - (cy - state.turnPan.y) * ratio,
-    };
-    state.turnZoom = clamped;
-    applyTurnTransform();
-  };
-  $('#turnZoomResetBtn')?.addEventListener('click', resetTurnZoom);
-  tv.addEventListener('wheel', (e) => {
-    const isPinch = e.ctrlKey || e.metaKey;
-    const isDiscreteMouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 100 && Number.isInteger(e.deltaY));
-    if (isPinch) {
-      e.preventDefault();
-      const clampedDy = Math.max(-60, Math.min(60, e.deltaY));
-      zoomTurnAt(state.turnZoom * Math.exp(-clampedDy * 0.012), e.clientX, e.clientY);
-    } else if (isDiscreteMouseWheel) {
-      e.preventDefault();
-      zoomTurnAt(state.turnZoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY);
-    } else if (state.turnZoom > 1.02) {
-      // Two-finger pan when zoomed in; when at 1.0x let normal page scroll work smoothly!
-      e.preventDefault();
-      state.turnPan = { x: state.turnPan.x - e.deltaX, y: state.turnPan.y - e.deltaY };
-      applyTurnTransform();
-    }
-  }, { passive: false });
-  let turnGestureBase = 1;
-  tv.addEventListener('gesturestart', (e) => { e.preventDefault(); turnGestureBase = state.turnZoom; }, { passive: false });
-  tv.addEventListener('gesturechange', (e) => { e.preventDefault(); zoomTurnAt(turnGestureBase * e.scale, e.clientX, e.clientY); }, { passive: false });
-  tv.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button')) return;
-    if (Math.abs(state.turnZoom - 1) > 0.15) resetTurnZoom();
-    else zoomTurnAt(2.5, e.clientX, e.clientY);
-  });
-  tv.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
-    orbitDrag = true;
-    orbitStartX = e.clientX;
-    turnPanStart = { x: e.clientX - state.turnPan.x, y: e.clientY - state.turnPan.y };
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (!orbitDrag || !state.bootstrap) return;
-    if (state.turnZoom > 1.02) {
-      state.turnPan = { x: e.clientX - turnPanStart.x, y: e.clientY - turnPanStart.y };
-      applyTurnTransform();
-    } else {
-      const dx = e.clientX - orbitStartX;
-      if (Math.abs(dx) >= 42) {
-        stepOrbit(dx > 0 ? 1 : -1);
-        orbitStartX = e.clientX;
-      }
-    }
-  });
-  window.addEventListener('pointerup', () => { orbitDrag = false; });
 
   const runTurnViews = (views, retryNote = '') => {
     const prov = getProviderMeta(state.project?.active_provider);
@@ -5095,7 +4967,7 @@ function bindEvents() {
   $('#runWave2Btn').addEventListener('click', () => runTurnViews(['front_west', 'front_east', 'back_west', 'back_east', 'above', 'below']));
   $('#runAll10Btn').addEventListener('click', () => runTurnViews(state.bootstrap.views_10.map((v) => v.id)));
   $('#rerollAngleBtn').addEventListener('click', () => runTurnViews([state.activeTurnView], $('#angleRetryNote').value.trim()));
-  $('#goToHandoffBtn').addEventListener('click', () => switchStage('handoff'));
+  $('#goToHandoffBtn')?.addEventListener('click', () => switchStage('handoff'));
   $('#runMapsBtn').addEventListener('click', async () => {
     try {
       const res = await api(`/api/projects/${encodeURIComponent(state.project.id)}/maps`, {
@@ -5142,9 +5014,9 @@ function bindEvents() {
         const reasons = (audit.blocking_reasons || []).slice(0, 8).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
         box.hidden = false;
         box.innerHTML = `
-          <strong style="color:#f87171;">✗ Export Blocked by Pre-Sculpt Reference Audit (${audit.blocking_count} blocking issue(s))</strong>
+          <strong style="color:var(--bad);">✗ Export Blocked by Pre-Sculpt Reference Audit (${audit.blocking_count} blocking issue(s))</strong>
           <ul class="muted-xs" style="margin:6px 0 8px 18px;">${reasons}</ul>
-          <button id="overrideExportGateBtn" class="btn btn-sm" style="border-color:#f87171;color:#fca5a5;">Override Gate &amp; Export Anyway</button>
+          <button id="overrideExportGateBtn" class="btn btn-sm btn-danger">Override Gate &amp; Export Anyway</button>
         `;
         toast('Export blocked by reference audit gate', 'err');
         const btn = $('#overrideExportGateBtn');
@@ -5156,8 +5028,8 @@ function bindEvents() {
       }
       box.hidden = false;
       const gateTag = payload.reference_audit?.gate_overridden
-        ? ' <span style="color:#fbbf24;">(gate overridden)</span>'
-        : ' <span style="color:#4ade80;">(audit passed)</span>';
+        ? ' <span style="color:var(--warn);">(gate overridden)</span>'
+        : ' <span style="color:var(--ok);">(audit passed)</span>';
       box.innerHTML = `
         <strong>✓ Exported 3D Sculpt Package (${payload.views_completed}/${payload.views_total} views)${gateTag}</strong>
         <div>Saved to <code>${escapeHtml(payload.export_dir || '')}</code></div>
@@ -5322,35 +5194,57 @@ function bindEvents() {
   $('#inspectReroll1Btn').addEventListener('click', () => rerollFromInspect(1));
   $('#inspectReroll4Btn').addEventListener('click', () => rerollFromInspect(4));
 
-  $('#inspectDeleteBtn').addEventListener('click', async () => {
+  $('#inspectDeleteBtn').addEventListener('click', () => {
     const g = getGen(state.inspectGenId);
     if (!g) return;
     const grp = findPairGroupForGen(g.id);
     const ids = grp ? grp.allIds : [g.id];
-    const msg = ids.length > 1 ? 'Delete this paired roll (both SFW & Bare layers) permanently?' : 'Delete this roll permanently?';
-    if (!window.confirm(msg)) return;
+    const projId = state.project.id;
     const beforeList = getInspectableRolls();
     const curIdx = beforeList.findIndex((x) => x.id === g.id);
-    for (const id of ids) {
-      await api(`/api/projects/${encodeURIComponent(state.project.id)}/generations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    }
-    state.project = await api(`/api/projects/${encodeURIComponent(state.project.id)}`);
-    if (ids.includes(state.selectedGenId)) state.selectedGenId = null;
-    await refreshProjectsList();
-    renderAll();
-    const afterList = getInspectableRolls();
-    if (afterList.length > 0) {
-      const nextItem = afterList[Math.min(curIdx, afterList.length - 1)];
-      openInspectModal(nextItem.id, { preserveZoom: true });
-    } else {
-      $('#inspectModal').hidden = true;
-    }
-    toast(ids.length > 1 ? 'Deleted paired roll' : 'Deleted roll');
+
+    runUndoableAction({
+      message: ids.length > 1 ? 'Deleted paired roll' : 'Deleted roll',
+      applyOptimistic: () => {
+        ids.forEach((id) => state.hiddenGenIds.add(id));
+        if (ids.includes(state.selectedGenId)) state.selectedGenId = null;
+        renderAll();
+        const afterList = getInspectableRolls();
+        if (afterList.length > 0) {
+          const nextItem = afterList[Math.min(Math.max(0, curIdx), afterList.length - 1)];
+          openInspectModal(nextItem.id, { preserveZoom: true });
+        } else {
+          $('#inspectModal').hidden = true;
+        }
+      },
+      rollbackOptimistic: () => {
+        ids.forEach((id) => state.hiddenGenIds.delete(id));
+        renderAll();
+        openInspectModal(g.id, { preserveZoom: true });
+      },
+      commitAction: async () => {
+        for (const id of ids) {
+          await api(`/api/projects/${encodeURIComponent(projId)}/generations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          state.hiddenGenIds.delete(id);
+        }
+        if (state.project?.id === projId) {
+          state.project = await api(`/api/projects/${encodeURIComponent(projId)}`);
+          await refreshProjectsList();
+          renderAll();
+        }
+      },
+    });
   });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (state.selectMode && $('#inspectModal').hidden && $('#compareModal').hidden) {
+        state.selectMode = false;
+        state.selectedRollIds = [];
+        renderExplore();
+        return;
+      }
       toggleModelPopover(false);
       $('#inspectModal').hidden = true;
       $('#compareModal').hidden = true;
@@ -5360,6 +5254,17 @@ function bindEvents() {
       closeCastingToolsDrawer();
       closeQueueDrawer();
       return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      if (!inField && state.view === 'studio' && state.stage === 'explore' && !state.activeCandidateId) {
+        e.preventDefault();
+        state.selectMode = true;
+        state.compareMode = false;
+        state.selectedRollIds = getInspectableRolls().map((x) => x.id);
+        renderExplore();
+        return;
+      }
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -5956,59 +5861,7 @@ function applyWorkbenchCropPreset(crop) {
 }
 
 function setupWorkbenchPanZoom() {
-  const vp = $('#wbViewport');
-  if (!vp) return;
-  vp.addEventListener('wheel', (e) => {
-    if (!state.activeCandidateId) return;
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      const factor = Math.exp(-e.deltaY * 0.01);
-      state.wbZoom = Math.min(8, Math.max(1, state.wbZoom * factor));
-      if (state.wbZoom <= 1.02) {
-        state.wbZoom = 1;
-        state.wbPan = { x: 0, y: 0 };
-      }
-    } else if (state.wbZoom > 1.02) {
-      state.wbPan.x -= e.deltaX;
-      state.wbPan.y -= e.deltaY;
-    } else {
-      const factor = Math.exp(-e.deltaY * 0.0025);
-      state.wbZoom = Math.min(8, Math.max(1, state.wbZoom * factor));
-    }
-    applyWorkbenchTransform();
-  }, { passive: false });
-
-  let dragging = false;
-  let sx = 0;
-  let sy = 0;
-  let px = 0;
-  let py = 0;
-  vp.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || state.wbZoom <= 1.02) return;
-    dragging = true;
-    sx = e.clientX;
-    sy = e.clientY;
-    px = state.wbPan.x;
-    py = state.wbPan.y;
-    vp.setPointerCapture(e.pointerId);
-  });
-  vp.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    state.wbPan.x = px + (e.clientX - sx);
-    state.wbPan.y = py + (e.clientY - sy);
-    applyWorkbenchTransform();
-  });
-  vp.addEventListener('pointerup', () => { dragging = false; });
-  vp.addEventListener('dblclick', () => {
-    if (state.wbZoom > 1.2) {
-      state.wbZoom = 1;
-      state.wbPan = { x: 0, y: 0 };
-    } else {
-      state.wbZoom = 2.6;
-      state.wbPan = { x: 0, y: 160 };
-    }
-    applyWorkbenchTransform();
-  });
+  // Zoom & pan handled by shared P1 wbComparator
 }
 
 function renderWorkbench() {
