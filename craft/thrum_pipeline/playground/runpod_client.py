@@ -28,51 +28,108 @@ RUNPOD_V2_BASE = "https://api.runpod.io/v2"
 H3_LOCK_PATH = ROOT / "proof" / "83-body" / "h3-models.json"
 RUNPOD_STATE_DIR = ROOT / "workspace" / "playground" / "_runpod"
 DEFAULT_H3_IMAGE = "runpod/pytorch:1.2.0-cu1281-torch291-ubuntu2404"
-DEFAULT_DISK_GB = 180
+DEFAULT_DISK_GB = 100
+DEFAULT_EPHEMERAL_DISK_GB = 180
+DEFAULT_GLOBAL_VOLUME_NAME = "thrum-h3-models"
+GLOBAL_VOLUME_MOUNT_PATH = "/workspace/thrum-models"
 DISK_RATE_PER_GB_MONTH = 0.10
 DEFAULT_TUNNEL_PORT = 18188
+
+# Non-excluded datacenters eligible for MiniMax H3 Community License (outside US, EU, UK, South Korea)
+H3_ELIGIBLE_DCS: tuple[str, ...] = (
+    "CA-MTL-1",
+    "CA-MTL-3",
+    "CA-MTL-4",
+    "CA-WPG-1",
+    "EUR-IS-1",
+    "EUR-IS-2",
+    "EUR-IS-3",
+    "EUR-IS-4",
+    "EUR-IS-5",
+    "EUR-NO-1",
+    "EUR-NO-2",
+    "AP-JP-1",
+    "AP-IN-1",
+    "AP-IN-2",
+    "OC-AU-1",
+)
+
+# Explicit GPU approval policy:
+#   - auto: Tier 1 standard 48 GB GPUs (<= ~$1.10/hr) — pre-approved with bounded stopAt lease
+#   - auto_burst: Tier 2 80 GB A100 GPUs (~$2.09-$2.19/hr) — pre-approved for 48 MP multi-ref bursts
+#   - explicit: Tier 3/4 experimental or premium GPUs (> $2.50/hr) — require explicit approval every time
+AUTO_APPROVED_GPUS: frozenset[str] = frozenset({
+    "NVIDIA A40",
+    "NVIDIA RTX A6000",
+    "NVIDIA L40",
+    "NVIDIA L40S",
+    "NVIDIA RTX 6000 Ada Generation",
+})
+AUTO_BURST_GPUS: frozenset[str] = frozenset({
+    "NVIDIA A100 80GB PCIe",
+    "NVIDIA A100-SXM4-80GB",
+})
+
+
+def classify_gpu_approval(gpu_id: str, secure_price_hr: float | None = None) -> dict[str, str]:
+    if gpu_id in AUTO_APPROVED_GPUS:
+        return {"policy": "auto", "label": "Pre-approved · Tier 1"}
+    if gpu_id in AUTO_BURST_GPUS:
+        return {"policy": "auto_burst", "label": "48MP Burst · Tier 2"}
+    if secure_price_hr is not None and secure_price_hr <= 1.15 and "Blackwell" not in gpu_id:
+        return {"policy": "auto", "label": "Pre-approved · Tier 1"}
+    return {"policy": "explicit", "label": "Explicit Approval Required"}
+
 
 # Recommended H3-capable GPUs (>= 48 GB VRAM for INT8 DiT + Qwen3-VL 32B INT8 + FP16 VAE)
 RECOMMENDED_H3_GPUS: list[dict[str, Any]] = [
     {
         "id": "NVIDIA A40",
         "label": "NVIDIA A40 (48 GB)",
-        "tier": "Recommended · Best Value",
+        "tier": "Tier 1 · Pre-approved · Best Value",
         "min_vram_gb": 48,
-        "recommended_dcs": ["CA-MTL-1", "CA-MTL-3", "EU-RO-1"],
-        "notes": "Thrum's proven cost baseline (~$0.59/hr + disk). Runs 7.5 MP 10-view turnarounds smoothly.",
+        "recommended_dcs": ["ANY"],
+        "notes": "Thrum's proven cost baseline (~$0.59/hr). Runs 16.6 MP (~100s) and 47.6 MP (~280s) smoothly.",
+    },
+    {
+        "id": "NVIDIA RTX A6000",
+        "label": "NVIDIA RTX A6000 (48 GB)",
+        "tier": "Tier 1 · Pre-approved",
+        "min_vram_gb": 48,
+        "recommended_dcs": ["ANY"],
+        "notes": "48 GB Ampere fallback (~$0.69/hr) when A40 stock is tight.",
     },
     {
         "id": "NVIDIA L40S",
         "label": "NVIDIA L40S (48 GB)",
-        "tier": "Fast 48 GB",
+        "tier": "Tier 1 · Pre-approved · Fast 48 GB",
         "min_vram_gb": 48,
-        "recommended_dcs": ["CA-MTL-1", "CA-MTL-3", "US-KS-2"],
-        "notes": "Faster Ada 48 GB compute for interactive Draft/Confirm rolling.",
+        "recommended_dcs": ["ANY"],
+        "notes": "Fast Ada 48 GB compute (~$1.09/hr) for interactive Draft/Confirm rolling.",
     },
     {
         "id": "NVIDIA A100 80GB PCIe",
         "label": "NVIDIA A100 80GB PCIe",
-        "tier": "High-Res 80 GB",
+        "tier": "Tier 2 · 48MP Burst (80 GB)",
         "min_vram_gb": 80,
-        "recommended_dcs": ["CA-MTL-3", "CA-MTL-1", "US-TX-3"],
-        "notes": "80 GB VRAM headroom for ultra-high-res 20–47 MP renders.",
+        "recommended_dcs": ["ANY"],
+        "notes": "80 GB VRAM headroom (~$2.09/hr) for fast 47.6 MP multi-ref turnarounds (~175s/image).",
     },
     {
         "id": "NVIDIA H100 80GB HBM3",
         "label": "NVIDIA H100 80GB HBM3",
-        "tier": "Fastest 80 GB",
+        "tier": "Tier 4 · Explicit Approval Required",
         "min_vram_gb": 80,
-        "recommended_dcs": ["CA-MTL-1", "CA-MTL-3", "US-KS-2"],
-        "notes": "Top speed for rapid multi-roll sessions + full 10-view bursts.",
+        "recommended_dcs": ["ANY"],
+        "notes": "Premium speed (~$4.39/hr) — requires explicit approval before launching.",
     },
     {
         "id": "NVIDIA H200",
         "label": "NVIDIA H200 (141 GB)",
-        "tier": "Ultra 141 GB",
+        "tier": "Tier 4 · Explicit Approval Required",
         "min_vram_gb": 141,
-        "recommended_dcs": ["CA-MTL-4", "CA-MTL-3"],
-        "notes": "Maximum VRAM & speed when available.",
+        "recommended_dcs": ["ANY"],
+        "notes": "Premium 141 GB VRAM (~$5.29/hr) — requires explicit approval before launching.",
     },
 ]
 
@@ -91,6 +148,7 @@ from urllib.request import urlopen
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 HERE = Path("/root/thrum_h3")
 COMFY = HERE / "ComfyUI"
+GLOBAL_CACHE = Path("/workspace/thrum-models/h3")
 LOCK = json.loads((HERE / "h3-models.json").read_bytes())
 SERVER = "http://127.0.0.1:8188"
 COMFY_TGZ_SHA = "3b1c1e5d05fe2eecd38e9b9e1d02c1a886f16f25e0be17856b9699eb696bf1bf"
@@ -105,19 +163,43 @@ def run(*args, **kw):
     sp.run(args, check=True, **kw)
 
 
+def _download_verified(relpath: str, target: Path, spec: dict) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    url = f'https://huggingface.co/{LOCK["repo"]}/resolve/{LOCK["revision"]}/{relpath}'
+    tmp = target.with_suffix(".part")
+    print(f"[download] {relpath} ({spec['size'] / 1e9:.2f} GB) -> {target}...", flush=True)
+    run("curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+        "--connect-timeout", "30", "--max-time", "1500", "--output", str(tmp), url)
+    if tmp.stat().st_size != spec["size"] or digest(tmp) != spec["sha256"]:
+        raise ValueError(f"Checksum mismatch on {relpath}")
+    tmp.replace(target)
+
+
 def fetch(relpath: str) -> None:
+    import shutil
     spec = LOCK["files"][relpath]
     dest = COMFY / "models" / relpath
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # Prefer mounted RunPod Global Volume (/workspace/thrum-models/h3) as persistent cross-region cache,
+    # then stage onto local NVMe container disk so ComfyUI uses fast_disk=True instead of FUSE streaming.
+    if Path("/workspace/thrum-models").is_dir():
+        cached = GLOBAL_CACHE / relpath
+        if cached.is_file() and cached.stat().st_size == spec["size"]:
+            print(f"[global-volume] Cache hit for {relpath} ({cached})", flush=True)
+        else:
+            _download_verified(relpath, cached, spec)
+        if dest.is_symlink():
+            dest.unlink()
+        if not dest.is_file() or dest.stat().st_size != spec["size"]:
+            print(f"[stage-nvme] Copying {relpath} from Global Volume to local NVMe...", flush=True)
+            tmp = dest.with_suffix(".part")
+            shutil.copyfile(cached, tmp)
+            tmp.replace(dest)
+        print(f"[verified] {relpath} (staged on NVMe from Global Volume)", flush=True)
+        return
+
     if not dest.exists():
-        url = f'https://huggingface.co/{LOCK["repo"]}/resolve/{LOCK["revision"]}/{relpath}'
-        tmp = dest.with_suffix(".part")
-        print(f"[download] {relpath} ({spec['size'] / 1e9:.2f} GB)...", flush=True)
-        run("curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-            "--connect-timeout", "30", "--max-time", "1500", "--output", str(tmp), url)
-        if tmp.stat().st_size != spec["size"] or digest(tmp) != spec["sha256"]:
-            raise ValueError(f"Checksum mismatch on {relpath}")
-        tmp.replace(dest)
+        _download_verified(relpath, dest, spec)
     elif digest(dest) != spec["sha256"]:
         raise ValueError(f"Existing file checksum mismatch on {relpath}")
     print(f"[verified] {relpath}", flush=True)
@@ -375,6 +457,13 @@ def get_runpod_overview() -> dict[str, Any]:
     except Exception as exc:
         errors.append(f"pods: {exc}")
 
+    global_volumes: list[dict[str, Any]] = []
+    try:
+        gv = _rp_request("GET", "global-volumes")
+        global_volumes = list(gv.get("globalVolumes") or [])
+    except Exception as exc:
+        errors.append(f"global_volumes: {exc}")
+
     running_pods = [p for p in pods if p["status"] == "RUNNING"]
     active_hourly_usd = round(sum(p["total_per_hr"] for p in running_pods), 4)
 
@@ -392,10 +481,26 @@ def get_runpod_overview() -> dict[str, Any]:
         "active_hourly_usd": active_hourly_usd,
         "running_count": len(running_pods),
         "pods": pods,
+        "global_volumes": global_volumes,
         "tunnel": TUNNEL_MANAGER.status(),
         "bootstrap": BOOTSTRAP_STATE.snapshot(),
         "errors": errors,
     }
+
+
+def list_global_volumes() -> list[dict[str, Any]]:
+    if os.getenv("THRUM_OFFLINE") == "1" or not has_runpod_key():
+        return []
+    res = _rp_request("GET", "global-volumes")
+    return list(res.get("globalVolumes") or [])
+
+
+def ensure_global_volume(name: str = DEFAULT_GLOBAL_VOLUME_NAME) -> dict[str, Any]:
+    existing = list_global_volumes()
+    found = next((v for v in existing if v.get("name") == name), None)
+    if found:
+        return found
+    return _rp_request("POST", "global-volumes", body={"name": name})
 
 
 def list_runpod_pods() -> dict[str, Any]:
@@ -424,6 +529,8 @@ def list_h3_gpu_catalog() -> dict[str, Any]:
                     "name": g["label"],
                     "memory_gb": g["min_vram_gb"],
                     "tier": g["tier"],
+                    "approval": classify_gpu_approval(g["id"])["policy"],
+                    "approval_label": classify_gpu_approval(g["id"])["label"],
                     "notes": g["notes"],
                     "recommended": True,
                     "secure_price_hr": None,
@@ -433,14 +540,8 @@ def list_h3_gpu_catalog() -> dict[str, Any]:
                 }
                 for g in RECOMMENDED_H3_GPUS
             ],
-            "datacenters": [
-                {"id": "CA-MTL-1", "region": "NORTH_AMERICA"},
-                {"id": "CA-MTL-3", "region": "NORTH_AMERICA"},
-                {"id": "CA-MTL-4", "region": "NORTH_AMERICA"},
-                {"id": "EU-RO-1", "region": "EUROPE"},
-                {"id": "US-KS-2", "region": "NORTH_AMERICA"},
-                {"id": "US-TX-3", "region": "NORTH_AMERICA"},
-            ],
+            "datacenters": [{"id": dc, "region": "H3_ELIGIBLE"} for dc in H3_ELIGIBLE_DCS],
+            "h3_eligible_dcs": list(H3_ELIGIBLE_DCS),
         }
 
     cat = _rp_request("GET", "catalog/gpus")
@@ -459,18 +560,22 @@ def list_h3_gpu_catalog() -> dict[str, Any]:
         if not sec_p and not com_p:
             continue
         rec = rec_by_id.get(gid)
+        sec_val = round(float(sec_p), 3) if sec_p else None
+        appr = classify_gpu_approval(gid, sec_val)
         gpus.append(
             {
                 "id": gid,
                 "name": rec["label"] if rec else f"{gid} ({mem} GB)",
                 "memory_gb": mem,
-                "tier": rec["tier"] if rec else f"NVIDIA {mem} GB",
+                "tier": rec["tier"] if rec else appr["label"],
+                "approval": appr["policy"],
+                "approval_label": appr["label"],
                 "notes": rec["notes"] if rec else f"{mem} GB VRAM",
                 "recommended": rec is not None,
-                "secure_price_hr": round(float(sec_p), 3) if sec_p else None,
+                "secure_price_hr": sec_val,
                 "community_price_hr": round(float(com_p), 3) if com_p else None,
                 "disk_hr_180gb": disk_hr,
-                "recommended_dcs": rec["recommended_dcs"] if rec else ["CA-MTL-1", "CA-MTL-3"],
+                "recommended_dcs": rec["recommended_dcs"] if rec else list(H3_ELIGIBLE_DCS[:6]),
             }
         )
 
@@ -530,18 +635,38 @@ def _ssh_args_for_pod(pod_data: dict[str, Any]) -> tuple[list[str], list[str], s
 def create_h3_pod(
     *,
     gpu_id: str = "NVIDIA A40",
-    datacenter_id: str | None = "CA-MTL-1",
+    datacenter_id: str | None = "ANY",
     lease_minutes: int = 60,
     disk_gb: int = DEFAULT_DISK_GB,
     cloud: str = "SECURE",
     name: str | None = None,
+    global_volume_id: str | None = "auto",
+    confirm_explicit_gpu: bool = False,
 ) -> dict[str, Any]:
-    """Rent a bounded RunPod GPU pod pre-wired with our controller's SSH public key and safety stopAt lease."""
+    """Rent a bounded RunPod GPU pod pre-wired with SSH key, safety stopAt lease, and Global Volume cache."""
+    appr = classify_gpu_approval(gpu_id)
+    if appr["policy"] == "explicit" and not confirm_explicit_gpu:
+        raise ValueError(
+            f"GPU '{gpu_id}' requires explicit approval ({appr['label']}). "
+            "Pass confirm_explicit_gpu=True after confirming the hourly rate."
+        )
+
     lease_minutes = max(15, min(360, int(lease_minutes)))
-    disk_gb = max(120, min(300, int(disk_gb)))
     _, pub_key = ensure_ssh_key()
     pod_name = (name or f"thrum-h3-{secrets.token_hex(3)}").strip()[:48]
     expiry = datetime.now(timezone.utc) + timedelta(minutes=lease_minutes)
+
+    resolved_gv_id: str | None = None
+    if global_volume_id == "auto":
+        gvols = list_global_volumes()
+        found = next((v for v in gvols if v.get("name") == DEFAULT_GLOBAL_VOLUME_NAME), None)
+        if found:
+            resolved_gv_id = found.get("id")
+    elif global_volume_id and global_volume_id != "none":
+        resolved_gv_id = global_volume_id
+
+    min_disk = 40 if resolved_gv_id else 120
+    disk_gb = max(min_disk, min(300, int(disk_gb)))
 
     spec: dict[str, Any] = {
         "name": pod_name,
@@ -553,7 +678,11 @@ def create_h3_pod(
         "stopAt": expiry.isoformat(timespec="seconds"),
         "env": {"PUBLIC_KEY": pub_key},
     }
-    if datacenter_id and datacenter_id != "ANY":
+    if resolved_gv_id:
+        spec["mounts"] = {"global": [{"volumeId": resolved_gv_id, "path": GLOBAL_VOLUME_MOUNT_PATH}]}
+    if datacenter_id == "H3_GLOBAL":
+        spec["dataCenterIds"] = list(H3_ELIGIBLE_DCS)
+    elif datacenter_id and datacenter_id != "ANY":
         spec["dataCenterIds"] = [datacenter_id]
 
     created = _rp_request("POST", "pods", body=spec, timeout=(15, 60))
@@ -583,6 +712,21 @@ def pod_lifecycle_action(pod_id: str, action: str, *, lease_minutes: int | None 
 
     updated = _rp_request("POST", f"pods/{pod_id}/action", body=body)
     return {"ok": True, "pod_id": pod_id, "action": act, "pod": _summarize_pod(updated, datetime.now(timezone.utc))}
+
+
+def update_pod_lease(pod_id: str, lease_minutes: int) -> dict[str, Any]:
+    """Update a running pod's server-side stopAt safety timer (15–360 min) without restarting it."""
+    mins = max(15, min(360, int(lease_minutes)))
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=mins)
+    stop_iso = expiry.isoformat(timespec="seconds")
+    updated = _rp_request("PATCH", f"pods/{pod_id}", body={"stopAt": stop_iso})
+    return {
+        "ok": True,
+        "pod_id": pod_id,
+        "lease_minutes": mins,
+        "stop_at": stop_iso,
+        "pod": _summarize_pod(updated, datetime.now(timezone.utc)) if isinstance(updated, dict) else None,
+    }
 
 
 def stop_or_delete_runpod_pod(pod_id: str, *, delete: bool = True) -> dict[str, Any]:
@@ -696,6 +840,7 @@ class BootstrapTracker:
             "message": "",
             "logs": "",
             "endpoint_url": None,
+            "started_at": None,
         }
 
     def update(self, **patch: Any) -> None:
@@ -704,7 +849,11 @@ class BootstrapTracker:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return dict(self._state)
+            snap = dict(self._state)
+        st = snap.get("started_at")
+        snap["elapsed_s"] = int(max(0.0, time.monotonic() - st)) if (snap.get("active") and isinstance(st, (int, float))) else 0
+        snap.pop("started_at", None)
+        return snap
 
 
 BOOTSTRAP_STATE = BootstrapTracker()
@@ -715,13 +864,15 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
     if not H3_LOCK_PATH.is_file():
         raise FileNotFoundError(f"Missing pinned MiniMax H3 manifest: {H3_LOCK_PATH}")
 
+    boot_t0 = time.monotonic()
     BOOTSTRAP_STATE.update(
         active=True,
         pod_id=pod_id,
         phase="waiting_ssh",
-        message="Waiting for pod RUNNING + direct SSH endpoint…",
+        message="Waiting for RunPod to boot the GPU container (typically 1–2 min on a fresh pod)…",
         logs="",
         endpoint_url=None,
+        started_at=boot_t0,
     )
 
     def _worker() -> None:
@@ -738,10 +889,18 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
                 direct = (pod_data.get("ssh") or {}).get("direct")
                 if st == "RUNNING" and direct and direct.get("host") and direct.get("port"):
                     break
-                BOOTSTRAP_STATE.update(message=f"Pod status: {st} — waiting for direct SSH…")
+                elapsed = int(time.monotonic() - boot_t0)
+                if elapsed >= 60:
+                    BOOTSTRAP_STATE.update(
+                        message=f"RunPod is still pulling the GPU image on this host ({elapsed}s elapsed — cold hosts can take 2–3 min)…"
+                    )
+                else:
+                    BOOTSTRAP_STATE.update(
+                        message=f"Waiting for RunPod to boot the GPU container ({elapsed}s elapsed)…"
+                    )
                 time.sleep(4)
             else:
-                raise RuntimeError("Timed out waiting for direct SSH on RunPod pod")
+                raise RuntimeError("RunPod host did not finish booting after 4 min — try terminating this pod and starting a fresh one.")
 
             ssh_cmd, scp_cmd, target = _ssh_args_for_pod(pod_data)
 
@@ -756,7 +915,7 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
                 raise RuntimeError("SSH port open but authentication failed (check that pod was launched with Playground key).")
 
             # 2. Upload bootstrap script + h3-models.json
-            BOOTSTRAP_STATE.update(phase="uploading", message="Uploading MiniMax H3 bootstrap & pinned weight manifest…")
+            BOOTSTRAP_STATE.update(phase="uploading", message="Preparing MiniMax H3 setup on GPU…")
             RUNPOD_STATE_DIR.mkdir(parents=True, exist_ok=True)
             local_script = RUNPOD_STATE_DIR / "bootstrap_h3.py"
             local_script.write_text(REMOTE_BOOTSTRAP_SCRIPT, encoding="utf-8")
@@ -767,16 +926,17 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
             # 3. Start bootstrap in background on pod using venv with system site packages
             BOOTSTRAP_STATE.update(
                 phase="downloading",
-                message="Installing ComfyUI + downloading & SHA-256 verifying MiniMax H3 weights (~49 GB, ~2–4 min)…",
+                message="Loading MiniMax H3 model weights onto GPU (~2–4 min on first run)…",
             )
             sp.run(
                 ssh_cmd
                 + [
                     "cd /root/thrum_h3 && "
                     "(test -d env || python3 -m venv --system-site-packages env) && "
-                    "nohup env/bin/python -u bootstrap_h3.py > setup.log 2>&1 </dev/null &"
+                    "setsid -f env/bin/python -u bootstrap_h3.py </dev/null >setup.log 2>&1"
                 ],
                 check=True,
+                timeout=45,
             )
 
             # 4. Poll setup.log until H3_COMFY_READY appears (up to 18 min for cold download)
@@ -790,17 +950,25 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
                 if "H3_COMFY_READY" in tail:
                     break
                 if "Traceback (most recent call last):" in tail or "Checksum mismatch" in tail:
-                    raise RuntimeError("Remote bootstrap failed — see pod logs.")
+                    raise RuntimeError("Remote MiniMax H3 setup failed — open Pod & Render Activity Log or Pod Logs for details.")
+                verified_cnt = tail.count("[verified]")
                 if "[comfyui] Starting loopback" in tail:
-                    BOOTSTRAP_STATE.update(phase="starting_comfy", message="Starting loopback ComfyUI & loading H3 nodes…")
+                    BOOTSTRAP_STATE.update(phase="starting_comfy", message="Starting MiniMax H3 inference engine (~15s)…")
                 elif "[weights]" in tail:
-                    BOOTSTRAP_STATE.update(phase="starting_comfy", message="Weights verified! Starting ComfyUI…")
+                    BOOTSTRAP_STATE.update(phase="starting_comfy", message="All 3 model weights verified! Starting MiniMax H3 engine…")
+                elif "[stage-nvme]" in tail or "[global-volume]" in tail or verified_cnt > 0:
+                    BOOTSTRAP_STATE.update(
+                        phase="downloading",
+                        message=f"Staging & verifying MiniMax H3 weights onto fast GPU NVMe ({verified_cnt}/3 verified · ~2–3 min)…",
+                    )
+                elif "[deps]" in tail:
+                    BOOTSTRAP_STATE.update(phase="downloading", message="Installing Python dependencies on GPU…")
                 time.sleep(5)
             else:
-                raise RuntimeError("Timed out waiting for MiniMax H3 bootstrap on pod.")
+                raise RuntimeError("Timed out waiting for MiniMax H3 setup on pod.")
 
             # 5. Open SSH tunnel and verify MiniMaxH3ImageConditioning responds locally!
-            BOOTSTRAP_STATE.update(phase="connecting_tunnel", message="Opening encrypted SSH tunnel to ComfyUI…")
+            BOOTSTRAP_STATE.update(phase="connecting_tunnel", message="Connecting local studio link to GPU…")
             tinfo = TUNNEL_MANAGER.connect(pod_id, DEFAULT_TUNNEL_PORT)
             ep = tinfo["endpoint_url"]
             health = check_comfy_h3_health(ep)
@@ -856,6 +1024,100 @@ def h3_model_lock_summary() -> dict[str, Any]:
         "revision": data.get("revision"),
         "files": {Path(k).parent.name: Path(k).name for k in data.get("files", {})},
     }
+
+
+def get_h3_gpu_telemetry(endpoint_url: str) -> dict[str, Any]:
+    """Read live GPU VRAM, host RAM, and queue depth from the MiniMax H3 inference engine."""
+    url = (endpoint_url or "").strip().rstrip("/")
+    if not url or os.getenv("THRUM_OFFLINE") == "1":
+        return {"reachable": False, "vram_pressure": "unknown", "queue_running": 0, "queue_pending": 0}
+    try:
+        sr = requests.get(f"{url}/system_stats", timeout=(3, 5))
+        if not sr.ok:
+            return {
+                "reachable": False,
+                "endpoint": url,
+                "vram_pressure": "unknown",
+                "error": f"Engine returned HTTP {sr.status_code}",
+            }
+        stats = sr.json()
+        devs = stats.get("devices") or []
+        d0 = devs[0] if devs else {}
+        v_tot = int(d0.get("vram_total") or 0)
+        v_free = int(d0.get("vram_free") or 0)
+        v_used = max(0, v_tot - v_free)
+        v_pct = round((v_used / v_tot) * 100.0, 1) if v_tot > 0 else 0.0
+        v_free_gb = round(v_free / (1024**3), 2)
+        v_tot_gb = round(v_tot / (1024**3), 1)
+        v_used_gb = round(v_used / (1024**3), 1)
+        if v_tot > 0 and v_free_gb < 1.2:
+            pressure = "critical"
+        elif v_tot > 0 and v_free_gb < 4.5:
+            pressure = "high"
+        else:
+            pressure = "ok"
+
+        sys_info = stats.get("system") or {}
+        ram_tot_gb = round(int(sys_info.get("ram_total") or 0) / (1024**3), 1)
+        ram_free_gb = round(int(sys_info.get("ram_free") or 0) / (1024**3), 1)
+
+        q_run, q_pend = 0, 0
+        try:
+            qr = requests.get(f"{url}/queue", timeout=(2, 4))
+            if qr.ok:
+                qj = qr.json()
+                q_run = len(qj.get("queue_running") or [])
+                q_pend = len(qj.get("queue_pending") or [])
+        except Exception:
+            pass
+
+        gpu_raw = str(d0.get("name") or "GPU")
+        gpu_clean = gpu_raw.split(":")[1].strip() if ":" in gpu_raw else gpu_raw
+        return {
+            "reachable": True,
+            "endpoint": url,
+            "gpu_name": gpu_clean,
+            "vram_total_gb": v_tot_gb,
+            "vram_used_gb": v_used_gb,
+            "vram_free_gb": v_free_gb,
+            "vram_pct": v_pct,
+            "vram_pressure": pressure,
+            "ram_total_gb": ram_tot_gb,
+            "ram_free_gb": ram_free_gb,
+            "queue_running": q_run,
+            "queue_pending": q_pend,
+        }
+    except Exception as exc:
+        return {
+            "reachable": False,
+            "endpoint": url,
+            "vram_pressure": "unknown",
+            "queue_running": 0,
+            "queue_pending": 0,
+            "error": str(exc)[:180],
+        }
+
+
+def reset_h3_vram(endpoint_url: str, *, interrupt: bool = False) -> dict[str, Any]:
+    """Free GPU VRAM cache (and optionally interrupt a wedged render) without stopping the pod."""
+    url = (endpoint_url or "").strip().rstrip("/")
+    if not url:
+        raise ValueError("No MiniMax H3 endpoint URL configured")
+    if os.getenv("THRUM_OFFLINE") == "1":
+        return {"ok": True, "offline": True, "telemetry": get_h3_gpu_telemetry(url)}
+    if interrupt:
+        try:
+            requests.post(f"{url}/interrupt", timeout=(5, 10))
+        except Exception:
+            pass
+    fr = requests.post(
+        f"{url}/free",
+        json={"unload_models": True, "free_memory": True},
+        timeout=(5, 20),
+    )
+    fr.raise_for_status()
+    time.sleep(0.5)
+    return {"ok": True, "interrupted": interrupt, "telemetry": get_h3_gpu_telemetry(url)}
 
 
 def check_comfy_h3_health(endpoint_url: str) -> dict[str, Any]:

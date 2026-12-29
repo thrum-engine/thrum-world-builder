@@ -32,7 +32,7 @@ from ..capture.nano_banana import (
     generate_nano_banana_perception_map,
 )
 from .models import VIEW_BY_ID
-from .runpod_client import check_comfy_h3_health, h3_model_lock_summary, load_env_secret
+from .runpod_client import check_comfy_h3_health, get_h3_gpu_telemetry, h3_model_lock_summary, reset_h3_vram, load_env_secret
 from .storage import load_custom_provider_configs, resolve_guide_path, save_custom_provider_configs
 
 
@@ -54,6 +54,97 @@ class ProviderCapabilities:
     extra_settings_schema: list[dict[str, Any]] = field(default_factory=list)
 
 
+class ProviderError(RuntimeError):
+    """Structured generation error with human summary, machine code, and recovery action."""
+
+    def __init__(
+        self,
+        summary: str,
+        *,
+        code: str = "engine_error",
+        action: str = "retry",
+        raw_detail: str = "",
+    ) -> None:
+        super().__init__(summary)
+        self.summary = summary
+        self.code = code
+        self.action = action  # free_vram | open_gpu | retry
+        self.raw_detail = raw_detail or summary
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "summary": self.summary,
+            "code": self.code,
+            "action": self.action,
+            "detail": self.raw_detail[:600],
+        }
+
+
+def extract_h3_execution_error(status_obj: dict[str, Any] | None) -> tuple[str, str, str]:
+    """Parse ComfyUI history status.messages for execution_error -> (node_type, exc_type, exc_msg)."""
+    if not isinstance(status_obj, dict):
+        return "", "", ""
+    for msg in status_obj.get("messages") or []:
+        if isinstance(msg, (list, tuple)) and len(msg) >= 2 and msg[0] == "execution_error":
+            info = msg[1] if isinstance(msg[1], dict) else {}
+            return (
+                str(info.get("node_type") or ""),
+                str(info.get("exception_type") or ""),
+                str(info.get("exception_message") or "").strip(),
+            )
+    return "", "", ""
+
+
+def classify_h3_exception(
+    exc: Exception,
+    *,
+    endpoint: str,
+    telemetry: dict[str, Any] | None = None,
+) -> ProviderError:
+    """Translate raw network/ComfyUI/CUDA failures into clear, actionable studio errors."""
+    if isinstance(exc, ProviderError):
+        return exc
+    raw = str(exc)
+    low = raw.lower()
+    if isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError)):
+        return ProviderError(
+            f"Lost connection to your cloud GPU ({endpoint}). The SSH tunnel may have dropped or the pod stopped.",
+            code="connection_lost",
+            action="open_gpu",
+            raw_detail=raw,
+        )
+    if isinstance(exc, requests.exceptions.Timeout):
+        vram_note = ""
+        if telemetry and telemetry.get("reachable"):
+            vram_note = f" (VRAM {telemetry.get('vram_pct')}% used)"
+        return ProviderError(
+            f"Cloud GPU stopped responding{vram_note}. Open Cloud GPU or reset VRAM and retry.",
+            code="timeout",
+            action="free_vram",
+            raw_detail=raw,
+        )
+    if "out of memory" in low or "cuda error" in low or "oom" in low:
+        return ProviderError(
+            "Cloud GPU ran out of VRAM during rendering. VRAM has been cleared — retry or use Draft/Confirm resolution.",
+            code="vram_oom",
+            action="free_vram",
+            raw_detail=raw,
+        )
+    if "not in list" in low or "safetensors" in low or "no such file" in low:
+        return ProviderError(
+            "MiniMax H3 model weights are missing or not loaded on the pod. Open Cloud GPU and click Connect MiniMax H3.",
+            code="missing_model",
+            action="open_gpu",
+            raw_detail=raw,
+        )
+    return ProviderError(
+        f"MiniMax H3 render failed: {raw[:220]}",
+        code="engine_error",
+        action="retry",
+        raw_detail=raw,
+    )
+
+
 @dataclass
 class GenerationJobInput:
     prompt: str
@@ -68,6 +159,7 @@ class GenerationJobInput:
     reference_roles: list[str] = field(default_factory=list)
     dna_summary: dict[str, Any] = field(default_factory=dict)
     extra_params: dict[str, Any] = field(default_factory=dict)
+    progress_cb: Any = None
 
 
 @dataclass
@@ -222,25 +314,53 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             id="minimax_h3",
             name="MiniMax H3 Image (RunPod)",
             vendor="MiniMax / RunPod ComfyUI",
-            tagline="Ultra-sharp 7.5–22 MP native multi-image editing with exact seed locking & LCM 6-step speed.",
+            tagline="Native 16–48 MP supersampled photorealism (0.5× Lanczos downscale), multi-ref editing & deterministic seed lock.",
             supports_seed=True,
             supports_negative_prompt=False,
             supports_references=True,
-            max_references=4,
+            max_references=6,
             supports_perception_maps=False,
             supports_batch=True,
             production_eligible=False,
             license_note="Private R&D / cleared territory grant only (per interchange.json).",
             quality_presets={
-                "draft": {"label": "Draft (768×1152 · 6 steps)", "portrait": [1024, 1024], "full_body": [768, 1152], "steps": 6},
-                "confirm": {"label": "Confirm (1536×2304 · 6 steps)", "portrait": [1536, 1536], "full_body": [1536, 2304], "steps": 6},
-                "master": {"label": "Master (2240×3328 7.5MP · 6 steps)", "portrait": [2048, 2048], "full_body": [2240, 3328], "steps": 6},
+                "sketch": {
+                    "label": "Fast Sketch (1.5 MP · ~7s · 4 steps)",
+                    "portrait": [1280, 1280],
+                    "full_body": [1024, 1536],
+                    "steps": 4,
+                    "downscale_factor": 1.0,
+                },
+                "draft": {
+                    "label": "Draft (4.2 MP · Fast ~9s · 6 steps)",
+                    "portrait": [2048, 2048],
+                    "full_body": [1664, 2496],
+                    "steps": 6,
+                    "downscale_factor": 1.0,
+                },
+                "confirm": {
+                    "label": "Confirm (16.6 MP → 4.2 MP Lanczos · Realism Floor)",
+                    "portrait": [4096, 4096],
+                    "full_body": [3328, 4992],
+                    "steps": 6,
+                    "downscale_factor": 0.5,
+                },
+                "master": {
+                    "label": "Master (47.6 MP → 11.9 MP Lanczos · Ultra)",
+                    "portrait": [5632, 5632],
+                    "full_body": [5632, 8448],
+                    "steps": 6,
+                    "downscale_factor": 0.5,
+                },
             },
             extra_settings_schema=[
                 {"key": "endpoint_url", "label": "ComfyUI / RunPod URL", "type": "text", "default": "http://127.0.0.1:8188"},
                 {"key": "steps", "label": "Steps", "type": "number", "default": 6, "min": 4, "max": 28},
                 {"key": "sampler", "label": "Sampler", "type": "select", "options": ["lcm", "euler"], "default": "lcm"},
+                {"key": "scheduler", "label": "Scheduler", "type": "select", "options": ["simple", "bong_tangent"], "default": "simple"},
                 {"key": "s_noise", "label": "LCM s_noise", "type": "number", "default": 1.1, "step": 0.05},
+                {"key": "s_noise_end", "label": "LCM s_noise_end", "type": "number", "default": 0.9, "step": 0.05},
+                {"key": "downscale_mode", "label": "Supersample Delivery", "type": "select", "options": ["lanczos_half", "native"], "default": "lanczos_half"},
             ],
         )
 
@@ -277,8 +397,11 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         steps: int,
         sampler_kind: str,
         s_noise: float,
+        s_noise_end: float = 0.9,
+        scheduler: str = "simple",
+        loras: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Compile the exact ComfyUI API JSON graph proven in workspace/mara-h3-spike/mara_h3_worker.py."""
+        """Compile the ComfyUI API JSON graph for MiniMax H3 Image (built-in nodes only)."""
         lock = h3_model_lock_summary()
         files = lock.get("files", {})
         unet_name = files.get("diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors")
@@ -291,6 +414,26 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
         }
 
+        model_ref: list[Any] = ["1", 0]
+        if loras:
+            lora_nid = 30
+            for entry in loras:
+                lname = str(entry.get("name") or "").strip()
+                if not lname:
+                    continue
+                strength = float(entry.get("strength_model", entry.get("strength", 1.0)))
+                nid_s = str(lora_nid)
+                lora_nid += 1
+                graph[nid_s] = {
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": {
+                        "model": model_ref,
+                        "lora_name": lname,
+                        "strength_model": strength,
+                    },
+                }
+                model_ref = [nid_s, 0]
+
         cond_inputs: dict[str, Any] = {
             "clip": ["2", 0],
             "vae": ["3", 0],
@@ -299,7 +442,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             "height": height,
         }
         next_id = 10
-        for idx, name in enumerate(uploaded_names[:4], 1):
+        for idx, name in enumerate(uploaded_names[:6], 1):
             nid = str(next_id)
             next_id += 1
             graph[nid] = {"class_type": "LoadImage", "inputs": {"image": name}}
@@ -307,17 +450,21 @@ class MiniMaxH3RunPodProvider(ImageProvider):
 
         graph["20"] = {"class_type": "MiniMaxH3ImageConditioning", "inputs": cond_inputs}
         graph["21"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": int(seed)}}
-        graph["22"] = {"class_type": "BasicGuider", "inputs": {"model": ["1", 0], "conditioning": ["20", 0]}}
+        graph["22"] = {"class_type": "BasicGuider", "inputs": {"model": model_ref, "conditioning": ["20", 0]}}
         if sampler_kind == "euler":
             graph["23"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         else:
             graph["23"] = {
                 "class_type": "SamplerLCM",
-                "inputs": {"s_noise": float(s_noise), "s_noise_end": 0.9, "noise_clip_std": 0.0},
+                "inputs": {
+                    "s_noise": float(s_noise),
+                    "s_noise_end": float(s_noise_end),
+                    "noise_clip_std": 0.0,
+                },
             }
         graph["24"] = {
             "class_type": "BasicScheduler",
-            "inputs": {"model": ["1", 0], "scheduler": "simple", "steps": int(steps), "denoise": 1.0},
+            "inputs": {"model": model_ref, "scheduler": str(scheduler or "simple"), "steps": int(steps), "denoise": 1.0},
         }
         graph["25"] = {
             "class_type": "SamplerCustomAdvanced",
@@ -336,6 +483,21 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         }
         return graph
 
+    @staticmethod
+    def _maybe_lanczos_downscale(png_bytes: bytes, factor: float) -> tuple[bytes, int, int, int, int]:
+        """Return (delivery_png_bytes, out_w, out_h, native_w, native_h)."""
+        with Image.open(io.BytesIO(png_bytes)) as im:
+            im.load()
+            nw, nh = im.size
+            if 0.0 < factor < 0.999:
+                tw = max(64, int(round(nw * factor)))
+                th = max(64, int(round(nh * factor)))
+                out_im = im.convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                out_im.save(buf, format="PNG")
+                return buf.getvalue(), tw, th, nw, nh
+            return png_bytes, nw, nh, nw, nh
+
     def generate(self, req: GenerationJobInput, config: dict[str, Any]) -> GenerationJobOutput:
         if os.getenv("THRUM_OFFLINE") == "1":
             raise RuntimeError("MiniMax H3 is disabled while THRUM_OFFLINE=1.")
@@ -346,94 +508,225 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         # Ensure multiples of 64
         w = max(512, (int(w) // 64) * 64)
         h = max(512, (int(h) // 64) * 64)
-        steps = int(req.extra_params.get("steps") or config.get("steps") or preset.get("steps", 6))
         sampler_kind = str(req.extra_params.get("sampler") or config.get("sampler") or "lcm")
+        scheduler = str(req.extra_params.get("scheduler") or config.get("scheduler") or "simple")
+        default_steps = 8 if scheduler == "bong_tangent" else int(preset.get("steps", 6))
+        steps = int(req.extra_params.get("steps") or config.get("steps") or default_steps)
         s_noise = float(req.extra_params.get("s_noise") or config.get("s_noise") or 1.1)
+        s_noise_end = float(req.extra_params.get("s_noise_end") or config.get("s_noise_end") or 0.9)
+        downscale_mode = str(req.extra_params.get("downscale_mode") or config.get("downscale_mode") or "lanczos_half")
+        preset_factor = float(preset.get("downscale_factor", 1.0))
+        downscale_factor = preset_factor if downscale_mode == "lanczos_half" else 1.0
+
+        def _report(msg: str) -> None:
+            if callable(req.progress_cb):
+                try:
+                    req.progress_cb(msg)
+                except Exception:
+                    pass
 
         t0 = time.monotonic()
-        # 1. Upload all reference / guide images cleanly to ComfyUI's /upload/image
-        uploaded_names: list[str] = []
-        for idx, rp in enumerate(req.reference_paths[: caps.max_references]):
-            if not rp.is_file():
-                continue
-            raw = rp.read_bytes()
-            # Keep conditioning inputs in a clean 1024-1536 range for H3 VAE stability
-            with Image.open(io.BytesIO(raw)) as im:
-                im = im.convert("RGB")
-                if max(im.size) > 1536:
-                    im.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, format="PNG")
-                upload_bytes = buf.getvalue()
-            fname = f"pg_{hashlib.sha256(upload_bytes).hexdigest()[:12]}_{idx}.png"
-            ur = requests.post(
-                f"{ep}/upload/image",
-                files={"image": (fname, upload_bytes, "image/png")},
-                data={"overwrite": "true"},
-                timeout=(15, 60),
+        try:
+            # 1. Upload reference / guide images cleanly to ComfyUI's /upload/image.
+            # Keep >= 2048 px short edge intact because MiniMaxH3ImageConditioning encodes VAE latents at 2048 short edge.
+            uploaded_names: list[str] = []
+            if req.reference_paths:
+                _report(f"Uploading {min(len(req.reference_paths), caps.max_references)} reference image(s) to GPU…")
+            for idx, rp in enumerate(req.reference_paths[: caps.max_references]):
+                if not rp.is_file():
+                    continue
+                raw = rp.read_bytes()
+                with Image.open(io.BytesIO(raw)) as im:
+                    im = im.convert("RGB")
+                    if max(im.size) > 3072:
+                        im.thumbnail((3072, 3072), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    im.save(buf, format="PNG")
+                    upload_bytes = buf.getvalue()
+                fname = f"pg_{hashlib.sha256(upload_bytes).hexdigest()[:12]}_{idx}.png"
+                ur = requests.post(
+                    f"{ep}/upload/image",
+                    files={"image": (fname, upload_bytes, "image/png")},
+                    data={"overwrite": "true"},
+                    timeout=(15, 60),
+                )
+                ur.raise_for_status()
+                uploaded_names.append(ur.json().get("name", fname))
+
+            # 2. Keep models warm in VRAM so back-to-back renders run in ~8-10s (only trim cache if critically low < 0.8 GB)
+            telem = get_h3_gpu_telemetry(ep)
+            if telem.get("reachable") and float(telem.get("vram_free_gb") or 99) < 0.8:
+                _report("Trimming CUDA cache before render…")
+                try:
+                    requests.post(
+                        f"{ep}/free",
+                        json={"unload_models": False, "free_memory": True},
+                        timeout=(5, 10),
+                    )
+                except Exception:
+                    pass
+
+            # 3. Submit compiled API graph
+            _report("Submitting render to GPU…")
+            loras_cfg = req.extra_params.get("loras")
+            if loras_cfg is None:
+                loras_cfg = config.get("loras")
+            graph = self._build_api_graph(
+                prompt_text=req.prompt,
+                uploaded_names=uploaded_names,
+                width=w,
+                height=h,
+                seed=req.seed,
+                steps=steps,
+                sampler_kind=sampler_kind,
+                s_noise=s_noise,
+                s_noise_end=s_noise_end,
+                scheduler=scheduler,
+                loras=loras_cfg if isinstance(loras_cfg, list) else None,
             )
-            ur.raise_for_status()
-            uploaded_names.append(ur.json().get("name", fname))
+            pr = requests.post(f"{ep}/prompt", json={"prompt": graph}, timeout=(15, 60))
+            if pr.status_code == 400:
+                err_txt = pr.text[:400]
+                if "safetensors" in err_txt.lower() or "not in list" in err_txt.lower():
+                    raise ProviderError(
+                        "MiniMax H3 model weights are missing on the pod. Open Cloud GPU and click Connect MiniMax H3.",
+                        code="missing_model",
+                        action="open_gpu",
+                        raw_detail=err_txt,
+                    )
+                raise ProviderError(
+                    f"GPU engine rejected the render request: {err_txt[:180]}",
+                    code="graph_rejected",
+                    action="retry",
+                    raw_detail=err_txt,
+                )
+            pr.raise_for_status()
+            pid = pr.json()["prompt_id"]
 
-        # 2. Submit compiled API graph
-        graph = self._build_api_graph(
-            prompt_text=req.prompt,
-            uploaded_names=uploaded_names,
-            width=w,
-            height=h,
-            seed=req.seed,
-            steps=steps,
-            sampler_kind=sampler_kind,
-            s_noise=s_noise,
-        )
-        pr = requests.post(f"{ep}/prompt", json={"prompt": graph}, timeout=(15, 60))
-        if pr.status_code == 400:
-            raise RuntimeError(f"MiniMax H3 graph rejected: {pr.text[:360]}")
-        pr.raise_for_status()
-        pid = pr.json()["prompt_id"]
+            # 4. Poll /history until finished (16.6 MP Draft takes ~45–90s at ~96% VRAM on 48 GB GPUs)
+            tier_timeout_s = {"draft": 180, "confirm": 300, "master": 600}.get(req.quality_tier, 300)
+            poll_start = time.monotonic()
+            deadline = poll_start + tier_timeout_s
+            hist = None
+            poll_i = 0
+            while time.monotonic() < deadline:
+                hr = requests.get(f"{ep}/history/{pid}", timeout=(10, 30))
+                if hr.ok:
+                    hist = hr.json().get(pid)
+                    if hist:
+                        break
+                if poll_i % 3 == 0:
+                    live_t = get_h3_gpu_telemetry(ep)
+                    if live_t.get("reachable"):
+                        vpct = float(live_t.get("vram_pct") or 0)
+                        elapsed_now = time.monotonic() - poll_start
+                        if vpct >= 99.0 and elapsed_now >= 90:
+                            _report(
+                                f"VRAM critical ({vpct}%) — may be stalled · "
+                                f"{live_t.get('vram_used_gb')}/{live_t.get('vram_total_gb')} GB"
+                            )
+                        else:
+                            _report(
+                                f"Rendering on {live_t.get('gpu_name', 'GPU')} · "
+                                f"VRAM {live_t.get('vram_used_gb')}/{live_t.get('vram_total_gb')} GB ({vpct}%)"
+                            )
+                poll_i += 1
+                time.sleep(1.5)
 
-        # 3. Poll /history until finished
-        deadline = time.monotonic() + 480
-        hist = None
-        while time.monotonic() < deadline:
-            hr = requests.get(f"{ep}/history/{pid}", timeout=(10, 30))
-            if hr.ok:
-                hist = hr.json().get(pid)
-                if hist:
-                    break
-            time.sleep(1.5)
-        if not hist:
-            raise RuntimeError(f"MiniMax H3 timed out waiting for prompt_id={pid}")
-        if hist.get("status", {}).get("status_str") != "success":
-            raise RuntimeError(f"MiniMax H3 job failed: {hist.get('status')}")
+            if not hist:
+                stall_t = get_h3_gpu_telemetry(ep)
+                try:
+                    reset_h3_vram(ep, interrupt=True)
+                except Exception:
+                    pass
+                vram_msg = (
+                    f" while VRAM was {stall_t.get('vram_pct')}% full ({stall_t.get('vram_free_gb')} GB free)"
+                    if stall_t.get("reachable")
+                    else ""
+                )
+                raise ProviderError(
+                    f"GPU render stalled past {tier_timeout_s}s{vram_msg}. VRAM was automatically reset — please retry.",
+                    code="vram_stall",
+                    action="free_vram",
+                    raw_detail=f"prompt_id={pid} telemetry={stall_t}",
+                )
 
-        images = [im for out in hist.get("outputs", {}).values() for im in out.get("images", [])]
-        if not images:
-            raise RuntimeError("MiniMax H3 finished without producing an image")
-        im_info = images[0]
-        vr = requests.get(
-            f"{ep}/view",
-            params={
-                "filename": im_info["filename"],
-                "subfolder": im_info.get("subfolder", ""),
-                "type": im_info.get("type", "output"),
-            },
-            timeout=(15, 120),
-        )
-        vr.raise_for_status()
-        png_bytes = vr.content
-        with Image.open(io.BytesIO(png_bytes)) as im:
-            im.load()
-            rw, rh = im.size
+            status_obj = hist.get("status") or {}
+            if status_obj.get("status_str") != "success":
+                node_type, exc_type, exc_msg = extract_h3_execution_error(status_obj)
+                detail_str = f"{node_type} ({exc_type}): {exc_msg}".strip(": ()") or str(status_obj)[:400]
+                low = detail_str.lower()
+                if "out of memory" in low or "cuda" in low or "oom" in low:
+                    try:
+                        reset_h3_vram(ep, interrupt=False)
+                    except Exception:
+                        pass
+                    raise ProviderError(
+                        f"GPU ran out of VRAM during {node_type or 'rendering'}. VRAM was cleared — retry or lower resolution.",
+                        code="vram_oom",
+                        action="free_vram",
+                        raw_detail=detail_str,
+                    )
+                if "not found" in low or "safetensors" in low or "no such file" in low:
+                    raise ProviderError(
+                        "MiniMax H3 model weights were not found on the pod. Open Cloud GPU and reconnect.",
+                        code="missing_model",
+                        action="open_gpu",
+                        raw_detail=detail_str,
+                    )
+                raise ProviderError(
+                    f"GPU engine error in {node_type or 'MiniMax H3'}: {exc_msg or detail_str[:160]}",
+                    code="engine_error",
+                    action="retry",
+                    raw_detail=detail_str,
+                )
+
+            images = [im for out in hist.get("outputs", {}).values() for im in out.get("images", [])]
+            if not images:
+                raise ProviderError(
+                    "GPU finished the job without returning an image.",
+                    code="engine_error",
+                    action="retry",
+                    raw_detail=str(hist)[:400],
+                )
+            _report("Downloading rendered PNG from GPU…")
+            im_info = images[0]
+            vr = requests.get(
+                f"{ep}/view",
+                params={
+                    "filename": im_info["filename"],
+                    "subfolder": im_info.get("subfolder", ""),
+                    "type": im_info.get("type", "output"),
+                },
+                timeout=(15, 180),
+            )
+            vr.raise_for_status()
+            delivery_bytes, rw, rh, nw, nh = self._maybe_lanczos_downscale(vr.content, downscale_factor)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise classify_h3_exception(exc, endpoint=ep, telemetry=get_h3_gpu_telemetry(ep)) from exc
 
         return GenerationJobOutput(
-            png_bytes=png_bytes,
+            png_bytes=delivery_bytes,
             width=rw,
             height=rh,
             model="minimax-h3-image-int8",
             seed=req.seed,
             duration_s=round(time.monotonic() - t0, 2),
-            provider_meta={"endpoint": ep, "prompt_id": pid, "steps": steps, "sampler": sampler_kind},
+            provider_meta={
+                "endpoint": ep,
+                "prompt_id": pid,
+                "steps": steps,
+                "sampler": sampler_kind,
+                "scheduler": scheduler,
+                "s_noise": s_noise,
+                "s_noise_end": s_noise_end,
+                "native_width": nw,
+                "native_height": nh,
+                "downscale_mode": downscale_mode,
+                "downscale_factor": downscale_factor,
+            },
         )
 
 

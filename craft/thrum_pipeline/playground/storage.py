@@ -29,9 +29,9 @@ PLAYGROUND_ROOT = ROOT / "workspace" / "playground"
 PROVIDERS_CONFIG_PATH = PLAYGROUND_ROOT / "_providers.json"
 SCULPT_READY_ROOT = ROOT / "workspace" / "sculpt-ready"
 
-# Proven 10-view MakeHuman pose guides already built in workspace
+# Proven 10-view pose guides (`stick` uses pure thin joint-line skeleton from spiral_open_a!)
 GUIDE_SOURCES: dict[str, tuple[Path, str]] = {
-    "stick": (ROOT / "workspace" / "mara-makehuman-10view" / "guides", "stick_{view}.png"),
+    "stick": (ROOT / "workspace" / "spiral-open-a-guides", "stick_{view}.png"),
     "mono": (ROOT / "workspace" / "mara-h3-spike" / "guides", "mono_{view}.png"),
     "clay": (ROOT / "workspace" / "mara-makehuman-10view" / "guides", "guide_{view}.png"),
     "mask": (ROOT / "workspace" / "mara-makehuman-10view" / "guides", "guide_{view}_mask.png"),
@@ -66,11 +66,14 @@ def project_json_path(char_id: str) -> Path:
 
 
 def resolve_guide_path(view_id: str, guide_style: str = "auto", provider_id: str = "nano_banana") -> Path | None:
-    """Resolve the best available 10-view MakeHuman pose guide image for a view & provider."""
+    """Resolve the best available 10-view pose guide image for a view & provider."""
     if guide_style == "none":
         return None
-    if guide_style == "auto":
-        order = ("mono", "clay", "stick") if provider_id == "minimax_h3" else ("stick", "clay", "mono")
+    if guide_style == "stick":
+        # Never silently fall back to shaded Mara mannequins when thin stick guides are requested!
+        order: tuple[str, ...] = ("stick",)
+    elif guide_style == "auto":
+        order = ("stick", "mono", "clay") if provider_id == "minimax_h3" else ("stick", "clay", "mono")
     else:
         order = (guide_style, "clay", "mono", "stick")
     for style in order:
@@ -120,35 +123,120 @@ class PlaygroundStore:
                 proj = CharacterProject.from_dict(json.loads(pj.read_text(encoding="utf-8")))
             except Exception:
                 continue
+            def _is_sensitive_rec(rec: GenerationRecord) -> bool:
+                if rec.framing == "portrait":
+                    return False
+                if rec.coverage_mode == "unobstructed_anatomy":
+                    return True
+                if rec.coverage_mode in ("minimal_neutral_cover", "feathered_blue_pigment"):
+                    return False
+                txt = f"{rec.compiled_prompt} {rec.prompt}".lower()
+                return not any(
+                    w in txt
+                    for w in (
+                        "studio wardrobe",
+                        "wardrobe:",
+                        "wearing ",
+                        "dressed in ",
+                        "two-piece",
+                        "one-piece",
+                        "singlet",
+                        "compression",
+                        "underwear",
+                        "briefs",
+                        "shorts",
+                        "trousers",
+                        "suit",
+                        "jacket",
+                        "dress",
+                        "shirt",
+                        "cobalt-blue",
+                    )
+                )
+
             thumb = None
-            hero_id = proj.hero_front_id or proj.hero_portrait_id
-            if hero_id:
-                rec = next((g for g in proj.generations if g.id == hero_id), None)
-                if rec:
-                    thumb = rec.image_relpath
-            if thumb is None and proj.generations:
-                thumb = proj.generations[-1].image_relpath
+            thumb_sensitive = False
+            # Prefer a SFW portrait/clothed thumbnail for the library card when available
+            sfw_rec = next((g for g in reversed(proj.generations) if not _is_sensitive_rec(g)), None)
+            hero_id = proj.hero_portrait_id or proj.hero_front_id
+            hero_rec = next((g for g in proj.generations if g.id == hero_id), None) if hero_id else None
+            chosen_rec = (
+                hero_rec
+                if (hero_rec and not _is_sensitive_rec(hero_rec))
+                else (sfw_rec or hero_rec or (proj.generations[-1] if proj.generations else None))
+            )
+            if chosen_rec:
+                thumb = chosen_rec.image_relpath
+                thumb_sensitive = _is_sensitive_rec(chosen_rec)
+            group_id = proj.character_group or proj.id
+            char_name = proj.character_name or proj.title
+            version_label = proj.version_label or "v1"
             items.append(
                 {
                     "id": proj.id,
                     "title": proj.title,
+                    "character_group": group_id,
+                    "character_name": char_name,
+                    "version_label": version_label,
+                    "parent_version_id": proj.parent_version_id,
                     "name": proj.dna.name,
                     "generation_count": len(proj.generations),
                     "turnaround_count": len(proj.turnaround_slots),
                     "look_count": len(proj.looks),
                     "has_hero": bool(proj.hero_front_id),
                     "thumb_relpath": thumb,
+                    "thumb_sensitive": thumb_sensitive,
+                    "created_at": proj.created_at,
                     "updated_at": proj.updated_at,
                 }
             )
         items.sort(key=lambda x: x["updated_at"], reverse=True)
         return items
 
+    def list_characters(self) -> list[dict[str, Any]]:
+        """Group versioned projects by parent character_group for the Studio Library."""
+        projects = self.list_projects()
+        groups: dict[str, dict[str, Any]] = {}
+        for p in projects:
+            gid = p["character_group"]
+            if gid not in groups:
+                groups[gid] = {
+                    "group_id": gid,
+                    "name": p["character_name"],
+                    "thumb_relpath": p["thumb_relpath"],
+                    "thumb_project_id": p["id"] if p["thumb_relpath"] else None,
+                    "thumb_sensitive": p.get("thumb_sensitive", False),
+                    "updated_at": p["updated_at"],
+                    "version_count": 0,
+                    "total_generations": 0,
+                    "best_turnaround_count": 0,
+                    "has_hero": False,
+                    "versions": [],
+                }
+            g = groups[gid]
+            g["versions"].append(p)
+            g["version_count"] += 1
+            g["total_generations"] += p["generation_count"]
+            g["best_turnaround_count"] = max(g["best_turnaround_count"], p["turnaround_count"])
+            g["has_hero"] = g["has_hero"] or p["has_hero"]
+            if p["updated_at"] > g["updated_at"]:
+                g["updated_at"] = p["updated_at"]
+            # Prefer a non-sensitive thumbnail for the character card if one is available
+            if p["thumb_relpath"] and (not g["thumb_relpath"] or (g["thumb_sensitive"] and not p.get("thumb_sensitive"))):
+                g["thumb_relpath"] = p["thumb_relpath"]
+                g["thumb_project_id"] = p["id"]
+                g["thumb_sensitive"] = p.get("thumb_sensitive", False)
+        result = list(groups.values())
+        result.sort(key=lambda x: x["updated_at"], reverse=True)
+        return result
+
     def load(self, char_id: str) -> CharacterProject:
         pj = self._dir(char_id) / "project.json"
         if not pj.is_file():
             raise FileNotFoundError(f"Character project '{char_id}' not found")
-        return CharacterProject.from_dict(json.loads(pj.read_text(encoding="utf-8")))
+        proj = CharacterProject.from_dict(json.loads(pj.read_text(encoding="utf-8")))
+        proj.ensure_candidates()
+        return proj
 
     def save(self, project: CharacterProject) -> CharacterProject:
         validate_character_id(project.id)
@@ -165,6 +253,10 @@ class PlaygroundStore:
         char_id: str | None = None,
         preset_id: str = "blank_slate",
         dna_override: dict[str, Any] | None = None,
+        character_group: str | None = None,
+        character_name: str | None = None,
+        version_label: str = "v1",
+        parent_version_id: str | None = None,
     ) -> CharacterProject:
         cid = validate_character_id(char_id or slugify_id(title))
         d = self._dir(cid)
@@ -176,8 +268,12 @@ class PlaygroundStore:
         dna_dict = dict(preset["dna"])
         if dna_override:
             dna_dict.update(dna_override)
-        if title.strip():
-            dna_dict["name"] = title.strip()
+        clean_title = title.strip() or dna_dict.get("name") or cid
+        clean_char_name = (character_name or "").strip() or clean_title
+        clean_group = validate_character_id(character_group or slugify_id(clean_char_name))
+        clean_ver = (version_label or "v1").strip() or "v1"
+        if clean_char_name:
+            dna_dict["name"] = clean_char_name
         dna = CharacterDNA.from_dict(dna_dict)
 
         looks: list[LookPreset] = []
@@ -197,7 +293,11 @@ class PlaygroundStore:
 
         proj = CharacterProject(
             id=cid,
-            title=title.strip() or dna.name or cid,
+            title=clean_title,
+            character_group=clean_group,
+            character_name=clean_char_name,
+            version_label=clean_ver,
+            parent_version_id=parent_version_id,
             dna=dna,
             positive_template=preset.get("prompt", ""),
             negative_prompt=dna.default_negative,
@@ -205,6 +305,64 @@ class PlaygroundStore:
             active_look_id=looks[0].id if looks else None,
         )
         return self.save(proj)
+
+    def create_version(
+        self,
+        source_id: str,
+        *,
+        mode: str = "branch",
+        version_label: str = "",
+    ) -> CharacterProject:
+        """Create a new version under the same character (branch snapshot or blank take)."""
+        source = self.load(source_id)
+        group_id = source.character_group or source.id
+        char_name = source.character_name or source.title
+        # Ensure source is explicitly stamped with the group so both appear together
+        if not source.character_group or not source.character_name:
+            source.character_group = group_id
+            source.character_name = char_name
+            self.save(source)
+
+        existing = [p for p in self.list_projects() if p["character_group"] == group_id]
+        label = version_label.strip() or f"v{len(existing) + 1}"
+        ver_slug = slugify_id(label)
+        base_id = f"{group_id[:30]}-{ver_slug[:14]}"
+        new_id = validate_character_id(base_id)
+        if (self._dir(new_id) / "project.json").exists():
+            new_id = validate_character_id(f"{base_id[:40]}-{secrets.token_hex(2)}")
+
+        if mode == "blank":
+            return self.create(
+                f"{char_name} — {label}",
+                char_id=new_id,
+                preset_id="blank_slate",
+                character_group=group_id,
+                character_name=char_name,
+                version_label=label,
+                parent_version_id=source.id,
+            )
+
+        # Branch mode: copy refs & generations so the new version is a safe independent snapshot
+        src_dir = self._dir(source.id)
+        dst_dir = self._dir(new_id)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for sub_name in ("refs", "generations"):
+            src_sub = src_dir / sub_name
+            if src_sub.is_dir():
+                shutil.copytree(src_sub, dst_dir / sub_name, dirs_exist_ok=True)
+
+        cloned_data = source.to_dict()
+        cloned_data["id"] = new_id
+        cloned_data["title"] = f"{char_name} — {label}"
+        cloned_data["character_group"] = group_id
+        cloned_data["character_name"] = char_name
+        cloned_data["version_label"] = label
+        cloned_data["parent_version_id"] = source.id
+        cloned_data["created_at"] = utc_now_iso()
+        for g in cloned_data.get("generations", []):
+            g["character_id"] = new_id
+        branched = CharacterProject.from_dict(cloned_data)
+        return self.save(branched)
 
     def delete(self, char_id: str) -> None:
         d = self._dir(char_id)
@@ -294,8 +452,25 @@ class PlaygroundStore:
             raise ValueError("Path escapes character project directory")
         return target
 
-    def export_sculpt_package(self, char_id: str) -> dict[str, Any]:
-        """Package approved 10-view turnaround, guides, maps, looks, and recipe for Thrum 3D sculpting."""
+    def export_sculpt_package(
+        self,
+        char_id: str,
+        *,
+        audit_report: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Package approved 10-view turnaround, guides, maps, looks, and recipe for Thrum 3D sculpting.
+
+        Strictly refuses to export any set that has not passed the required audit gate. Overrides are disabled.
+        """
+        if audit_report is None:
+            raise ValueError(
+                "Export blocked: turnaround requires a passing reference audit report (overrides are disabled)."
+            )
+        if not bool(audit_report.get("gate_passed")) and not bool(audit_report.get("is_mock_only")):
+            raise ValueError(
+                f"Export blocked: turnaround failed required pose/body/reference audit gate "
+                f"({audit_report.get('blocking_count', 0)} blocking issue(s); overrides are disabled)."
+            )
         proj = self.load(char_id)
         src_dir = self._dir(char_id)
         out_dir = SCULPT_READY_ROOT / char_id
@@ -399,6 +574,45 @@ class PlaygroundStore:
         except ValueError:
             export_dir_str = str(out_dir)
 
+        # Copy dedicated high-resolution close-up packs (head / hands) if present
+        closeups_manifest: dict[str, list[str]] = {}
+        closeups_src = src_dir / "closeups"
+        if closeups_src.is_dir():
+            closeups_dst = out_dir / "closeups"
+            for group in ("head", "hands"):
+                g_src = closeups_src / group
+                if g_src.is_dir():
+                    g_dst = closeups_dst / group
+                    g_dst.mkdir(parents=True, exist_ok=True)
+                    copied_group: list[str] = []
+                    for fp in sorted(g_src.iterdir()):
+                        if fp.is_file() and fp.suffix.lower() in (".png", ".json"):
+                            shutil.copy2(fp, g_dst / fp.name)
+                            if fp.suffix.lower() == ".png":
+                                copied_group.append(fp.name)
+                    if copied_group:
+                        closeups_manifest[group] = copied_group
+            for sheet_fp in sorted(closeups_src.glob("*sheet*.png")):
+                closeups_dst.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(sheet_fp, closeups_dst / sheet_fp.name)
+
+        # Copy pre-sculpt reference audit artifacts if available
+        audit_summary: dict[str, Any] | None = None
+        if audit_report is not None:
+            atomic_write_json(out_dir / "reference_audit.json", audit_report)
+            sheet_src = src_dir / "reference_audit_sheet.png"
+            if sheet_src.is_file():
+                shutil.copy2(sheet_src, out_dir / "reference_audit_sheet.png")
+            audit_summary = {
+                "status": audit_report.get("status"),
+                "gate_passed": bool(audit_report.get("gate_passed")),
+                "blocking_count": int(audit_report.get("blocking_count", 0)),
+                "warning_count": int(audit_report.get("warning_count", 0)),
+                "blocking_reasons": audit_report.get("blocking_reasons", []),
+                "warnings": audit_report.get("warnings", []),
+                "cross_view_checks": audit_report.get("cross_view_checks", {}),
+            }
+
         manifest = {
             "character_id": proj.id,
             "title": proj.title,
@@ -408,10 +622,12 @@ class PlaygroundStore:
             "views_total": len(VIEWS_10),
             "views": copied_views,
             "maps": proj.turnaround_maps,
+            "closeups": closeups_manifest,
             "active_pose": proj.active_pose,
             "active_coverage": proj.active_coverage,
             "hero_front_id": proj.hero_front_id,
             "hero_portrait_id": proj.hero_portrait_id,
+            "reference_audit": audit_summary,
         }
         atomic_write_json(out_dir / "sculpt_package.json", manifest)
         return manifest

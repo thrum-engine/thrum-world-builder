@@ -130,8 +130,11 @@ VIEWS_10: tuple[TurnaroundViewSpec, ...] = (
             "left ear, left flank, and both heels as one rigid statue)."
         ),
         h3_angle_brief=(
-            "exact orthographic rear three-quarter (+135 degree) camera angle facing diagonally away toward image left, "
-            "showing back, left ear, left flank, and both heels, exact body height, pose, and frame margins"
+            "exact orthographic rear three-quarter (+135 degree) camera angle facing diagonally away toward image left "
+            "as one completely frozen statue (head, chin, and gaze rigidly aligned with her chest facing 135 degrees "
+            "away toward the far left corner so her face is turned completely away out of view), showing the back of "
+            "her smooth bald skull, back of her left ear, rear left shoulder blade, spine, left flank, buttocks, and "
+            "both heels, exact body height, pose, and frame margins"
         ),
     ),
     TurnaroundViewSpec(
@@ -148,8 +151,11 @@ VIEWS_10: tuple[TurnaroundViewSpec, ...] = (
             "right ear, right flank, and both heels as one rigid statue)."
         ),
         h3_angle_brief=(
-            "exact orthographic rear three-quarter (-135 degree) camera angle facing diagonally away toward image right, "
-            "showing back, right ear, right flank, and both heels, exact body height, pose, and frame margins"
+            "exact orthographic rear three-quarter (-135 degree) camera angle facing diagonally away toward image right "
+            "as one completely frozen statue (head, chin, and gaze rigidly aligned with her chest facing 135 degrees "
+            "away toward the far right corner so her face is turned completely away out of view), showing the back of "
+            "her smooth bald skull, back of her right ear, rear right shoulder blade, spine, right flank, buttocks, and "
+            "both heels, exact body height, pose, and frame margins"
         ),
     ),
     TurnaroundViewSpec(
@@ -184,8 +190,12 @@ VIEWS_10: tuple[TurnaroundViewSpec, ...] = (
             "crown of head, tops of shoulders, arms, and tops of feet; keep head level looking straight ahead)."
         ),
         h3_angle_brief=(
-            "exact orthographic high-angle front camera pitched 28 degrees ABOVE horizontal looking downward at the figure, "
-            "showing crown of head, tops of shoulders, raised bent-elbow arms, open five-finger hands, and tops of feet"
+            "dramatic steep high-angle overhead camera boom tilted sharply downward 35 degrees above her head onto a "
+            "stationary upright figure frozen like a motionless statue in studio space; her head stays strictly level "
+            "(NOT tucked) while the camera itself is high overhead looking steeply down across the top of her smooth "
+            "bald crown, upper trapezius, tops of shoulders, collarbones, tops of her breasts, and foreshortened torso "
+            "and thighs tapering down to the tops of her bare feet, with her eyes cast downward toward the lower edge "
+            "of the frame as her gaze points horizontally out far below the elevated lens"
         ),
     ),
     TurnaroundViewSpec(
@@ -202,8 +212,14 @@ VIEWS_10: tuple[TurnaroundViewSpec, ...] = (
             "under the chin/jawline, neck, raised arms, and open palms; keep head level looking straight ahead)."
         ),
         h3_angle_brief=(
-            "exact orthographic low-angle front camera pitched 22 degrees BELOW horizontal looking upward at the figure, "
-            "showing underside of chin and jaw, raised bent-elbow arms, open five-finger palms, and undersides of soles"
+            "dramatic steep low-angle camera pitched sharply upward 28 degrees from below foot level underneath an "
+            "invisible glassless horizontal plane suspended in pure white void; her head stays strictly upright and "
+            "level gazing horizontally well above the low camera, while BOTH bare feet rest completely flat on one "
+            "level invisible horizontal plane at a relaxed natural 90-degree standing ankle angle so the FULL FLAT "
+            "UNDERSIDES (SOLES, HEELS, ARCHES, BALLS, AND ALL TEN TOES) OF BOTH BARE FEET are clearly visible facing "
+            "the upward lens, along with the underside of her knees, thighs, under-breast overhang, full underside of "
+            "her chin, submental jawline, nostrils, and raised open-palm forearms against an uninterrupted pure white "
+            "void with zero floor shadow"
         ),
     ),
 )
@@ -223,6 +239,25 @@ ORBIT_RING_ORDER: tuple[str, ...] = (
 )
 
 POSE_PRESETS: dict[str, dict[str, Any]] = {
+    "spiral_open_a": {
+        "id": "spiral_open_a",
+        "label": "Spiral Open-A Scan Pose (Recommended)",
+        "short_label": "Spiral Open-A",
+        "description": (
+            "Optimal 10-view ray-locking pose: arms abducted ~44° and angled ~22° forward with gentle "
+            "~18° elbow bend and splayed open palms so side profiles, axillae, lateral chest, waist, "
+            "and back stay 100% unobstructed across all 10 angles."
+        ),
+        "has_10view_guides": True,
+        "prompt_phrase": (
+            "standing straight upright in a symmetrical open A-pose with upper arms held cleanly outward about "
+            "30 degrees away from the torso and angled slightly forward about 22 degrees ahead of the hips, "
+            "with both open hands and all ten splayed fingers comfortably inside the frame margins, "
+            "elbows slightly bent forward leaving wide open daylight gaps under both armpits and across the entire "
+            "lateral ribcage and waist, open palms facing forward with all five fingers clearly splayed apart, "
+            "and bare feet parallel hip-width apart"
+        ),
+    },
     "makehuman_forward_w": {
         "id": "makehuman_forward_w",
         "label": "MakeHuman Forward-W Scan Pose (Recommended)",
@@ -272,6 +307,44 @@ POSE_PRESETS: dict[str, dict[str, Any]] = {
         ),
     },
 }
+
+def default_studio_wear_phrase(frame: str = "female") -> str:
+    """Return frame-aware neutral-grey cotton studio garment wording (real fabric texture avoids plastic CGI look)."""
+    if (frame or "").strip().lower() == "male":
+        return (
+            "wearing a neutral-grey fitted studio one-piece "
+            "(soft heather-grey cotton sleeveless singlet and matching fitted cotton compression shorts with natural woven fabric texture and subtle stitched seams, bare feet)"
+        )
+    return (
+        "wearing a neutral-grey fitted studio two-piece "
+        "(soft heather-grey cotton sports tank top and matching fitted cotton athletic briefs with natural woven fabric texture and subtle stitched seams, bare feet)"
+    )
+
+
+STYLE_PRESETS: dict[str, dict[str, Any]] = {
+    "photoreal": {
+        "id": "photoreal",
+        "label": "Photorealism · Studio Camera",
+        "short_label": "Photoreal (Studio)",
+        "status": "ready",
+        "description": "Unretouched medium-format studio casting photography with natural skin, real fabric weave, and physical optics.",
+    },
+    "cinematic_photo": {
+        "id": "cinematic_photo",
+        "label": "Photorealism · Candid Natural",
+        "short_label": "Photoreal (Candid)",
+        "status": "ready",
+        "description": "Candid 35mm overcast daylight photography with natural expression, soft background depth, and organic skin detail.",
+    },
+    "anime": {
+        "id": "anime",
+        "label": "Anime · Cel-Shaded (Coming Soon)",
+        "short_label": "Anime (Soon)",
+        "status": "coming_soon",
+        "description": "Planned stylized anime character pipeline — coming after photorealism is locked.",
+    },
+}
+
 
 COVERAGE_MODES: dict[str, dict[str, Any]] = {
     "feathered_blue_pigment": {
@@ -333,6 +406,7 @@ class CharacterDNA:
     height_cm: int = 170
     ancestry_complexion: str = ""
     build: str = ""
+    back_profile: str = ""
     face_structure: str = ""
     eyes: str = ""
     nose_lips: str = ""
@@ -343,9 +417,13 @@ class CharacterDNA:
     outfit: str = ""
     footwear: str = ""
     accessories: str = ""
-    art_style: str = "unretouched photorealistic studio casting photograph, tack sharp, true skin pores and natural texture"
-    lighting: str = "broad flat shadowless cross-polarized neutral diffuse studio lighting, no rim light or cast shadows"
-    background: str = "pure solid white (#FFFFFF) seamless studio sweep, no floor line, no text or labels"
+    art_style: str = "unretouched full-frame studio casting photograph, natural colour, bare unretouched skin"
+    lighting: str = (
+        "even, flat, symmetrical wrap-around diffuse neutral studio illumination filling equally from front-left, "
+        "front-right, overhead, and gently upward from below so both sides of the face, neck, collarbones, bust, "
+        "and limbs have balanced low-contrast lighting with very shallow soft shadows"
+    )
+    background: str = "empty uninterrupted uniformly bright pure white seamless background with equal left-to-right exposure, zero visible studio equipment, and no lettering"
     default_negative: str = (
         "airbrushed skin, beauty filter, waxy CGI render, dramatic rim light, hard cast shadows, "
         "cropped limbs, extra fingers, fused webbed fingers, multiple people, text, watermark, logo, frame"
@@ -394,6 +472,9 @@ class LookPreset:
     accessories: str
     notes: str = ""
     preview_generation_id: str | None = None
+    is_signature: bool = False
+    source_candidate_id: str | None = None
+    turnaround_slots: dict[str, str] = field(default_factory=dict)
     created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
@@ -435,6 +516,10 @@ class GenerationRecord:
     pinned_turnaround: bool = False
     qc: dict[str, Any] | None = None
     parent_id: str | None = None
+    pair_id: str | None = None
+    candidate_id: str | None = None
+    layer: str | None = None  # clothed | studio_grey | bare | bald_sculpt
+    face_crop_relpath: str | None = None
     provider_meta: dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=utc_now_iso)
 
@@ -448,16 +533,158 @@ class GenerationRecord:
 
 
 @dataclass
+class CandidateRecord:
+    id: str
+    label: str = ""
+    root_generation_id: str = ""
+    seed: int = 0
+    prompt_snapshot: str = ""
+    back_profile_note: str = ""
+    status: str = "active"  # active | shortlisted | locked | archived
+    slots: dict[str, dict[str, str]] = field(default_factory=dict)  # view_id -> layer -> gen_id
+    face_crop_relpath: str | None = None
+    bald_face_crop_relpath: str | None = None
+    created_at: str = field(default_factory=utc_now_iso)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "root_generation_id": self.root_generation_id,
+            "seed": self.seed,
+            "prompt_snapshot": self.prompt_snapshot,
+            "back_profile_note": self.back_profile_note,
+            "status": self.status,
+            "slots": {v: dict(layers) for v, layers in self.slots.items()},
+            "face_crop_relpath": self.face_crop_relpath,
+            "bald_face_crop_relpath": self.bald_face_crop_relpath,
+            "created_at": self.created_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "CandidateRecord":
+        valid = {k: v for k, v in (data or {}).items() if k in cls.__dataclass_fields__}
+        if "slots" in valid and isinstance(valid["slots"], dict):
+            valid["slots"] = {str(v): dict(layers) for v, layers in valid["slots"].items() if isinstance(layers, dict)}
+        return cls(**valid)
+
+
+def infer_generation_layer(g: GenerationRecord) -> str:
+    """Determine canonical layer (`clothed | studio_grey | bare | bald_sculpt`) for any generation."""
+    if g.layer in ("clothed", "studio_grey", "bare", "bald_sculpt"):
+        return g.layer
+    if g.stage == "turnaround" and g.coverage_mode != "clothed_turnaround":
+        return "bald_sculpt"
+    if g.coverage_mode == "unobstructed_anatomy":
+        if "bald" in (g.compiled_prompt or "").lower() or "hairless scalp" in (g.compiled_prompt or "").lower():
+            return "bald_sculpt"
+        return "bare"
+    if g.coverage_mode == "minimal_neutral_cover":
+        return "studio_grey"
+    if g.coverage_mode == "feathered_blue_pigment":
+        return "bare"
+    return "clothed"
+
+
+def hydrate_legacy_candidates(proj: "CharacterProject") -> list[CandidateRecord]:
+    """Deterministically group legacy explore/confirm rolls into clean CandidateRecords in memory."""
+    by_id = {g.id: g for g in proj.generations}
+    cands: list[CandidateRecord] = []
+    cand_by_key: dict[str, CandidateRecord] = {}
+    gen_to_cand: dict[str, CandidateRecord] = {}
+
+    def _quality_rank(q: str) -> int:
+        return {"sketch": 0, "draft": 1, "confirm": 2, "master": 3}.get(q or "draft", 1)
+
+    for g in proj.generations:
+        if g.stage not in ("explore", "confirm"):
+            continue
+        layer = infer_generation_layer(g)
+        cand: CandidateRecord | None = None
+        if g.candidate_id and f"cid:{g.candidate_id}" in cand_by_key:
+            cand = cand_by_key[f"cid:{g.candidate_id}"]
+        elif g.parent_id and g.parent_id in gen_to_cand:
+            cand = gen_to_cand[g.parent_id]
+        elif g.pair_id and f"pair:{g.pair_id}" in cand_by_key:
+            cand = cand_by_key[f"pair:{g.pair_id}"]
+        elif g.framing == "full_body" and f"seed:{g.stage}:{g.view}:{g.seed}" in cand_by_key:
+            existing = cand_by_key[f"seed:{g.stage}:{g.view}:{g.seed}"]
+            if layer not in existing.slots.get(g.view or "front", {}):
+                cand = existing
+
+        if cand is None:
+            cid = g.candidate_id or (f"cand-{g.pair_id[-8:]}" if g.pair_id else f"cand-{g.id[-8:]}")
+            cand = CandidateRecord(
+                id=cid,
+                label=f"#{len(cands) + 1}",
+                root_generation_id=g.id,
+                seed=g.seed,
+                prompt_snapshot=g.prompt or "",
+                back_profile_note=proj.dna.back_profile or "",
+                status="shortlisted" if g.starred else "active",
+                slots={},
+                face_crop_relpath=g.face_crop_relpath,
+                created_at=g.created_at,
+            )
+            cands.append(cand)
+            cand_by_key[f"cid:{cid}"] = cand
+            if g.pair_id:
+                cand_by_key[f"pair:{g.pair_id}"] = cand
+            if g.framing == "full_body":
+                cand_by_key[f"seed:{g.stage}:{g.view}:{g.seed}"] = cand
+
+        view_key = g.view or "front"
+        v_slots = cand.slots.setdefault(view_key, {})
+        prev_gid = v_slots.get(layer)
+        if not prev_gid or prev_gid not in by_id or _quality_rank(g.quality_tier) >= _quality_rank(by_id[prev_gid].quality_tier):
+            v_slots[layer] = g.id
+        if g.starred and cand.status == "active":
+            cand.status = "shortlisted"
+        if g.face_crop_relpath and not cand.face_crop_relpath:
+            cand.face_crop_relpath = g.face_crop_relpath
+        if g.id == proj.hero_front_id:
+            cand.status = "locked"
+        gen_to_cand[g.id] = cand
+
+    # For turnaround-only projects (e.g., Mara), synthesize 1 locked candidate from hero_front or turnaround front
+    if not cands:
+        anchor_id = proj.hero_front_id or proj.turnaround_slots.get("front")
+        if anchor_id and anchor_id in by_id:
+            ag = by_id[anchor_id]
+            cands.append(
+                CandidateRecord(
+                    id=f"cand-{ag.id[-8:]}",
+                    label="#1",
+                    root_generation_id=ag.id,
+                    seed=ag.seed,
+                    prompt_snapshot=ag.prompt or proj.positive_template,
+                    back_profile_note=proj.dna.back_profile or "",
+                    status="locked",
+                    slots={ag.view or "front": {infer_generation_layer(ag): ag.id}},
+                    face_crop_relpath=ag.face_crop_relpath,
+                    created_at=ag.created_at,
+                )
+            )
+    return cands
+
+
+@dataclass
 class CharacterProject:
     id: str
     title: str
+    character_group: str = ""
+    character_name: str = ""
+    version_label: str = "v1"
+    parent_version_id: str | None = None
     dna: CharacterDNA = field(default_factory=CharacterDNA)
     positive_template: str = ""
     negative_prompt: str = ""
     auto_compose: bool = True
     active_provider: str = "nano_banana"
+    style_preset: str = "photoreal"  # photoreal | cinematic_photo | (anime coming soon)
     active_pose: str = "makehuman_forward_w"
-    active_coverage: str = "feathered_blue_pigment"
+    active_coverage: str = "minimal_neutral_cover"
+    default_studio_wear: bool = True
     guide_style: str = "auto"  # auto | stick | mono | clay | none
     seed: int = 12345
     seed_locked: bool = False
@@ -466,6 +693,9 @@ class CharacterProject:
     active_look_id: str | None = None
     hero_front_id: str | None = None
     hero_portrait_id: str | None = None
+    locked_candidate_id: str | None = None
+    sculpt_face_crop_relpath: str | None = None
+    candidates: list[CandidateRecord] = field(default_factory=list)
     turnaround_slots: dict[str, str] = field(default_factory=dict)  # view_id -> generation_id
     turnaround_maps: dict[str, dict[str, str]] = field(default_factory=dict)  # view_id -> {"normal": relpath, "depth": relpath}
     view_prompt_overrides: dict[str, str] = field(default_factory=dict)
@@ -477,13 +707,19 @@ class CharacterProject:
         return {
             "id": self.id,
             "title": self.title,
+            "character_group": self.character_group,
+            "character_name": self.character_name,
+            "version_label": self.version_label,
+            "parent_version_id": self.parent_version_id,
             "dna": self.dna.to_dict(),
             "positive_template": self.positive_template,
             "negative_prompt": self.negative_prompt,
             "auto_compose": self.auto_compose,
             "active_provider": self.active_provider,
+            "style_preset": self.style_preset,
             "active_pose": self.active_pose,
             "active_coverage": self.active_coverage,
+            "default_studio_wear": self.default_studio_wear,
             "guide_style": self.guide_style,
             "seed": self.seed,
             "seed_locked": self.seed_locked,
@@ -492,6 +728,9 @@ class CharacterProject:
             "active_look_id": self.active_look_id,
             "hero_front_id": self.hero_front_id,
             "hero_portrait_id": self.hero_portrait_id,
+            "locked_candidate_id": self.locked_candidate_id,
+            "sculpt_face_crop_relpath": self.sculpt_face_crop_relpath,
+            "candidates": [c.to_dict() for c in self.candidates],
             "turnaround_slots": dict(self.turnaround_slots),
             "turnaround_maps": {k: dict(v) for k, v in self.turnaround_maps.items()},
             "view_prompt_overrides": dict(self.view_prompt_overrides),
@@ -502,16 +741,23 @@ class CharacterProject:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CharacterProject":
+        title = data.get("title", data["id"].title())
         return cls(
             id=data["id"],
-            title=data.get("title", data["id"].title()),
+            title=title,
+            character_group=data.get("character_group") or "",
+            character_name=data.get("character_name") or "",
+            version_label=data.get("version_label") or "v1",
+            parent_version_id=data.get("parent_version_id"),
             dna=CharacterDNA.from_dict(data.get("dna", {})),
             positive_template=data.get("positive_template", ""),
             negative_prompt=data.get("negative_prompt", ""),
             auto_compose=bool(data.get("auto_compose", True)),
             active_provider=data.get("active_provider", "nano_banana"),
+            style_preset=data.get("style_preset", "photoreal"),
             active_pose=data.get("active_pose", "makehuman_forward_w"),
-            active_coverage=data.get("active_coverage", "feathered_blue_pigment"),
+            active_coverage=data.get("active_coverage", "minimal_neutral_cover"),
+            default_studio_wear=bool(data.get("default_studio_wear", True)),
             guide_style=data.get("guide_style", "auto"),
             seed=int(data.get("seed", 12345)),
             seed_locked=bool(data.get("seed_locked", False)),
@@ -520,6 +766,9 @@ class CharacterProject:
             active_look_id=data.get("active_look_id"),
             hero_front_id=data.get("hero_front_id"),
             hero_portrait_id=data.get("hero_portrait_id"),
+            locked_candidate_id=data.get("locked_candidate_id"),
+            sculpt_face_crop_relpath=data.get("sculpt_face_crop_relpath"),
+            candidates=[CandidateRecord.from_dict(c) for c in data.get("candidates", [])],
             turnaround_slots=dict(data.get("turnaround_slots", {})),
             turnaround_maps={k: dict(v) for k, v in data.get("turnaround_maps", {}).items()},
             view_prompt_overrides=dict(data.get("view_prompt_overrides", {})),
@@ -527,6 +776,19 @@ class CharacterProject:
             created_at=data.get("created_at", utc_now_iso()),
             updated_at=data.get("updated_at", utc_now_iso()),
         )
+
+    def ensure_candidates(self) -> list[CandidateRecord]:
+        if not self.candidates and self.generations:
+            self.candidates = hydrate_legacy_candidates(self)
+        if not self.locked_candidate_id and self.hero_front_id:
+            for c in self.candidates:
+                if c.root_generation_id == self.hero_front_id or any(
+                    self.hero_front_id in layers.values() for layers in c.slots.values()
+                ):
+                    self.locked_candidate_id = c.id
+                    c.status = "locked"
+                    break
+        return self.candidates
 
 
 STARTER_PRESETS: dict[str, dict[str, Any]] = {
