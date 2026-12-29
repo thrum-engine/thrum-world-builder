@@ -1,0 +1,45 @@
+# 03 — Cold Walkthrough, Live Verification & Independent Critic Sign-Off
+
+References: [01-intent-and-tasks.md](01-intent-and-tasks.md) and [02-architecture-and-system.md](02-architecture-and-system.md).
+
+## Cold Cognitive Walkthrough (`CW1..CW4`) & Task Verification (`T*`)
+
+| Task ID | Surface(s) (`S*`) | `CW1..CW4` & Instrument Evidence | Live Viewports / Themes / CLI Checks | Status |
+|---|---|---|---|---|
+| `T1` | `S1`, `S3` | Pinning any promising roll or prompt group (`⇄`) opens a dedicated **Tweak Thread** at the top of `1 · Casting` with a single-row `Step 1 → Step N` scrubber, word-level inline diff (`-removed` / `+added`), `P1` Registered Visual Comparator, and seed/pose/quality-locked next-step composer (`⌘↵` isolated to the thread). | Verified live at `960×800` & `1280×800` across `System`, `Light`, `Dark` (`0` console/HTTP errors) | `VERIFIED` |
+| `T2` | `S3`, `S4`, `S5` | **Transparent Prompt Recipe (`P2`)** exposes explicit `Trait Recipe` vs. `Freeform Override` mode, reorderable/toggleable DNA blocks (`Identity`, `Complexion`, `Build`, `Face`, `Eyes`, `Nose & Lips`, `Marks`, `Hair`, `Wardrobe`), visible `🔒 Optics` & `🔒 Rig` invariants, live MiniMax H3 CGI-buzzword cleaner, and human-readable `Ref 1..N` binding pills with thumbnails. | `ui tokens`: `0` contrast failures; `ui probe`: `0` leaked tokens / unresizable textareas | `VERIFIED` |
+| `T3` | `S2`, `S3` | Clicking any candidate (including `★ LOCKED` hero cards) opens the **Side-by-Side Docked Candidate Workbench** alongside the casting grid (`#viewExplore.wb-open`), mounting `P1` (`Blink`, `Flash`, `Wipe`, `Contour`, `Diff`, `1:1`) across `Dressed / Studio Grey / Bare / Bald Sculpt` peels and key angles, with `Shift+Click` contiguous range selection and non-blocking `Undo` (`⌘Z`) toasts. | Verified live at `960×800` & `1280×800`; `13/13` tests in `tests/test_playground.py` `OK` | `VERIFIED` |
+| `T4` | `S4` | **`2 · Looks`** preserves active workspace stage across Look creation/saves/deletes (`reloadProjectInPlace` + `runUndoableAction`), tucks the Look Editor into a `◧` seam-collapsible (`[` / `⌘B`) resizable rail, and mounts `P1` comparing any Look against the Locked Hero Identity. | Verified live at `960×800` & `1280×800` across `Light` & `Dark` | `VERIFIED` |
+| `T5` | `S1`, `S2`, `S5`, `S6` | Clicking any existing character in `S1` opens its primary studio version on `S2 Overview` (with disambiguated `v1 · studio` vs `v1 · cohort` selector and in-place Hero peel pills). `S5 3 · Turnaround` renders self-decoding `Pose Match %` / `Pose % · Light ⚠` badges with instant 4-part `role="tooltip"` disclosures and `P1` Pose Guide comparison. `S6 4 · Sculpt` embeds same-origin `/sculpt.html?embed=1` synced to active character, angle, theme, and SFW guard—and shows an honest readiness/export card for unbaked characters instead of Mara. | `ui rebuild check --phase all`: **`PASS` (`37/37` verified)** | `VERIFIED` |
+
+## Surface, Shared Module, Sign & Token Gate (`S*`, `P*`)
+
+| Surface / Module | Narrow & Wide Geometry (`0` Clipped, `0` Scroll Traps) | Self-Decoding Signs & Orthogonal Nav (`0` Unexplained Signs, `0` Duplicate Triggers) | Contemporary Medium Patterns & Tokens (`0` Contrast Failures, `0` Console Errors) | Status |
+|---|---|---|---|---|
+| `S1` Library | Responsive portrait grid + search/filter toolbar verified at `960×800` & `1280×800`. | Disambiguated version pills (`v1 · ciara (10/10 · 319r)` vs `v1 · cohort`); predictable landing on `S2 Overview`. | Keyboard-focusable cards (`tabindex="0"`, `Enter`/`Space`), `System / Light / Dark` theme sync. | `VERIFIED` |
+| `S2` Overview | Clean 2-column (`1280px`) -> 1-column (`960px`) hub; zero clipped buttons. | Interactive Hero Peel pills (`✓ Dressed`, `✓ Grey`, `✓ Bare`, `✓ Bald`), single trigger per destination, zero `<Picture 2>` leaks. | Inline `Copy Handoff Brief` -> `✓ Copied Brief`; 1-click jump to failing turnaround angle on audit gate. | `VERIFIED` |
+| `S3` Casting & Workbench | Single-row `48px` flex topbar (`4 · Sculpt` unoccluded, 1-line version select), compact 1-row Tweak Thread step strip & Trait Recipe strip, side-by-side Workbench split. | Every icon button carries `aria-label` + instant `110ms` `role="tooltip"` with shortcut badge. | `Shift+Click` range select, resizable composer splitter, full `106px` 10-digit seed input, `Undo` (`⌘Z`) toasts. | `VERIFIED` |
+| `S4` Looks | `◧` seam-collapsible (`304px` ↔ `36px`) resizable rail; zero overflow at `960×800`. | Single navigation signifier (removed redundant wizard `"Next: Turnaround →"` button). | `P1` Comparator (`Look` vs. `Base Identity`), non-blocking `Undo` Look deletion, in-place stage preservation. | `VERIFIED` |
+| `S5` Turnaround | Wrapping rail wave buttons (`▶ Predict Normal & Depth (10)`) + 5×2 contact sheet + `P1` Loupe fit `960×800` & `1280×800`. | Self-decoding `Pose Match %` & `Pose % · Light ⚠` badges with 4-part `Scale / Why / Action` tooltips (zero `⚠.62` / raw `IoU`). | `vs. 3D Pose Guide` & `vs. Hero Front (0°)` registered comparison; removed duplicate `"Next: 3D Export →"` button. | `VERIFIED` |
+| `S6` 3D Sculpt | Responsive 3-pane (`1280px`) -> 2-pane + bottom diagnostics (`960px`) embedded WebGL inspector with `0` duplicate inner topbar. | Honest `"No 3D sculpt baked yet for <Name>"` readiness card when unbaked (never silently falls back to Mara). | High-contrast Light & Dark embedded tokens (`--panel-alt`), live `postMessage` theme/SFW/diagonal-angle sync preserving camera orbit. | `VERIFIED` |
+| `P1` Comparator | Mounted identically across Tweak Threads, Compare Modal, Docked Workbench, `2 · Looks`, and `3 · Turnaround`. | Unmistakable `A · Baseline` / `B · Active` HUD + OS Reduced-Motion pause disclosure on `Flash`. | `Blink (B)` / `Space`, `Flash (F)`, `Wipe (W)`, `Contour (C)`, `Diff (D)`, `1:1 Split (S)` (with SFW guard), `Align` nudge, height-scaled `Full/Face/Eyes/Hands/Feet` presets. | `VERIFIED` |
+| `P2` Prompt Recipe | Compact single-row scrollable or wrappable trait strip + drag-resizable prompt editor. | Explicit `Trait Recipe` vs. `Freeform Override` switch + `🔒 Optics` & `🔒 Rig` invariant badges + `Ref 1..N` thumbnails. | Live `[data-dna]` sync without false override warnings; 1-click MiniMax H3 CGI-buzzword cleaner. | `VERIFIED` |
+
+## Independent Critic (`ui-review` Subagent) Audit
+
+- **Critic session:** Independent read-only `research` subagent (`c662b83c-5e7e-4c80-99e3-405bdc305a6b`) + live `browser` subagent (`9fe15ab2-b777-4c18-875a-e8dfa3b6a155`).
+- **Findings raised & resolved (`17/17` critic findings + `5/5` browser geometry findings resolved in commit `1fba046`):**
+  1. Preserved active stage on in-place Look & Reference mutations (`reloadProjectInPlace()`).
+  2. Replaced stale `tv` reference in `renderTurnaround()` with `.turn-viewport-busy` mounted cleanly inside `#turnComparatorMount`.
+  3. Replaced all `refreshQueueOverview()` typos with `refreshJobsQueue({ quiet: true })`.
+  4. Isolated `⌘↵` inside Tweak Thread, Workbench, and Modal editors (`e.stopPropagation()` + `window` target guard).
+  5. Returned `res.job` from `runGeneration()` and locked `pose_preset`, `quality_tier`, `use_pose_guide`, and `framing` across Tweak Thread steps.
+  6. Eliminated `Trait Recipe` split-brain override warning, live-synced `[data-dna]` edits, expanded `H3_POISON_TERMS_RE`, and added `Hair` & `Wardrobe` blocks to `P2`.
+  7. Fixed `formatTurnaroundMetricBadge()` to require `passed && qc.status !== 'warn' && pct >= 72` for green `pass`, added guide-mask `aligned_iou` to `evaluate_view_qc()`, and wired 422 export audit failures to jump directly to the failing Turnaround angle.
+  8. Isolated `← / →` in `P1` Curtain Wipe mode, added SFW overlays to `1:1 Split`, scaled crop presets proportionally to viewport height, and disclosed OS Reduced-Motion flash pause.
+  9. Added `b.dataset.view = v.view_name` for diagonal angle sync in `sculpt.js`, guarded `!b.classList.contains('active')` so Theme/SFW toggles never reset 3D orbit, and preserved `embed/theme/sfw` in `syncUrlState()`.
+  10. Switched `.topbar` to non-overlapping flex layout with 1-line `#versionSelect`, single-row `.tweak-steps-bar`, compact `1:1` pill, wrapping Turnaround rail buttons, Light-mode `--panel-alt` contrast & `960px` 2-column grid in `4 · Sculpt`, interactive `Overview` Hero Peel pills, `sfw-blur` on filmstrip thumbnails, keyboard `Enter`/`Space` card activation, and `role="dialog" aria-modal="true"` focus trapping across all 7 modals/drawers.
+- **Human judgement questions:**
+  1. When rapidly pressing **`Space`** or **`F` (Auto-Flash)** and **`C` (Contour)** between a `Hair` render and a `Bald Sculpt` peel in the Docked Workbench, does cranial/jaw drift pop out fast enough for your casting rhythm?
+  2. How does the neutral achromatic daylight (`Light`) vs. darkroom (`Dark`) surround feel when judging subtle skin undertones across characters?
+  3. Do you like having up to 2–3 pinned **Tweak Threads** stacked above the raw Casting grid, or would you also like side-by-side thread tabs when two branches are pinned simultaneously?
