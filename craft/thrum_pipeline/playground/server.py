@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import atexit
+from collections import deque
+import copy
+import io
+import json
+import os
 import random
+import re
 import secrets
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
@@ -15,29 +22,34 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
 from ..contract import ROOT
+from ..receipts import atomic_write_json
 from .models import (
     COVERAGE_MODES,
     ORBIT_RING_ORDER,
     POSE_PRESETS,
     REFERENCE_ROLES,
     STARTER_PRESETS,
+    STYLE_PRESETS,
     VIEW_BY_ID,
     VIEWS_10,
+    CandidateRecord,
     CharacterDNA,
     CharacterProject,
     GenerationRecord,
     LookPreset,
+    infer_generation_layer,
     utc_now_iso,
 )
 from .prompt_engine import AVAILABLE_TOKENS, ReferenceBinding, compile_prompt
 from .providers import (
     PROVIDERS,
     GenerationJobInput,
+    ProviderError,
     generate_perception_map_for_view,
     list_providers_info,
     update_provider_config,
@@ -47,13 +59,19 @@ from .runpod_client import (
     TUNNEL_MANAGER,
     check_comfy_h3_health,
     create_h3_pod,
+    ensure_global_volume,
     fetch_pod_logs,
+    get_h3_gpu_telemetry,
     get_runpod_overview,
+    list_global_volumes,
     list_h3_gpu_catalog,
     list_runpod_pods,
     pod_lifecycle_action,
+    reset_h3_vram,
     start_h3_bootstrap,
+    update_pod_lease,
 )
+from .reference_audit import audit_project_turnaround, audit_view_image
 from .storage import (
     PlaygroundStore,
     list_available_guides,
@@ -72,17 +90,30 @@ class CreateProjectRequest(BaseModel):
     char_id: str | None = None
     preset_id: str = "blank_slate"
     dna_override: dict[str, Any] | None = None
+    character_group: str | None = None
+    character_name: str | None = None
+    version_label: str = "v1"
+
+
+class CreateVersionRequest(BaseModel):
+    mode: str = "branch"  # branch | blank
+    version_label: str = ""
 
 
 class UpdateProjectRequest(BaseModel):
     title: str | None = None
+    character_group: str | None = None
+    character_name: str | None = None
+    version_label: str | None = None
     dna: dict[str, Any] | None = None
     positive_template: str | None = None
     negative_prompt: str | None = None
     auto_compose: bool | None = None
     active_provider: str | None = None
+    style_preset: str | None = None
     active_pose: str | None = None
     active_coverage: str | None = None
+    default_studio_wear: bool | None = None
     guide_style: str | None = None
     seed: int | None = None
     seed_locked: bool | None = None
@@ -122,6 +153,7 @@ class CompilePromptRequest(BaseModel):
     custom_negative: str | None = None
     retry_note: str = ""
     use_pose_guide: bool = False
+    include_studio_wear: bool | None = None
 
 
 class GenerateRequest(BaseModel):
@@ -139,11 +171,54 @@ class GenerateRequest(BaseModel):
     coverage_mode: str | None = None
     guide_style: str | None = None
     use_pose_guide: bool = False
+    include_studio_wear: bool | None = None
+    dual_grey_and_nude: bool = False
+    pair_id: str | None = None
     custom_positive: str | None = None
     custom_negative: str | None = None
     retry_note: str = ""
     parent_id: str | None = None
+    candidate_id: str | None = None
+    layer: str | None = None  # clothed | studio_grey | bare | bald_sculpt
+    back_profile_note: str | None = None
+    face_crop_relpath: str | None = None
     extra_params: dict[str, Any] = Field(default_factory=dict)
+
+
+class CandidatePatchRequest(BaseModel):
+    status: str | None = None  # candidate | shortlisted | locked | archived
+    label: str | None = None
+    back_profile_note: str | None = None
+
+
+class CandidatePeelRequest(BaseModel):
+    target_layer: str = "bare"  # clothed | studio_grey | bare | bald_sculpt
+    view: str = "front"
+    quality_tier: str = "draft"
+    provider_id: str | None = None
+    pose_preset: str | None = None
+    retry_note: str = ""
+
+
+class CandidateAngleRequest(BaseModel):
+    view: str = "west"  # west | east | back | front_west | front_east | back_west | back_east
+    layer: str | None = None
+    quality_tier: str = "draft"
+    provider_id: str | None = None
+    back_profile_note: str | None = None
+    retry_note: str = ""
+
+
+class CandidatePromoteRequest(BaseModel):
+    quality_tier: str = "confirm"  # confirm | master
+    view: str = "front"
+    layer: str | None = None
+    provider_id: str | None = None
+    retry_note: str = ""
+
+
+class CandidateLockRequest(BaseModel):
+    layer: str | None = None
 
 
 class GenerationPatchRequest(BaseModel):
@@ -170,58 +245,92 @@ class RunPodActionRequest(BaseModel):
 
 class RunPodCreateRequest(BaseModel):
     gpu_id: str = "NVIDIA A40"
-    datacenter_id: str | None = "CA-MTL-1"
+    datacenter_id: str | None = "ANY"
     lease_minutes: int = Field(default=60, ge=15, le=360)
-    disk_gb: int = Field(default=180, ge=120, le=300)
+    disk_gb: int = Field(default=100, ge=60, le=300)
     cloud: str = "SECURE"
     name: str | None = None
     auto_bootstrap: bool = True
+    global_volume_id: str | None = "auto"
+    confirm_explicit_gpu: bool = False
 
 
-# ---------- Lightweight Guide-Alignment QC ----------
+class ExportSculptRequest(BaseModel):
+    generate_sheet: bool = True
+
+
+class ReorderJobsRequest(BaseModel):
+    job_ids: list[str] = Field(default_factory=list)
+
+
+class ReorderJobItemsRequest(BaseModel):
+    item_ids: list[str] = Field(default_factory=list)
+
+
+# ---------- Pre-Sculpt Reference Audit & QC ----------
 
 
 def evaluate_view_qc(photo_path: Path, view_id: str) -> dict[str, Any] | None:
-    mask_path = resolve_guide_mask_path(view_id)
-    if not mask_path or not mask_path.is_file() or not photo_path.is_file():
+    if not photo_path.is_file():
         return None
     try:
-        p_rgb = np.asarray(Image.open(photo_path).convert("RGB"))
-        g_m = np.asarray(Image.open(mask_path).convert("L")) > 127
-        gh, gw = g_m.shape
-        # Simple fast foreground segmentation against white/light studio background
-        p_small = cv2.resize(p_rgb, (gw, gh), interpolation=cv2.INTER_AREA)
-        dist_white = np.linalg.norm(255.0 - p_small.astype(np.float32), axis=2)
-        fg = dist_white > 14.0
-        ncc, lbl, st, _ = cv2.connectedComponentsWithStats(fg.astype(np.uint8), connectivity=8)
-        if ncc <= 1:
-            return {"passed": False, "aligned_iou": 0.0, "scale_ratio": 0.0, "note": "No foreground detected"}
-        m_g = lbl == (1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA])))
-        ys_p, xs_p = np.nonzero(m_g)
-        ys_g, xs_g = np.nonzero(g_m)
-        if len(ys_p) < 50 or len(ys_g) < 50:
-            return None
-        bh_p = max(1, int(ys_p.max()) - int(ys_p.min()))
-        bh_g = max(1, int(ys_g.max()) - int(ys_g.min()))
-        scale_ratio = bh_p / bh_g
-        cx_p, cy_p = float(xs_p.mean()), 0.5 * (ys_p.min() + ys_p.max())
-        cx_g, cy_g = float(xs_g.mean()), 0.5 * (ys_g.min() + ys_g.max())
-        mat = np.array(
-            [[1.0 / scale_ratio, 0.0, cx_g - cx_p / scale_ratio], [0.0, 1.0 / scale_ratio, cy_g - cy_p / scale_ratio]],
-            dtype=np.float32,
-        )
-        m_aligned = cv2.warpAffine(m_g.astype(np.uint8) * 255, mat, (gw, gh), flags=cv2.INTER_NEAREST) > 127
-        aligned_iou = float((m_aligned & g_m).sum()) / max(1, int((m_aligned | g_m).sum()))
-        raw_iou = float((m_g & g_m).sum()) / max(1, int((m_g | g_m).sum()))
-        passed = aligned_iou >= 0.70 and 0.80 <= scale_ratio <= 1.25
+        rep = audit_view_image(photo_path, view_id)
+        m = rep.get("metrics", {})
         return {
-            "passed": passed,
-            "aligned_iou": round(aligned_iou, 3),
-            "raw_iou": round(raw_iou, 3),
-            "scale_ratio": round(scale_ratio, 3),
+            "passed": bool(rep.get("passed", False)),
+            "status": rep.get("status", "fail"),
+            "bg_lr_stops": m.get("bg_lr_stops", 0.0),
+            "skin_lr_stops": m.get("skin_lr_stops", 0.0),
+            "skin_shadow_stops": m.get("skin_shadow_stops", 0.0),
+            "neck_shadow_stops": m.get("neck_shadow_stops", 0.0),
+            "below_floor_shadow_stops": m.get("below_floor_shadow_stops", 0.0),
+            "bg_rms": m.get("bg_rms", 0.0),
+            "blocking_reasons": rep.get("blocking_reasons", []),
+            "warnings": rep.get("warnings", []),
         }
     except Exception:
         return None
+
+
+# ---------- Native Pre-Downscale Face Crop Extractor ----------
+
+
+def extract_head_crop_png(png_bytes: bytes, *, min_width: int = 512) -> bytes | None:
+    """Extract a centered head-and-shoulders square PNG from a full-body front render.
+
+    Gives MiniMax H3's Qwen3-VL vision encoder ~240–315 px IPD instead of ~45 px IPD
+    when bound as <Picture 2> during clothed->bare peels, hair->bald peels, and angle checks.
+    """
+    try:
+        with Image.open(io.BytesIO(png_bytes)) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            if w < min_width or h < min_width:
+                return None
+            side = min(w, max(256, int(round(h * 0.28))))
+            x0 = max(0, (w - side) // 2)
+            y0 = max(0, int(round(h * 0.015)))
+            x1 = min(w, x0 + side)
+            y1 = min(h, y0 + side)
+            crop = im.crop((x0, y0, x1, y1))
+            if crop.width > 1024:
+                crop = crop.resize((1024, 1024), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            crop.save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception:
+        return None
+
+
+def save_head_crop(store: PlaygroundStore, char_id: str, gen_id: str, png_bytes: bytes) -> str | None:
+    crop_bytes = extract_head_crop_png(png_bytes)
+    if not crop_bytes:
+        return None
+    rel = f"generations/crops/{gen_id}_face.png"
+    dst = store.resolve_asset_path(char_id, rel)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(crop_bytes)
+    return rel
 
 
 # ---------- Reference Binding Resolution (Auto-Wired 10-Point Bracketing!) ----------
@@ -238,6 +347,7 @@ def resolve_reference_bindings(
     guide_style: str,
     use_pose_guide: bool,
     parent_id: str | None = None,
+    face_crop_path: Path | None = None,
 ) -> tuple[list[ReferenceBinding], list[Path], str | None]:
     """Assemble ordered reference images + semantic roles for the provider.
 
@@ -271,15 +381,27 @@ def resolve_reference_bindings(
 
     if stage == "turnaround":
         view_spec = VIEW_BY_ID.get(view_id, VIEW_BY_ID["front"])
-        # 1. Pose Guide first (matches H3 <Picture 1> convention!)
+        guide_path: Path | None = None
         if use_pose_guide and pose_preset == "makehuman_forward_w":
-            gp = resolve_guide_path(view_id, guide_style=guide_style, provider_id=provider_id)
-            if gp:
-                guide_used_name = gp.name
-                _add("pose_guide", f"Pose Guide ({view_spec.short_label})", gp)
+            guide_path = resolve_guide_path(view_id, guide_style=guide_style, provider_id=provider_id)
+            if guide_path:
+                guide_used_name = guide_path.name
 
-        # 2. Bracketed Turnaround Anchors (Wave 1 -> Wave 2)
-        for bracket_view in view_spec.brackets:
+        # For Nano Banana, keep Pose Guide first (Image 1).
+        # For MiniMax H3, put photographic identity anchors + face crop FIRST (<Picture 1..N-1>) and
+        # the pose guide LAST (<Picture N>) so the grey dummy never dominates skin or proportions.
+        if guide_path and provider_id != "minimax_h3":
+            _add("pose_guide", f"Pose Guide ({view_spec.short_label})", guide_path)
+
+        # Bracketed Turnaround Anchors (Wave 1 -> Wave 2)
+        # On MiniMax H3 rear obliques (back_west / back_east), anchor strictly on `back` when present so side-profile
+        # facial features in `west`/`east` never pull her head over her shoulder toward the camera.
+        effective_brackets = (
+            ("back",)
+            if (provider_id == "minimax_h3" and view_id in ("back_west", "back_east") and proj.turnaround_slots.get("back"))
+            else view_spec.brackets
+        )
+        for bracket_view in effective_brackets:
             bgid = proj.turnaround_slots.get(bracket_view)
             bp = _gen_path(bgid)
             if bp:
@@ -291,19 +413,46 @@ def resolve_reference_bindings(
             if hp:
                 _add("anchor_front", "Locked Hero Front", hp)
 
-        # 3. Face / Identity Reference (if angle sees the face)
-        if view_spec.needs_face_ref:
+        # Face / Identity Reference (if angle sees the face).
+        # For MiniMax H3 pitched views (above/below), omit the frontal direct-eye-contact close-up portrait
+        # when a full-body anchor is already bound so her eyes stay level instead of tracking the pitched camera.
+        include_face_ref = view_spec.needs_face_ref and not (
+            provider_id == "minimax_h3"
+            and view_id in ("above", "below")
+            and any(b.role.startswith("anchor_") for b in bindings)
+        )
+        if include_face_ref:
             face_ref = next((r for r in proj.references if r.enabled and r.role == "face"), None)
             if face_ref:
                 _add("face", face_ref.label or "Face Reference", store.get_reference_path(proj.id, face_ref))
+            elif face_crop_path and face_crop_path.is_file():
+                _add("face", "High-Res Face Crop", face_crop_path)
+            elif proj.sculpt_face_crop_relpath:
+                fp = store.resolve_asset_path(proj.id, proj.sculpt_face_crop_relpath)
+                if fp.is_file():
+                    _add("face", "Locked Sculpt Face Crop", fp)
             elif proj.hero_portrait_id:
                 _add("face", "Hero Portrait", _gen_path(proj.hero_portrait_id))
 
-        # 4. If clothed turnaround, also include enabled outfit/hair references
+        # If clothed turnaround, also include enabled outfit/hair references
         if proj.active_coverage == "clothed_turnaround":
             for ref in proj.references:
                 if ref.enabled and ref.role in ("outfit", "hair"):
                     _add(ref.role, ref.label, store.get_reference_path(proj.id, ref))
+
+        # On MiniMax H3 turnarounds, `guide_style == "auto"` intentionally omits the shaded MakeHuman dummy
+        # whenever a photographic Hero/Wave-1 anchor is bound — preventing dummy neck/waist bloat while letting
+        # H3's native 3D spatial understanding + Two-Wave Bracketing preserve the character's true proportions.
+        # Users can still explicitly select `mono` or `stick` if they want a guide attached.
+        attach_h3_guide = bool(
+            guide_path
+            and provider_id == "minimax_h3"
+            and not (guide_style == "auto" and any(b.role.startswith("anchor_") for b in bindings))
+        )
+        if attach_h3_guide:
+            _add("pose_guide", f"Pose Guide ({view_spec.short_label})", guide_path)
+        elif provider_id == "minimax_h3" and guide_style == "auto":
+            guide_used_name = None
 
     else:
         # Stages: explore | confirm | wardrobe
@@ -313,9 +462,15 @@ def resolve_reference_bindings(
                 guide_used_name = gp.name
                 _add("pose_guide", "Front Pose Guide", gp)
 
-        # Parent generation anchor for Confirm / Wardrobe iterations
+        # Parent generation anchor for Confirm / Wardrobe / Candidate Workbench iterations
         if parent_id:
             _add("anchor_front", "Selected Roll", _gen_path(parent_id))
+            if (
+                face_crop_path
+                and face_crop_path.is_file()
+                and view_id not in ("back", "back_west", "back_east", "above", "below")
+            ):
+                _add("face", "High-Res Face Crop", face_crop_path)
         elif stage == "wardrobe":
             if proj.hero_front_id:
                 _add("anchor_front", "Locked Hero Front", _gen_path(proj.hero_front_id))
@@ -345,8 +500,243 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     )
 
     jobs_lock = threading.Lock()
+    project_write_lock = threading.Lock()
+    queue_cv = threading.Condition(jobs_lock)
     jobs: dict[str, dict[str, Any]] = {}
-    executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="thrum-pg")
+    pending_queue: list[str] = []
+    job_workers: dict[str, Any] = {}
+    job_specs: dict[str, dict[str, Any]] = {}
+    job_cancel_flags: set[str] = set()
+    diagnostics: deque[dict[str, Any]] = deque(maxlen=40)
+    queue_persist_path = pg_store.root / "_render_queue.json"
+    gpu_guard_path = pg_store.root / "_gpu_guard.json"
+
+    def _load_gpu_guard() -> dict[str, Any]:
+        defaults: dict[str, Any] = {
+            "idle_timeout_min": 15,  # 0 = disabled
+            "idle_action": "terminate",  # terminate | stop
+            "hard_cutoff_min": 120,  # default server-side stopAt when launching
+        }
+        if gpu_guard_path.is_file():
+            try:
+                raw = json.loads(gpu_guard_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    defaults.update({k: raw[k] for k in defaults if k in raw})
+            except Exception:
+                pass
+        return defaults
+
+    gpu_guard_cfg: dict[str, Any] = _load_gpu_guard()
+    gpu_last_activity_mono: list[float] = [time.monotonic()]
+    gpu_last_activity_iso: list[str] = [utc_now_iso()]
+
+    def _touch_gpu_activity() -> None:
+        with jobs_lock:
+            gpu_last_activity_mono[0] = time.monotonic()
+            gpu_last_activity_iso[0] = utc_now_iso()
+
+    def _has_active_gpu_work() -> bool:
+        with jobs_lock:
+            return any(st.get("status") in ("running", "queued") for st in jobs.values())
+
+    def _auto_shutoff_snapshot() -> dict[str, Any]:
+        with jobs_lock:
+            cfg = dict(gpu_guard_cfg)
+            last_m = gpu_last_activity_mono[0]
+            last_iso = gpu_last_activity_iso[0]
+            busy = any(st.get("status") in ("running", "queued") for st in jobs.values())
+        idle_s = 0 if busy else int(max(0.0, time.monotonic() - last_m))
+        idle_min_cfg = int(cfg.get("idle_timeout_min") or 0)
+        idle_rem_s = max(0, idle_min_cfg * 60 - idle_s) if idle_min_cfg > 0 else None
+        return {
+            "idle_timeout_min": idle_min_cfg,
+            "idle_action": cfg.get("idle_action", "terminate"),
+            "hard_cutoff_min": int(cfg.get("hard_cutoff_min") or 120),
+            "idle_seconds": idle_s,
+            "idle_remaining_s": idle_rem_s,
+            "idle_remaining_min": round(idle_rem_s / 60.0, 1) if idle_rem_s is not None else None,
+            "busy": busy,
+            "last_activity_at": last_iso,
+        }
+
+    def _idle_gpu_watchdog() -> None:
+        """Shut down idle RunPod GPUs automatically after configured inactivity window."""
+        while True:
+            time.sleep(20)
+            if os.getenv("THRUM_OFFLINE") == "1":
+                continue
+            try:
+                snap = _auto_shutoff_snapshot()
+                if snap["idle_timeout_min"] <= 0 or snap["busy"]:
+                    continue
+                if BOOTSTRAP_STATE.snapshot().get("active"):
+                    _touch_gpu_activity()
+                    continue
+                if snap["idle_remaining_s"] is None or snap["idle_remaining_s"] > 0:
+                    continue
+                # Idle threshold reached — check if any RunPod pod is actually running
+                pods_info = list_runpod_pods()
+                running = [p for p in (pods_info.get("pods") or []) if p.get("status") == "RUNNING"]
+                if not running:
+                    continue
+                act = "stop" if snap["idle_action"] == "stop" else "terminate"
+                for p in running:
+                    try:
+                        pod_lifecycle_action(p["id"], act)
+                        verb = "Paused" if act == "stop" else "Shut down"
+                        _record_diag(
+                            "gpu",
+                            "warn",
+                            f"Idle auto-shutoff ({snap['idle_timeout_min']}m unused): {verb} {p.get('gpu', 'GPU')} ({p['name']})",
+                            code="idle_auto_shutoff",
+                        )
+                    except Exception as exc:
+                        _record_diag("gpu", "error", f"Idle auto-shutoff failed for {p['id']}: {exc}", code="idle_shutoff_failed")
+                TUNNEL_MANAGER.disconnect()
+                _touch_gpu_activity()
+            except Exception:
+                pass
+
+    if os.getenv("THRUM_OFFLINE") != "1":
+        threading.Thread(target=_idle_gpu_watchdog, name="thrum-gpu-watchdog", daemon=True).start()
+
+    def _persist_queue_locked() -> None:
+        """Persist unfinished queued/running generation jobs so hot-reloads never drop renders."""
+        try:
+            running_ids = [jid for jid, st in jobs.items() if st.get("status") == "running" and jid in job_specs]
+            queued_ids = [jid for jid in pending_queue if jid in jobs and jobs[jid].get("status") == "queued" and jid in job_specs]
+            ordered = running_ids + [jid for jid in queued_ids if jid not in running_ids]
+            saved_entries: list[dict[str, Any]] = []
+            for jid in ordered:
+                st = jobs[jid]
+                spec = job_specs[jid]
+                rem_items = []
+                for it in st.get("items", []):
+                    if it.get("status") in ("queued", "running"):
+                        copy_it = dict(it)
+                        copy_it["status"] = "queued"
+                        rem_items.append(copy_it)
+                if rem_items:
+                    saved_entries.append(
+                        {
+                            "job_id": jid,
+                            "char_id": spec["char_id"],
+                            "body": spec["body"],
+                            "items": rem_items,
+                        }
+                    )
+            if saved_entries:
+                atomic_write_json(queue_persist_path, {"jobs": saved_entries})
+            elif queue_persist_path.is_file():
+                queue_persist_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    def _queue_dispatcher() -> None:
+        while True:
+            worker_fn = None
+            job_id = None
+            with queue_cv:
+                while not pending_queue:
+                    queue_cv.wait()
+                job_id = pending_queue.pop(0)
+                worker_fn = job_workers.pop(job_id, None)
+                st = jobs.get(job_id)
+                if not st or st.get("status") == "cancelled" or job_id in job_cancel_flags:
+                    if st and st.get("status") != "cancelled":
+                        st["status"] = "cancelled"
+                        st["progress_detail"] = "Cancelled"
+                        for it in st.get("items", []):
+                            if it.get("status") == "queued":
+                                it["status"] = "cancelled"
+                    continue
+            if worker_fn is not None:
+                try:
+                    worker_fn()
+                except Exception as exc:
+                    _update_job(job_id, status="error", progress_detail=f"Worker error: {exc}")
+
+    dispatcher_thread = threading.Thread(target=_queue_dispatcher, name="thrum-pg-queue", daemon=True)
+    dispatcher_thread.start()
+
+    def _enqueue_job(
+        job_id: str,
+        job_state: dict[str, Any],
+        worker_fn: Any,
+        *,
+        persist_spec: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        with queue_cv:
+            jobs[job_id] = job_state
+            job_workers[job_id] = worker_fn
+            if persist_spec is not None:
+                job_specs[job_id] = persist_spec
+            pending_queue.append(job_id)
+            gpu_last_activity_mono[0] = time.monotonic()
+            gpu_last_activity_iso[0] = utc_now_iso()
+            _persist_queue_locked()
+            snap = _snapshot_job_locked(job_id)
+            queue_cv.notify()
+        return snap
+
+    def _snapshot_job_locked(job_id: str) -> dict[str, Any]:
+        st = jobs[job_id]
+        out = dict(st)
+        out["items"] = [dict(it) for it in st.get("items", [])]
+        out["generated_ids"] = list(st.get("generated_ids", []))
+        out["errors"] = list(st.get("errors", []))
+        out["error_items"] = list(st.get("error_items", []))
+        if st.get("status") == "running":
+            out["queue_position"] = 0
+        elif job_id in pending_queue:
+            out["queue_position"] = pending_queue.index(job_id) + 1
+        else:
+            out["queue_position"] = None
+        out["cancellable"] = st.get("status") in ("queued", "running")
+        return out
+
+    def _interrupt_comfy_if_h3(provider_id: str) -> None:
+        if provider_id != "minimax_h3":
+            return
+        ep = _resolve_h3_endpoint()
+        if not ep:
+            return
+        try:
+            import requests
+
+            requests.post(f"{ep.rstrip('/')}/interrupt", timeout=3)
+        except Exception:
+            pass
+
+    def _record_diag(
+        source: str,
+        severity: str,
+        summary: str,
+        *,
+        detail: str = "",
+        code: str = "",
+        action: str = "",
+    ) -> None:
+        with jobs_lock:
+            diagnostics.appendleft(
+                {
+                    "id": secrets.token_hex(4),
+                    "timestamp": utc_now_iso(),
+                    "source": source,
+                    "severity": severity,  # info | warn | error
+                    "summary": summary,
+                    "detail": detail[:600],
+                    "code": code,
+                    "action": action,
+                }
+            )
+
+    def _resolve_h3_endpoint() -> str:
+        saved = load_custom_provider_configs()
+        ep = str((saved.get("minimax_h3") or {}).get("endpoint_url") or "").strip()
+        if ep:
+            return ep
+        return str(TUNNEL_MANAGER.endpoint_url or "").strip()
 
     # Ensure at least one starter character exists only if user explicitly creates one — keep empty clean or let UI guide
     def _update_job(job_id: str, **patch: Any) -> None:
@@ -356,21 +746,166 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     # ---------- Static Frontend Routes ----------
 
+    server_boot_id = secrets.token_hex(6)
+    no_cache_headers = {"Cache-Control": "no-store, max-age=0"}
+
+    def _asset_mtime(name: str) -> int:
+        p = WEB_DIR / name
+        try:
+            return p.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def _load_sculpt_characters() -> list[dict[str, Any]]:
+        idx_path = WEB_DIR / "public" / "sculpt-inspector" / "index.json"
+        if not idx_path.is_file():
+            return []
+        try:
+            raw = json.loads(idx_path.read_text(encoding="utf-8"))
+            chars = raw.get("characters")
+            return chars if isinstance(chars, list) else []
+        except Exception:
+            return []
+
+    def _render_playground_html() -> HTMLResponse:
+        html = (WEB_DIR / "playground.html").read_text(encoding="utf-8")
+        css_v = _asset_mtime("playground.css")
+        js_v = _asset_mtime("playground.js")
+        html = html.replace('href="/playground.css"', f'href="/playground.css?v={css_v}"')
+        html = html.replace('src="/playground.js"', f'src="/playground.js?v={js_v}"')
+        return HTMLResponse(content=html, headers=no_cache_headers)
+
+    def _render_sculpt_html() -> HTMLResponse:
+        html = (WEB_DIR / "sculpt.html").read_text(encoding="utf-8")
+        importmap_and_embed = """  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+  <style id="studioEmbedStyles">
+    html[data-embed="1"] .topbar { display: none !important; }
+    html[data-embed="1"] body { height: 100vh; display: flex; flex-direction: column; }
+    html[data-embed="1"] .workspace { flex: 1; min-height: 0; height: auto !important; }
+    html[data-theme="light"] {
+      --bg: #f4f4f2;
+      --panel: #ffffff;
+      --panel-2: #ededeb;
+      --border: rgba(24, 24, 27, 0.11);
+      --text: #18181b;
+      --muted: #52525b;
+    }
+    html[data-theme="light"] body { background: #f4f4f2; color: #18181b; }
+    html[data-theme="light"] .control-strip,
+    html[data-theme="light"] .pane { background: #ffffff; border-color: rgba(24, 24, 27, 0.11); color: #18181b; }
+    html[data-theme="light"] .pane-head,
+    html[data-theme="light"] .pane-foot { background: #f8f8f7; border-color: rgba(24, 24, 27, 0.08); }
+    html[data-sfw="1"] #refImage { filter: blur(18px) saturate(0.75); transition: filter 160ms ease; }
+    html[data-sfw="1"] #refViewport:hover #refImage { filter: blur(12px) saturate(0.8); }
+  </style>
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search);
+      if (p.get("embed") === "1") document.documentElement.dataset.embed = "1";
+      if (p.get("theme")) document.documentElement.dataset.theme = p.get("theme");
+      if (p.get("sfw") === "1") document.documentElement.dataset.sfw = "1";
+      window.addEventListener("message", function (ev) {
+        const msg = ev && ev.data;
+        if (!msg || msg.source !== "thrum-studio") return;
+        if (msg.theme) document.documentElement.dataset.theme = msg.theme;
+        if (typeof msg.sfw === "boolean") document.documentElement.dataset.sfw = msg.sfw ? "1" : "0";
+        if (msg.view) {
+          const btns = document.querySelectorAll("#viewNav button");
+          btns.forEach(function (b) {
+            if ((b.dataset.view || b.textContent || "").toLowerCase().replace(/[^a-z0-9]+/g, "_") === String(msg.view).toLowerCase()) {
+              b.click();
+            }
+          });
+        }
+      });
+    })();
+  </script>"""
+        html = html.replace("</head>", f"{importmap_and_embed}\n</head>", 1)
+        return HTMLResponse(content=html, headers=no_cache_headers)
+
     @app.get("/")
     def index_page():
-        return FileResponse(WEB_DIR / "playground.html")
+        return _render_playground_html()
+
+    @app.get("/characters")
+    @app.get("/characters/{char_id}")
+    @app.get("/characters/{char_id}/{stage}")
+    def spa_character_routes(char_id: str | None = None, stage: str | None = None):
+        return _render_playground_html()
 
     @app.get("/playground.html")
     def playground_page():
-        return FileResponse(WEB_DIR / "playground.html")
+        return _render_playground_html()
 
     @app.get("/playground.css")
     def playground_css():
-        return FileResponse(WEB_DIR / "playground.css", media_type="text/css")
+        return FileResponse(WEB_DIR / "playground.css", media_type="text/css", headers=no_cache_headers)
 
     @app.get("/playground.js")
     def playground_js():
-        return FileResponse(WEB_DIR / "playground.js", media_type="application/javascript")
+        return FileResponse(WEB_DIR / "playground.js", media_type="application/javascript", headers=no_cache_headers)
+
+    @app.get("/studio/{relpath:path}")
+    def studio_module_asset(relpath: str):
+        studio_root = (WEB_DIR / "studio").resolve()
+        target = (studio_root / relpath).resolve()
+        if studio_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="Studio asset not found")
+        media = "text/css" if target.suffix == ".css" else "application/javascript"
+        return FileResponse(target, media_type=media, headers=no_cache_headers)
+
+    @app.get("/sculpt.html")
+    def sculpt_page():
+        return _render_sculpt_html()
+
+    @app.get("/sculpt.css")
+    def sculpt_css():
+        return FileResponse(WEB_DIR / "sculpt.css", media_type="text/css", headers=no_cache_headers)
+
+    @app.get("/sculpt.js")
+    def sculpt_js():
+        return FileResponse(WEB_DIR / "sculpt.js", media_type="application/javascript", headers=no_cache_headers)
+
+    @app.get("/sculpt-inspector/{relpath:path}")
+    def sculpt_inspector_asset(relpath: str):
+        insp_root = (WEB_DIR / "public" / "sculpt-inspector").resolve()
+        target = (insp_root / relpath).resolve()
+        if insp_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="Sculpt inspector asset not found")
+        return FileResponse(target)
+
+    @app.get("/vendor/three/{relpath:path}")
+    def vendor_three_asset(relpath: str):
+        three_root = (ROOT / "node_modules" / "three").resolve()
+        target = (three_root / relpath).resolve()
+        if three_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="Three.js module not found")
+        media = "application/javascript" if target.suffix in (".js", ".mjs") else None
+        return FileResponse(target, media_type=media)
+
+    @app.get("/api/dev/version")
+    def dev_version():
+        studio_mtimes = 0
+        studio_dir = WEB_DIR / "studio"
+        if studio_dir.is_dir():
+            for fp in studio_dir.glob("*.js"):
+                try:
+                    studio_mtimes ^= fp.stat().st_mtime_ns
+                except OSError:
+                    pass
+        return {
+            "boot_id": server_boot_id,
+            "html": _asset_mtime("playground.html"),
+            "css": _asset_mtime("playground.css"),
+            "js": _asset_mtime("playground.js") ^ studio_mtimes,
+        }
 
     @app.get("/mark.svg")
     def mark_svg():
@@ -385,15 +920,22 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             "views_10": [asdict(v) for v in VIEWS_10],
             "orbit_ring": list(ORBIT_RING_ORDER),
             "pose_presets": list(POSE_PRESETS.values()),
+            "style_presets": list(STYLE_PRESETS.values()),
             "coverage_modes": list(COVERAGE_MODES.values()),
             "reference_roles": list(REFERENCE_ROLES),
             "prompt_tokens": AVAILABLE_TOKENS,
             "starter_presets": {k: {"id": k, "label": v["label"]} for k, v in STARTER_PRESETS.items()},
             "available_guides": list_available_guides(),
+            "sculpt_characters": _load_sculpt_characters(),
             "projects": pg_store.list_projects(),
+            "characters": pg_store.list_characters(),
         }
 
-    # ---------- Projects CRUD ----------
+    # ---------- Projects & Characters CRUD ----------
+
+    @app.get("/api/characters")
+    def list_characters():
+        return {"characters": pg_store.list_characters()}
 
     @app.get("/api/projects")
     def list_projects():
@@ -407,15 +949,34 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                 char_id=body.char_id,
                 preset_id=body.preset_id,
                 dna_override=body.dna_override,
+                character_group=body.character_group,
+                character_name=body.character_name,
+                version_label=body.version_label,
             )
             return proj.to_dict()
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/projects/{char_id}/versions")
+    def create_project_version(char_id: str, body: CreateVersionRequest):
+        try:
+            proj = pg_store.create_version(
+                char_id,
+                mode=body.mode,
+                version_label=body.version_label,
+            )
+            return proj.to_dict()
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail=f"Character '{char_id}' not found")
         except (ValueError, PermissionError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/projects/{char_id}")
     def get_project(char_id: str):
         try:
-            return pg_store.load(char_id).to_dict()
+            proj = pg_store.load(char_id)
+            proj.ensure_candidates()
+            return proj.to_dict()
         except FileNotFoundError:
             raise HTTPException(status_code=404, detail=f"Character '{char_id}' not found")
         except (ValueError, PermissionError) as exc:
@@ -423,46 +984,57 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     @app.put("/api/projects/{char_id}")
     def update_project(char_id: str, body: UpdateProjectRequest):
-        try:
-            proj = pg_store.load(char_id)
-        except FileNotFoundError:
-            raise HTTPException(status_code=404, detail=f"Character '{char_id}' not found")
+        with project_write_lock:
+            try:
+                proj = pg_store.load(char_id)
+            except FileNotFoundError:
+                raise HTTPException(status_code=404, detail=f"Character '{char_id}' not found")
 
-        if body.title is not None:
-            proj.title = body.title.strip() or proj.title
-        if body.dna is not None:
-            merged = proj.dna.to_dict()
-            merged.update(body.dna)
-            proj.dna = CharacterDNA.from_dict(merged)
-        if body.positive_template is not None:
-            proj.positive_template = body.positive_template
-        if body.negative_prompt is not None:
-            proj.negative_prompt = body.negative_prompt
-        if body.auto_compose is not None:
-            proj.auto_compose = body.auto_compose
-        if body.active_provider is not None and body.active_provider in PROVIDERS:
-            proj.active_provider = body.active_provider
-        if body.active_pose is not None and body.active_pose in POSE_PRESETS:
-            proj.active_pose = body.active_pose
-        if body.active_coverage is not None and body.active_coverage in COVERAGE_MODES:
-            proj.active_coverage = body.active_coverage
-        if body.guide_style is not None:
-            proj.guide_style = body.guide_style
-        if body.seed is not None:
-            proj.seed = int(body.seed)
-        if body.seed_locked is not None:
-            proj.seed_locked = body.seed_locked
-        if body.active_look_id is not None:
-            proj.active_look_id = body.active_look_id or None
-        if body.hero_front_id is not None:
-            proj.hero_front_id = body.hero_front_id or None
-        if body.hero_portrait_id is not None:
-            proj.hero_portrait_id = body.hero_portrait_id or None
-        if body.view_prompt_overrides is not None:
-            proj.view_prompt_overrides = {k: v for k, v in body.view_prompt_overrides.items() if k in VIEW_BY_ID}
+            if body.title is not None:
+                proj.title = body.title.strip() or proj.title
+            if body.character_group is not None:
+                proj.character_group = body.character_group.strip()
+            if body.character_name is not None:
+                proj.character_name = body.character_name.strip() or proj.character_name
+            if body.version_label is not None:
+                proj.version_label = body.version_label.strip() or proj.version_label
+            if body.dna is not None:
+                merged = proj.dna.to_dict()
+                merged.update(body.dna)
+                proj.dna = CharacterDNA.from_dict(merged)
+            if body.positive_template is not None:
+                proj.positive_template = body.positive_template
+            if body.negative_prompt is not None:
+                proj.negative_prompt = body.negative_prompt
+            if body.auto_compose is not None:
+                proj.auto_compose = body.auto_compose
+            if body.active_provider is not None and body.active_provider in PROVIDERS:
+                proj.active_provider = body.active_provider
+            if body.style_preset is not None and body.style_preset in STYLE_PRESETS:
+                proj.style_preset = body.style_preset
+            if body.active_pose is not None and body.active_pose in POSE_PRESETS:
+                proj.active_pose = body.active_pose
+            if body.active_coverage is not None and body.active_coverage in COVERAGE_MODES:
+                proj.active_coverage = body.active_coverage
+            if body.default_studio_wear is not None:
+                proj.default_studio_wear = body.default_studio_wear
+            if body.guide_style is not None:
+                proj.guide_style = body.guide_style
+            if body.seed is not None:
+                proj.seed = int(body.seed)
+            if body.seed_locked is not None:
+                proj.seed_locked = body.seed_locked
+            if body.active_look_id is not None:
+                proj.active_look_id = body.active_look_id or None
+            if body.hero_front_id is not None:
+                proj.hero_front_id = body.hero_front_id or None
+            if body.hero_portrait_id is not None:
+                proj.hero_portrait_id = body.hero_portrait_id or None
+            if body.view_prompt_overrides is not None:
+                proj.view_prompt_overrides = {k: v for k, v in body.view_prompt_overrides.items() if k in VIEW_BY_ID}
 
-        pg_store.save(proj)
-        return proj.to_dict()
+            pg_store.save(proj)
+            return proj.to_dict()
 
     @app.delete("/api/projects/{char_id}")
     def delete_project(char_id: str):
@@ -605,6 +1177,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             retry_note=body.retry_note,
             reference_bindings=bindings,
             supports_native_negative=caps.supports_negative_prompt,
+            include_studio_wear=body.include_studio_wear,
         )
         return {
             "positive": compiled.positive,
@@ -618,69 +1191,235 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     # ---------- Generation & 10-Point Rotation Job Runner ----------
 
-    @app.post("/api/projects/{char_id}/generate")
-    def start_generation(char_id: str, body: GenerateRequest):
-        proj = pg_store.load(char_id)
+    def _submit_generation_job(
+        char_id: str,
+        body: GenerateRequest,
+        *,
+        existing_job_id: str | None = None,
+        resume_items: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            proj = pg_store.load(char_id)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Character project not found")
         pid = body.provider_id or proj.active_provider
         if pid not in PROVIDERS:
             raise HTTPException(status_code=400, detail=f"Unknown provider '{pid}'")
 
-        # Order turnaround views automatically so Wave 1 (front -> back, west, east) always precedes Wave 2!
-        requested_views = list(body.views or ["front"])
-        if body.stage == "turnaround":
-            valid_views = [v for v in requested_views if v in VIEW_BY_ID]
-            if not valid_views:
-                raise HTTPException(status_code=400, detail="No valid turnaround view IDs provided")
-            # Sort: front first, then other wave 1, then wave 2
-            def _order_key(vid: str) -> tuple[int, int]:
-                if vid == "front":
-                    return (0, 0)
-                spec = VIEW_BY_ID[vid]
-                return (spec.wave, list(VIEW_BY_ID.keys()).index(vid))
-
-            valid_views.sort(key=_order_key)
-            tasks = [(vid, 0) for vid in valid_views]
-        else:
-            vid = requested_views[0]
-            tasks = [(vid, i) for i in range(body.count)]
-
-        job_id = f"job-{secrets.token_hex(5)}"
         base_seed = body.seed if body.seed is not None else proj.seed
         seed_locked = body.seed_locked if body.seed_locked is not None else proj.seed_locked
+
+        # Freeze prompt-shaping inputs (DNA, prompt, negative, active references, pose, studio wear)
+        # at queue time so editing Variables or toggling references for the NEXT batch NEVER
+        # mutates or splits an already-running batch (and Grey/Bare pairs always stay identical!).
+        frozen_proj = copy.deepcopy(proj)
+        frozen_ref_ids = sorted(r.id for r in frozen_proj.references if r.enabled)
+        first_view = (body.views or ["front"])[0]
+        snap_pose = body.pose_preset or ("portrait_bust" if body.framing == "portrait" else frozen_proj.active_pose)
+        snap_use_sw = body.include_studio_wear if body.include_studio_wear is not None else frozen_proj.default_studio_wear
+        snap_cov = body.coverage_mode or (
+            frozen_proj.active_coverage if body.stage == "turnaround" else (
+                "minimal_neutral_cover" if snap_use_sw and body.framing == "full_body" else "clothed_turnaround"
+            )
+        )
+        snap_raw_prompt = (body.custom_positive if body.custom_positive is not None else frozen_proj.positive_template or "").strip()
+        snap_display_prompt = snap_raw_prompt
+        if not snap_display_prompt:
+            try:
+                preview_compiled = compile_prompt(
+                    frozen_proj,
+                    stage=body.stage,
+                    framing=body.framing,
+                    view_id=first_view,
+                    provider_id=pid,
+                    look_id=body.look_id,
+                    pose_preset=snap_pose,
+                    coverage_mode=snap_cov,
+                    custom_positive=body.custom_positive,
+                    custom_negative=body.custom_negative,
+                    retry_note=body.retry_note,
+                    reference_bindings=[],
+                    supports_native_negative=PROVIDERS[pid].capabilities().supports_negative_prompt,
+                    include_studio_wear=snap_use_sw,
+                )
+                paras = [p.strip() for p in re.split(r"\n\n+", preview_compiled.positive or "") if p.strip()]
+                snap_display_prompt = re.sub(
+                    r"\bof <Subject 1>,\s*",
+                    "of ",
+                    next(
+                        (
+                            p
+                            for p in paras
+                            if not re.match(r"^(The person in <Picture|<Picture \d+>|Match the|Align exact|Preserve the exact)", p, re.I)
+                        ),
+                        paras[0] if paras else "Studio render",
+                    ),
+                    flags=re.I,
+                )
+            except Exception:
+                snap_display_prompt = "Studio render"
+        snap_ref_key = ",".join(frozen_ref_ids)
+        snap_group_key = f"{snap_display_prompt.lower()}||{body.framing}||{body.quality_tier}||refs:{snap_ref_key}"
+
+        if resume_items is not None:
+            items = [dict(it) for it in resume_items]
+        else:
+            # Order turnaround views automatically so Wave 1 (front -> back, west, east) always precedes Wave 2!
+            requested_views = list(body.views or ["front"])
+            if body.stage == "turnaround":
+                valid_views = [v for v in requested_views if v in VIEW_BY_ID]
+                if not valid_views:
+                    raise HTTPException(status_code=400, detail="No valid turnaround view IDs provided")
+                # Sort: front first, then other wave 1, then wave 2
+                def _order_key(vid: str) -> tuple[int, int]:
+                    if vid == "front":
+                        return (0, 0)
+                    spec = VIEW_BY_ID[vid]
+                    return (spec.wave, list(VIEW_BY_ID.keys()).index(vid))
+
+                valid_views.sort(key=_order_key)
+                tasks = [(vid, 0, None, None, None) for vid in valid_views]
+            else:
+                vid = requested_views[0]
+                if body.dual_grey_and_nude and body.framing == "full_body" and body.stage in ("explore", "confirm"):
+                    # Group All Grey first, THEN All Bare with identical matched seeds & pair_id!
+                    # Avoids swapping Qwen3-VL in/out of VRAM on every image (saves ~15s per image).
+                    pair_seeds = [
+                        (int(base_seed) + i if seed_locked else random.randint(100000, 999999999))
+                        for i in range(body.count)
+                    ]
+                    pair_ids = [f"pair-{secrets.token_hex(4)}" for _ in range(body.count)]
+                    tasks = []
+                    for i in range(body.count):
+                        tasks.append((vid, i, "minimal_neutral_cover", pair_seeds[i], pair_ids[i]))
+                    for i in range(body.count):
+                        tasks.append((vid, i, "unobstructed_anatomy", pair_seeds[i], pair_ids[i]))
+                else:
+                    tasks = [(vid, i, None, None, body.pair_id) for i in range(body.count)]
+
+            items = []
+            for idx_t, (vid, roll_idx, cov_ov, item_seed, item_pair_id) in enumerate(tasks):
+                v_label = VIEW_BY_ID[vid].short_label if (body.stage == "turnaround" and vid in VIEW_BY_ID) else (
+                    f"{vid} #{roll_idx + 1}" if len(tasks) > 1 else vid
+                )
+                if cov_ov == "minimal_neutral_cover":
+                    v_label += " (Grey)"
+                elif cov_ov == "unobstructed_anatomy":
+                    v_label += " (Bare)"
+                items.append(
+                    {
+                        "id": f"it-{secrets.token_hex(4)}",
+                        "view": vid,
+                        "label": v_label,
+                        "roll_idx": roll_idx,
+                        "cov_override": cov_ov,
+                        "seed": item_seed,
+                        "pair_id": item_pair_id,
+                        "status": "queued",
+                        "generation_id": None,
+                        "error": None,
+                    }
+                )
+
+        job_id = existing_job_id or f"job-{secrets.token_hex(5)}"
 
         job_state: dict[str, Any] = {
             "id": job_id,
             "character_id": char_id,
+            "character_title": proj.title,
             "stage": body.stage,
+            "framing": body.framing,
+            "quality_tier": body.quality_tier,
             "provider": pid,
+            "group_key": snap_group_key,
+            "display_prompt": snap_display_prompt,
+            "raw_prompt": snap_raw_prompt,
+            "reference_ids": frozen_ref_ids,
             "status": "queued",
-            "total": len(tasks),
+            "total": len(items),
             "completed": 0,
-            "current_view": tasks[0][0] if tasks else "",
+            "current_view": items[0]["view"] if items else "",
+            "current_item_id": None,
+            "progress_detail": "Queued…",
+            "items": items,
             "generated_ids": [],
             "errors": [],
+            "error_items": [],
             "created_at": utc_now_iso(),
         }
-        with jobs_lock:
-            jobs[job_id] = job_state
 
         def _worker() -> None:
-            _update_job(job_id, status="running")
+            _update_job(job_id, status="running", progress_detail="Preparing prompt & references…")
             provider = PROVIDERS[pid]
             caps = provider.capabilities()
             saved_cfgs = load_custom_provider_configs()
             prov_cfg = saved_cfgs.get(pid, {})
 
-            generated_ids: list[str] = []
-            errors: list[str] = []
+            while True:
+                with jobs_lock:
+                    st = jobs.get(job_id)
+                    if not st or job_id in job_cancel_flags:
+                        if st:
+                            for it in st.get("items", []):
+                                if it.get("status") == "queued":
+                                    it["status"] = "cancelled"
+                        break
+                    next_item = next((it for it in st["items"] if it["status"] == "queued"), None)
+                    if next_item is None:
+                        break
+                    next_item["status"] = "running"
+                    item_id = next_item["id"]
+                    view_id = next_item["view"]
+                    roll_idx = int(next_item.get("roll_idx", 0))
+                    task_cov_override = next_item.get("cov_override")
+                    item_seed = next_item.get("seed")
+                    item_pair_id = next_item.get("pair_id") or body.pair_id
+                    active_total = sum(1 for it in st["items"] if it["status"] != "cancelled")
+                    done_before = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                    st["total"] = active_total
+                    st["completed"] = done_before
+                    st["current_view"] = view_id
+                    st["current_item_id"] = item_id
+                    st["progress_detail"] = f"Starting {next_item['label']} ({done_before + 1}/{active_total})…"
 
-            for idx, (view_id, roll_idx) in enumerate(tasks):
-                _update_job(job_id, current_view=view_id, completed=idx)
                 try:
-                    # Reload latest project so Wave 2 immediately sees Wave 1 anchors!
-                    cur_proj = pg_store.load(char_id)
-                    if seed_locked:
-                        if body.stage == "turnaround" or body.seed_mode == "same":
+                    # Use the frozen batch snapshot for DNA, prompt, references, and pose so user edits
+                    # made while a batch is running NEVER mutate remaining items or break Grey/Bare parity.
+                    # Only refresh turnaround_slots / generations / hero_front_id so Wave 2 sees Wave 1 anchors!
+                    cur_proj = copy.deepcopy(frozen_proj)
+                    latest_proj = pg_store.load(char_id)
+                    cur_proj.generations = latest_proj.generations
+                    cur_proj.turnaround_slots = latest_proj.turnaround_slots
+                    cur_proj.hero_front_id = latest_proj.hero_front_id
+                    cur_proj.hero_portrait_id = latest_proj.hero_portrait_id
+                    cur_proj.candidates = latest_proj.candidates
+                    if body.back_profile_note is not None and body.back_profile_note.strip():
+                        cur_proj.dna.back_profile = body.back_profile_note.strip()
+
+                    face_crop_path: Path | None = None
+                    if body.face_crop_relpath:
+                        fp = pg_store.resolve_asset_path(char_id, body.face_crop_relpath)
+                        if fp.is_file():
+                            face_crop_path = fp
+                    elif body.candidate_id:
+                        cand_ref = next((c for c in cur_proj.candidates if c.id == body.candidate_id), None)
+                        if cand_ref:
+                            chosen_crop = (
+                                cand_ref.bald_face_crop_relpath
+                                if body.layer == "bald_sculpt" and cand_ref.bald_face_crop_relpath
+                                else cand_ref.face_crop_relpath
+                            )
+                            if chosen_crop:
+                                fp = pg_store.resolve_asset_path(char_id, chosen_crop)
+                                if fp.is_file():
+                                    face_crop_path = fp
+                    if item_seed is not None:
+                        run_seed = int(item_seed)
+                    elif seed_locked:
+                        if body.stage == "turnaround" and pid == "minimax_h3" and view_id in VIEW_BY_ID:
+                            view_offset = list(VIEW_BY_ID.keys()).index(view_id)
+                            run_seed = int(base_seed) + view_offset
+                        elif body.stage == "turnaround" or body.seed_mode == "same":
                             run_seed = int(base_seed)
                         else:
                             run_seed = int(base_seed) + roll_idx
@@ -688,8 +1427,11 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         run_seed = random.randint(100000, 999999999)
 
                     pose_preset = body.pose_preset or ("portrait_bust" if body.framing == "portrait" else cur_proj.active_pose)
-                    coverage_mode = body.coverage_mode or (
-                        cur_proj.active_coverage if body.stage == "turnaround" else "clothed_turnaround"
+                    use_sw = body.include_studio_wear if body.include_studio_wear is not None else cur_proj.default_studio_wear
+                    coverage_mode = task_cov_override or body.coverage_mode or (
+                        cur_proj.active_coverage if body.stage == "turnaround" else (
+                            "minimal_neutral_cover" if use_sw and body.framing == "full_body" else "clothed_turnaround"
+                        )
                     )
                     guide_style = body.guide_style or cur_proj.guide_style
 
@@ -703,6 +1445,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         guide_style=guide_style,
                         use_pose_guide=(body.stage == "turnaround" or body.use_pose_guide) and body.framing != "portrait",
                         parent_id=body.parent_id,
+                        face_crop_path=face_crop_path,
                     )
 
                     compiled = compile_prompt(
@@ -719,6 +1462,11 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         retry_note=body.retry_note,
                         reference_bindings=bindings,
                         supports_native_negative=caps.supports_negative_prompt,
+                        include_studio_wear=(
+                            False
+                            if task_cov_override == "unobstructed_anatomy"
+                            else (True if task_cov_override == "minimal_neutral_cover" else body.include_studio_wear)
+                        ),
                     )
 
                     out = provider.generate(
@@ -735,9 +1483,20 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                             reference_roles=[b.role for b in bindings],
                             dna_summary=cur_proj.dna.to_dict(),
                             extra_params=body.extra_params,
+                            progress_cb=lambda msg, _jid=job_id: _update_job(_jid, progress_detail=msg),
                         ),
                         prov_cfg,
                     )
+
+                    # If cancelled while rendering, discard result cleanly without overwriting slots
+                    with jobs_lock:
+                        was_cancelled = job_id in job_cancel_flags
+                    if was_cancelled:
+                        with jobs_lock:
+                            for it in jobs[job_id]["items"]:
+                                if it["id"] == item_id:
+                                    it["status"] = "cancelled"
+                        break
 
                     gen_id = f"gen-{secrets.token_hex(4)}"
                     relpath, digest, rw, rh = pg_store.save_generation_image(
@@ -767,6 +1526,10 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     if body.stage == "turnaround" and view_id in VIEW_BY_ID:
                         qc_info = evaluate_view_qc(pg_store.resolve_asset_path(char_id, relpath), view_id)
 
+                    extracted_face_crop: str | None = None
+                    if view_id == "front" and body.framing == "full_body":
+                        extracted_face_crop = save_head_crop(pg_store, char_id, gen_id, out.png_bytes)
+
                     rec = GenerationRecord(
                         id=gen_id,
                         character_id=char_id,
@@ -791,48 +1554,669 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         image_relpath=relpath,
                         sha256=digest,
                         duration_s=out.duration_s,
-                        pinned_turnaround=(body.stage == "turnaround"),
+                        pinned_turnaround=(body.stage == "turnaround" and not body.candidate_id),
                         qc=qc_info,
                         parent_id=body.parent_id,
+                        pair_id=item_pair_id,
+                        candidate_id=body.candidate_id,
+                        layer=body.layer,
+                        face_crop_relpath=extracted_face_crop,
                         provider_meta=out.provider_meta,
                     )
-                    cur_proj.generations.append(rec)
-                    # Auto-slot turnaround views & look previews
-                    if body.stage == "turnaround" and view_id in VIEW_BY_ID:
-                        cur_proj.turnaround_slots[view_id] = gen_id
-                    if body.stage == "wardrobe" and rec.look_id:
-                        lk = next((x for x in cur_proj.looks if x.id == rec.look_id), None)
-                        if lk:
-                            lk.preview_generation_id = gen_id
-                    pg_store.save(cur_proj)
-                    generated_ids.append(gen_id)
+                    if not rec.layer:
+                        rec.layer = infer_generation_layer(rec)
+                    # Reload latest project under lock so we NEVER overwrite DNA/prompt edits
+                    # made by the user while this render was running on the GPU!
+                    with project_write_lock:
+                        fresh_proj = pg_store.load(char_id)
+                        fresh_proj.ensure_candidates()
+                        fresh_proj.generations.append(rec)
+                        if body.stage == "turnaround" and not body.candidate_id and view_id in VIEW_BY_ID:
+                            fresh_proj.turnaround_slots[view_id] = gen_id
+                        if body.stage == "wardrobe" and rec.look_id:
+                            lk = next((x for x in fresh_proj.looks if x.id == rec.look_id), None)
+                            if lk:
+                                lk.preview_generation_id = gen_id
+
+                        # Attach to CandidateRecord (or create a new Candidate on fresh Casting rolls)
+                        target_cand: CandidateRecord | None = None
+                        if body.candidate_id:
+                            target_cand = next((c for c in fresh_proj.candidates if c.id == body.candidate_id), None)
+                        elif rec.pair_id:
+                            # Match existing candidate created by the first half of a Grey+Bare pair
+                            gen_lookup = {g.id: g for g in fresh_proj.generations}
+                            for c in fresh_proj.candidates:
+                                root_g = gen_lookup.get(c.root_generation_id)
+                                if root_g and root_g.pair_id == rec.pair_id:
+                                    target_cand = c
+                                    break
+                        if target_cand is None and body.stage in ("explore", "confirm") and body.framing == "full_body":
+                            target_cand = CandidateRecord(
+                                id=f"cand-{secrets.token_hex(4)}",
+                                label=f"Seed {rec.seed}",
+                                root_generation_id=rec.id,
+                                seed=rec.seed,
+                                prompt_snapshot=rec.prompt or snap_display_prompt,
+                                back_profile_note=cur_proj.dna.back_profile or "",
+                                status="candidate",
+                                slots={},
+                                face_crop_relpath=extracted_face_crop,
+                                created_at=rec.created_at,
+                            )
+                            fresh_proj.candidates.append(target_cand)
+
+                        if target_cand is not None:
+                            rec.candidate_id = target_cand.id
+                            slot_view = view_id or "front"
+                            slot_layer = rec.layer or "studio_grey"
+                            target_cand.slots.setdefault(slot_view, {})[slot_layer] = rec.id
+                            if extracted_face_crop:
+                                if slot_layer == "bald_sculpt":
+                                    target_cand.bald_face_crop_relpath = extracted_face_crop
+                                elif not target_cand.face_crop_relpath or body.quality_tier in ("confirm", "master"):
+                                    target_cand.face_crop_relpath = extracted_face_crop
+
+                        pg_store.save(fresh_proj)
+                    with jobs_lock:
+                        st = jobs[job_id]
+                        st["generated_ids"].append(gen_id)
+                        for it in st["items"]:
+                            if it["id"] == item_id:
+                                it["status"] = "done"
+                                it["generation_id"] = gen_id
+                        st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                        _persist_queue_locked()
+                except ProviderError as pexc:
+                    err_obj = pexc.to_dict()
+                    err_obj["view"] = view_id
+                    with jobs_lock:
+                        st = jobs[job_id]
+                        if job_id in job_cancel_flags:
+                            for it in st["items"]:
+                                if it["id"] == item_id:
+                                    it["status"] = "cancelled"
+                            break
+                        st["error_items"].append(err_obj)
+                        st["errors"].append(pexc.summary)
+                        for it in st["items"]:
+                            if it["id"] == item_id:
+                                it["status"] = "error"
+                                it["error"] = pexc.summary
+                        st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                    _record_diag(
+                        pid,
+                        "error",
+                        f"{char_id} ({view_id}): {pexc.summary}",
+                        detail=pexc.raw_detail,
+                        code=pexc.code,
+                        action=pexc.action,
+                    )
                 except Exception as exc:
-                    errors.append(f"{view_id}: {exc}")
+                    msg = f"{view_id}: {exc}"
+                    with jobs_lock:
+                        st = jobs[job_id]
+                        if job_id in job_cancel_flags:
+                            for it in st["items"]:
+                                if it["id"] == item_id:
+                                    it["status"] = "cancelled"
+                            break
+                        st["errors"].append(msg)
+                        st["error_items"].append(
+                            {"view": view_id, "summary": msg, "code": "unexpected_error", "action": "retry", "detail": str(exc)}
+                        )
+                        for it in st["items"]:
+                            if it["id"] == item_id:
+                                it["status"] = "error"
+                                it["error"] = msg
+                        st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                    _record_diag(pid, "error", f"{char_id} ({view_id}): {exc}", detail=str(exc), code="unexpected_error")
 
-            _update_job(
-                job_id,
-                status="done" if not errors or generated_ids else "error",
-                completed=len(tasks),
-                current_view="",
-                generated_ids=generated_ids,
-                errors=errors,
+            with jobs_lock:
+                st = jobs[job_id]
+                cancelled = job_id in job_cancel_flags
+                for it in st["items"]:
+                    if it["status"] == "queued":
+                        it["status"] = "cancelled"
+                st["total"] = sum(1 for it in st["items"] if it["status"] != "cancelled")
+                st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                st["current_view"] = ""
+                st["current_item_id"] = None
+                if cancelled:
+                    st["status"] = "cancelled"
+                    st["progress_detail"] = (
+                        f"Cancelled ({len(st['generated_ids'])} saved)" if st["generated_ids"] else "Cancelled"
+                    )
+                elif not st["errors"] or st["generated_ids"]:
+                    st["status"] = "done"
+                    st["progress_detail"] = "Done" if not st["errors"] else f"Finished with {len(st['errors'])} error(s)"
+                else:
+                    st["status"] = "error"
+                    st["progress_detail"] = f"Finished with {len(st['errors'])} error(s)"
+                job_specs.pop(job_id, None)
+                gpu_last_activity_mono[0] = time.monotonic()
+                gpu_last_activity_iso[0] = utc_now_iso()
+                _persist_queue_locked()
+
+        return _enqueue_job(
+            job_id,
+            job_state,
+            _worker,
+            persist_spec={"char_id": char_id, "body": body.model_dump()},
+        )
+
+    @app.post("/api/projects/{char_id}/generate")
+    def start_generation(char_id: str, body: GenerateRequest):
+        snap = _submit_generation_job(char_id, body)
+        return {"job": snap}
+
+    @app.post("/api/projects/{char_id}/generations/{gen_id}/pair")
+    def generate_opposite_pair(char_id: str, gen_id: str):
+        """Render the matching SFW (grey studio wear) or NSFW (bare anatomy) half of an existing roll using the exact same seed."""
+        proj = pg_store.load(char_id)
+        rec = next((g for g in proj.generations if g.id == gen_id), None)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Generation not found")
+        if rec.framing == "portrait":
+            raise HTTPException(status_code=400, detail="Portrait shots do not have full-body SFW/NSFW pairs")
+
+        pid = rec.pair_id or f"pair-{secrets.token_hex(4)}"
+        if not rec.pair_id:
+            rec.pair_id = pid
+            pg_store.save(proj)
+
+        is_currently_bare = rec.coverage_mode == "unobstructed_anatomy"
+        target_cov = "minimal_neutral_cover" if is_currently_bare else "unobstructed_anatomy"
+
+        req = GenerateRequest(
+            stage=rec.stage if rec.stage in ("explore", "confirm") else "explore",
+            framing="full_body",
+            views=[rec.view or "front"],
+            count=1,
+            quality_tier=rec.quality_tier or "draft",
+            provider_id=rec.provider or proj.active_provider,
+            seed=rec.seed,
+            seed_locked=True,
+            seed_mode="same",
+            pose_preset=rec.pose_preset or proj.active_pose,
+            coverage_mode=target_cov,
+            use_pose_guide=bool(rec.guide_used),
+            include_studio_wear=(target_cov == "minimal_neutral_cover"),
+            custom_positive=rec.prompt or proj.positive_template,
+            custom_negative=rec.negative_prompt or proj.negative_prompt,
+            pair_id=pid,
+        )
+        snap = _submit_generation_job(char_id, req)
+        return {"job": snap, "pair_id": pid, "target_coverage": target_cov}
+
+    # ---------- Candidate Workbench API (In-Place Peel / Angle / Promote / Lock) ----------
+
+    def _find_candidate_anchor(
+        proj: CharacterProject,
+        cand: CandidateRecord,
+        preferred_view: str = "front",
+        preferred_layers: tuple[str, ...] = ("bare", "studio_grey", "clothed", "bald_sculpt"),
+    ) -> GenerationRecord | None:
+        gen_by_id = {g.id: g for g in proj.generations}
+        view_slots = cand.slots.get(preferred_view) or {}
+        for lyr in preferred_layers:
+            gid = view_slots.get(lyr)
+            if gid and gid in gen_by_id:
+                return gen_by_id[gid]
+        if cand.root_generation_id in gen_by_id:
+            return gen_by_id[cand.root_generation_id]
+        for vmap in cand.slots.values():
+            for gid in vmap.values():
+                if gid in gen_by_id:
+                    return gen_by_id[gid]
+        return None
+
+    def _ensure_candidate_face_crop(proj: CharacterProject, cand: CandidateRecord, anchor: GenerationRecord | None) -> str | None:
+        if cand.face_crop_relpath:
+            fp = pg_store.resolve_asset_path(proj.id, cand.face_crop_relpath)
+            if fp.is_file():
+                return cand.face_crop_relpath
+        if anchor is None:
+            return None
+        ap = pg_store.resolve_asset_path(proj.id, anchor.image_relpath)
+        if not ap.is_file():
+            return None
+        crop_rel = save_head_crop(pg_store, proj.id, anchor.id, ap.read_bytes())
+        if crop_rel:
+            cand.face_crop_relpath = crop_rel
+            anchor.face_crop_relpath = crop_rel
+            pg_store.save(proj)
+        return crop_rel
+
+    @app.patch("/api/projects/{char_id}/candidates/{cand_id}")
+    def patch_candidate(char_id: str, cand_id: str, body: CandidatePatchRequest):
+        with project_write_lock:
+            proj = pg_store.load(char_id)
+            proj.ensure_candidates()
+            cand = next((c for c in proj.candidates if c.id == cand_id), None)
+            if not cand:
+                raise HTTPException(status_code=404, detail="Candidate not found")
+            if body.status is not None:
+                if body.status not in ("candidate", "shortlisted", "locked", "archived"):
+                    raise HTTPException(status_code=400, detail=f"Invalid candidate status '{body.status}'")
+                cand.status = body.status
+                # Mirror shortlist to root generation starred flag for compatibility
+                root_g = next((g for g in proj.generations if g.id == cand.root_generation_id), None)
+                if root_g:
+                    root_g.starred = body.status in ("shortlisted", "locked")
+            if body.label is not None:
+                cand.label = body.label.strip() or cand.label
+            if body.back_profile_note is not None:
+                cand.back_profile_note = body.back_profile_note.strip()
+            pg_store.save(proj)
+            return {"candidate": cand.to_dict(), "project": proj.to_dict()}
+
+    @app.delete("/api/projects/{char_id}/candidates/{cand_id}")
+    def delete_candidate(char_id: str, cand_id: str):
+        with project_write_lock:
+            proj = pg_store.load(char_id)
+            proj.ensure_candidates()
+            cand = next((c for c in proj.candidates if c.id == cand_id), None)
+            if not cand:
+                raise HTTPException(status_code=404, detail="Candidate not found")
+            gen_ids: set[str] = {cand.root_generation_id}
+            for vmap in cand.slots.values():
+                gen_ids.update(vmap.values())
+            for g in list(proj.generations):
+                if g.id in gen_ids or g.candidate_id == cand_id:
+                    p = pg_store.resolve_asset_path(char_id, g.image_relpath)
+                    if p.is_file():
+                        p.unlink(missing_ok=True)
+                    if g.face_crop_relpath:
+                        cp = pg_store.resolve_asset_path(char_id, g.face_crop_relpath)
+                        if cp.is_file():
+                            cp.unlink(missing_ok=True)
+            proj.generations = [g for g in proj.generations if g.id not in gen_ids and g.candidate_id != cand_id]
+            proj.candidates = [c for c in proj.candidates if c.id != cand_id]
+            if proj.locked_candidate_id == cand_id:
+                proj.locked_candidate_id = None
+            if proj.hero_front_id in gen_ids:
+                proj.hero_front_id = None
+            for vid, gid in list(proj.turnaround_slots.items()):
+                if gid in gen_ids:
+                    proj.turnaround_slots.pop(vid, None)
+            pg_store.save(proj)
+            return {"deleted": cand_id, "project": proj.to_dict()}
+
+    @app.post("/api/projects/{char_id}/candidates/{cand_id}/peel")
+    def peel_candidate_layer(char_id: str, cand_id: str, body: CandidatePeelRequest):
+        """Generate a new layer (clothed | studio_grey | bare | bald_sculpt) for this candidate using its Front anchor + Face Crop."""
+        if body.target_layer not in ("clothed", "studio_grey", "bare", "bald_sculpt"):
+            raise HTTPException(status_code=400, detail=f"Invalid target_layer '{body.target_layer}'")
+        proj = pg_store.load(char_id)
+        proj.ensure_candidates()
+        cand = next((c for c in proj.candidates if c.id == cand_id), None)
+        if not cand:
+            raise HTTPException(status_code=404, detail="Candidate not found")
+
+        anchor_order = {
+            "bald_sculpt": ("bare", "studio_grey", "clothed"),
+            "bare": ("studio_grey", "clothed", "bald_sculpt"),
+            "studio_grey": ("clothed", "bare", "bald_sculpt"),
+            "clothed": ("studio_grey", "bare", "bald_sculpt"),
+        }[body.target_layer]
+        anchor = _find_candidate_anchor(proj, cand, preferred_view=body.view, preferred_layers=anchor_order)
+        if not anchor:
+            raise HTTPException(status_code=400, detail="Candidate has no anchor generation to peel from")
+
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        layer_to_cov = {
+            "clothed": "clothed_turnaround",
+            "studio_grey": "minimal_neutral_cover",
+            "bare": "unobstructed_anatomy",
+            "bald_sculpt": "unobstructed_anatomy",
+        }
+        peel_notes = {
+            "bald_sculpt": "Completely smooth bald hairless scalp with both ears fully visible; remove all scalp hair while preserving exact face, skull shape, body proportions, and skin.",
+            "bare": "Remove all clothing completely to show unobstructed natural bare anatomy while keeping exact face, hair, body proportions, skin, and upright standing pose.",
+            "studio_grey": "Dress in minimal fitted matte neutral grey studio underwear (fitted grey tank and briefs) while keeping exact face, hair, body proportions, and upright standing pose.",
+            "clothed": "Keep the exact face, hair, body proportions, and upright standing pose while dressing in the character's outfit.",
+        }
+        note = " ".join(p for p in (peel_notes[body.target_layer], body.retry_note.strip()) if p)
+        req = GenerateRequest(
+            stage="confirm",
+            framing="full_body",
+            views=[body.view or "front"],
+            count=1,
+            quality_tier=body.quality_tier or "draft",
+            provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            seed=cand.seed,
+            seed_locked=True,
+            seed_mode="same",
+            pose_preset=body.pose_preset or anchor.pose_preset or proj.active_pose,
+            coverage_mode=layer_to_cov[body.target_layer],
+            use_pose_guide=False,
+            include_studio_wear=(body.target_layer == "studio_grey"),
+            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
+            custom_negative=proj.negative_prompt,
+            retry_note=note,
+            parent_id=anchor.id,
+            candidate_id=cand.id,
+            layer=body.target_layer,
+            back_profile_note=cand.back_profile_note or proj.dna.back_profile,
+            face_crop_relpath=crop_rel,
+        )
+        snap = _submit_generation_job(char_id, req)
+        return {"job": snap, "candidate_id": cand.id, "target_layer": body.target_layer}
+
+    @app.post("/api/projects/{char_id}/candidates/{cand_id}/angle")
+    def generate_candidate_angle(char_id: str, cand_id: str, body: CandidateAngleRequest):
+        """Render a single angle preview (e.g. Left 90°, Right -90°, Back 180°) for this candidate without clobbering Turnaround slots."""
+        if body.view not in VIEW_BY_ID:
+            raise HTTPException(status_code=400, detail=f"Invalid view '{body.view}'")
+        proj = pg_store.load(char_id)
+        proj.ensure_candidates()
+        cand = next((c for c in proj.candidates if c.id == cand_id), None)
+        if not cand:
+            raise HTTPException(status_code=404, detail="Candidate not found")
+
+        if body.back_profile_note is not None:
+            with project_write_lock:
+                p2 = pg_store.load(char_id)
+                p2.ensure_candidates()
+                c2 = next((c for c in p2.candidates if c.id == cand_id), None)
+                if c2:
+                    c2.back_profile_note = body.back_profile_note.strip()
+                    p2.dna.back_profile = body.back_profile_note.strip()
+                    pg_store.save(p2)
+                    proj = p2
+                    cand = c2
+
+        target_layer = body.layer or (
+            "bald_sculpt"
+            if "bald_sculpt" in (cand.slots.get("front") or {})
+            else (
+                "bare"
+                if "bare" in (cand.slots.get("front") or {})
+                else ("studio_grey" if "studio_grey" in (cand.slots.get("front") or {}) else "clothed")
             )
+        )
+        anchor = _find_candidate_anchor(proj, cand, preferred_view="front", preferred_layers=(target_layer, "bare", "studio_grey", "clothed", "bald_sculpt"))
+        if not anchor:
+            raise HTTPException(status_code=400, detail="Candidate has no Front anchor generation")
 
-        executor.submit(_worker)
-        return {"job": job_state}
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        layer_to_cov = {
+            "clothed": "clothed_turnaround",
+            "studio_grey": "minimal_neutral_cover",
+            "bare": "unobstructed_anatomy",
+            "bald_sculpt": "unobstructed_anatomy",
+        }
+        view_offset = list(VIEW_BY_ID.keys()).index(body.view)
+        req = GenerateRequest(
+            stage="confirm",
+            framing="full_body",
+            views=[body.view],
+            count=1,
+            quality_tier=body.quality_tier or "draft",
+            provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            seed=cand.seed + view_offset,
+            seed_locked=True,
+            seed_mode="same",
+            pose_preset=anchor.pose_preset or proj.active_pose,
+            coverage_mode=layer_to_cov.get(target_layer, "minimal_neutral_cover"),
+            use_pose_guide=False,
+            include_studio_wear=(target_layer == "studio_grey"),
+            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
+            custom_negative=proj.negative_prompt,
+            retry_note=body.retry_note,
+            parent_id=anchor.id,
+            candidate_id=cand.id,
+            layer=target_layer,
+            back_profile_note=cand.back_profile_note or proj.dna.back_profile,
+            face_crop_relpath=crop_rel,
+        )
+        snap = _submit_generation_job(char_id, req)
+        return {"job": snap, "candidate_id": cand.id, "view": body.view, "layer": target_layer}
+
+    @app.post("/api/projects/{char_id}/candidates/{cand_id}/promote")
+    def promote_candidate_fidelity(char_id: str, cand_id: str, body: CandidatePromoteRequest):
+        """Promote a candidate's selected view & layer to Confirm (16.6 MP) or Master (47.6 MP)."""
+        if body.quality_tier not in ("confirm", "master"):
+            raise HTTPException(status_code=400, detail=f"Invalid quality_tier '{body.quality_tier}'")
+        proj = pg_store.load(char_id)
+        proj.ensure_candidates()
+        cand = next((c for c in proj.candidates if c.id == cand_id), None)
+        if not cand:
+            raise HTTPException(status_code=404, detail="Candidate not found")
+
+        target_layer = body.layer or "bare"
+        anchor = _find_candidate_anchor(proj, cand, preferred_view=body.view, preferred_layers=(target_layer, "bare", "studio_grey", "clothed", "bald_sculpt"))
+        if not anchor:
+            raise HTTPException(status_code=400, detail="Candidate has no generation to promote")
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        req = GenerateRequest(
+            stage="confirm",
+            framing="full_body",
+            views=[body.view or "front"],
+            count=1,
+            quality_tier=body.quality_tier,
+            provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            seed=anchor.seed,
+            seed_locked=True,
+            seed_mode="same",
+            pose_preset=anchor.pose_preset or proj.active_pose,
+            coverage_mode=anchor.coverage_mode,
+            use_pose_guide=False,
+            include_studio_wear=(target_layer == "studio_grey"),
+            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
+            custom_negative=proj.negative_prompt,
+            retry_note=body.retry_note,
+            parent_id=anchor.id,
+            candidate_id=cand.id,
+            layer=target_layer,
+            back_profile_note=cand.back_profile_note or proj.dna.back_profile,
+            face_crop_relpath=crop_rel,
+        )
+        snap = _submit_generation_job(char_id, req)
+        return {"job": snap, "candidate_id": cand.id, "quality_tier": body.quality_tier}
+
+    @app.post("/api/projects/{char_id}/candidates/{cand_id}/lock")
+    def lock_candidate_identity(char_id: str, cand_id: str, body: CandidateLockRequest | None = None):
+        """Lock this Candidate as the character's official Identity & ready-for-agent handoff anchor."""
+        with project_write_lock:
+            proj = pg_store.load(char_id)
+            proj.ensure_candidates()
+            cand = next((c for c in proj.candidates if c.id == cand_id), None)
+            if not cand:
+                raise HTTPException(status_code=404, detail="Candidate not found")
+
+            for other in proj.candidates:
+                if other.status == "locked" and other.id != cand_id:
+                    other.status = "shortlisted"
+            cand.status = "locked"
+            proj.locked_candidate_id = cand.id
+            proj.seed = cand.seed
+            proj.seed_locked = True
+            if cand.back_profile_note:
+                proj.dna.back_profile = cand.back_profile_note
+
+            pref_layer = (body.layer if body else None) or None
+            pref_order = (
+                (pref_layer, "bare", "bald_sculpt", "studio_grey", "clothed")
+                if pref_layer
+                else ("bare", "bald_sculpt", "studio_grey", "clothed")
+            )
+            hero = _find_candidate_anchor(proj, cand, preferred_view="front", preferred_layers=pref_order)
+            if hero:
+                proj.hero_front_id = hero.id
+                hero.starred = True
+                crop_rel = _ensure_candidate_face_crop(proj, cand, hero)
+                if cand.bald_face_crop_relpath:
+                    proj.sculpt_face_crop_relpath = cand.bald_face_crop_relpath
+                elif crop_rel:
+                    proj.sculpt_face_crop_relpath = crop_rel
+
+            # Auto-seed Signature Look #1 if the candidate has a clothed front render
+            clothed_gid = (cand.slots.get("front") or {}).get("clothed")
+            if clothed_gid and not any(lk.is_signature for lk in proj.looks):
+                sig_look = LookPreset(
+                    id=f"look-sig-{secrets.token_hex(3)}",
+                    name="Signature Look (Casting)",
+                    hair_style=proj.dna.hair or "Signature hair",
+                    hair_color="",
+                    outfit="Captured from locked Casting candidate",
+                    preview_generation_id=clothed_gid,
+                    is_signature=True,
+                    source_candidate_id=cand.id,
+                )
+                proj.looks.insert(0, sig_look)
+                if not proj.active_look_id:
+                    proj.active_look_id = sig_look.id
+
+            pg_store.save(proj)
+            return {"locked_candidate_id": cand.id, "hero_front_id": proj.hero_front_id, "project": proj.to_dict()}
+
+    def _restore_persisted_queue() -> None:
+        if os.getenv("THRUM_OFFLINE") == "1" or not queue_persist_path.is_file():
+            return
+        try:
+            raw = json.loads(queue_persist_path.read_text(encoding="utf-8"))
+            saved = raw.get("jobs") or []
+            resumed = 0
+            for entry in saved:
+                cid = entry.get("char_id")
+                body_dict = entry.get("body")
+                rem_items = entry.get("items") or []
+                if not cid or not body_dict or not rem_items:
+                    continue
+                try:
+                    _submit_generation_job(
+                        cid,
+                        GenerateRequest(**body_dict),
+                        existing_job_id=entry.get("job_id"),
+                        resume_items=rem_items,
+                    )
+                    resumed += 1
+                except Exception:
+                    continue
+            if resumed:
+                _record_diag("queue", "info", f"Resumed {resumed} queued render job(s) after server reload", code="queue_resumed")
+        except Exception:
+            pass
+
+    _restore_persisted_queue()
 
     @app.get("/api/jobs")
     def list_jobs():
         with jobs_lock:
-            return {"jobs": list(jobs.values())[-25:]}
+            running_ids = [jid for jid, st in jobs.items() if st.get("status") == "running"]
+            queued_ids = [jid for jid in pending_queue if jid in jobs and jobs[jid].get("status") == "queued"]
+            active_set = set(running_ids) | set(queued_ids)
+            finished_ids = [jid for jid in jobs.keys() if jid not in active_set][-15:]
+            ordered_ids = running_ids + queued_ids + list(reversed(finished_ids))
+            ordered = [_snapshot_job_locked(jid) for jid in ordered_ids]
+            pending_items = sum(
+                sum(1 for it in j.get("items", []) if it.get("status") in ("running", "queued"))
+                for j in ordered
+                if j.get("status") in ("running", "queued")
+            )
+            return {
+                "jobs": ordered,
+                "queue_count": len(running_ids) + len(queued_ids),
+                "pending_items_count": pending_items,
+            }
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str):
         with jobs_lock:
+            if job_id not in jobs:
+                raise HTTPException(status_code=404, detail="Job not found")
+            return {"job": _snapshot_job_locked(job_id)}
+
+    @app.post("/api/jobs/reorder")
+    def reorder_jobs(body: ReorderJobsRequest):
+        with queue_cv:
+            requested = [jid for jid in body.job_ids if jid in pending_queue]
+            remaining = [jid for jid in pending_queue if jid not in requested]
+            pending_queue[:] = requested + remaining
+            return {"ok": True, "pending_queue": list(pending_queue)}
+
+    @app.post("/api/jobs/{job_id}/reorder")
+    def reorder_job_items(job_id: str, body: ReorderJobItemsRequest):
+        with jobs_lock:
             st = jobs.get(job_id)
             if not st:
                 raise HTTPException(status_code=404, detail="Job not found")
-            return {"job": dict(st)}
+            items = st.get("items", [])
+            fixed_prefix = [it for it in items if it.get("status") != "queued"]
+            queued_by_id = {it["id"]: it for it in items if it.get("status") == "queued"}
+            reordered_queued = [queued_by_id.pop(iid) for iid in body.item_ids if iid in queued_by_id]
+            reordered_queued.extend(queued_by_id.values())
+            st["items"] = fixed_prefix + reordered_queued
+            if st.get("status") == "queued" and reordered_queued:
+                st["current_view"] = reordered_queued[0]["view"]
+            return {"job": _snapshot_job_locked(job_id)}
+
+    @app.delete("/api/jobs/{job_id}/items/{item_id}")
+    def remove_job_item(job_id: str, item_id: str):
+        with queue_cv:
+            st = jobs.get(job_id)
+            if not st:
+                raise HTTPException(status_code=404, detail="Job not found")
+            items = st.get("items", [])
+            target = next((it for it in items if it["id"] == item_id), None)
+            if not target:
+                raise HTTPException(status_code=404, detail="Queue item not found")
+            if target["status"] == "running":
+                raise HTTPException(status_code=409, detail="Item is currently rendering; cancel the active job instead.")
+            if target["status"] != "queued":
+                raise HTTPException(status_code=400, detail=f"Item already {target['status']}")
+            st["items"] = [it for it in items if it["id"] != item_id]
+            active_remaining = [it for it in st["items"] if it["status"] in ("queued", "running")]
+            st["total"] = sum(1 for it in st["items"] if it["status"] != "cancelled")
+            if st["status"] == "queued" and not active_remaining:
+                if job_id in pending_queue:
+                    pending_queue.remove(job_id)
+                job_workers.pop(job_id, None)
+                st["status"] = "cancelled"
+                st["progress_detail"] = "Removed from queue"
+            elif st["status"] == "queued" and active_remaining:
+                st["current_view"] = active_remaining[0]["view"]
+            return {"job": _snapshot_job_locked(job_id)}
+
+    @app.delete("/api/jobs/{job_id}")
+    def cancel_job(job_id: str):
+        prov_to_interrupt = None
+        with queue_cv:
+            st = jobs.get(job_id)
+            if not st:
+                raise HTTPException(status_code=404, detail="Job not found")
+            if st["status"] == "queued":
+                if job_id in pending_queue:
+                    pending_queue.remove(job_id)
+                job_workers.pop(job_id, None)
+                job_cancel_flags.add(job_id)
+                for it in st.get("items", []):
+                    if it["status"] == "queued":
+                        it["status"] = "cancelled"
+                st["status"] = "cancelled"
+                st["current_view"] = ""
+                st["progress_detail"] = "Cancelled"
+            elif st["status"] == "running":
+                job_cancel_flags.add(job_id)
+                for it in st.get("items", []):
+                    if it["status"] == "queued":
+                        it["status"] = "cancelled"
+                st["progress_detail"] = "Cancelling…"
+                prov_to_interrupt = st.get("provider")
+            snap = _snapshot_job_locked(job_id)
+        if prov_to_interrupt:
+            _interrupt_comfy_if_h3(prov_to_interrupt)
+        return {"job": snap}
+
+    @app.post("/api/jobs/clear")
+    def clear_finished_jobs():
+        with jobs_lock:
+            to_del = [jid for jid, st in jobs.items() if st.get("status") in ("done", "error", "cancelled")]
+            for jid in to_del:
+                jobs.pop(jid, None)
+                job_cancel_flags.discard(jid)
+            return {"ok": True, "cleared": len(to_del)}
 
     # ---------- Generation Curation (Star, Pin Hero, Pin Turnaround, Delete) ----------
 
@@ -895,59 +2279,147 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
         pid = body.provider_id or proj.active_provider
         job_id = f"maps-{secrets.token_hex(4)}"
+        map_items = [
+            {
+                "id": f"it-{secrets.token_hex(4)}",
+                "view": vid,
+                "kind": kind,
+                "label": f"{vid} ({kind})",
+                "status": "queued",
+                "error": None,
+            }
+            for vid in target_views
+            for kind in ("normal", "depth")
+        ]
         job_state = {
             "id": job_id,
             "character_id": char_id,
+            "character_title": proj.title,
             "stage": "maps",
             "provider": pid,
             "status": "queued",
-            "total": len(target_views) * 2,
+            "total": len(map_items),
             "completed": 0,
-            "current_view": target_views[0],
+            "current_view": map_items[0]["label"] if map_items else "",
+            "current_item_id": None,
+            "progress_detail": "Queued…",
+            "items": map_items,
             "generated_ids": [],
             "errors": [],
+            "error_items": [],
             "created_at": utc_now_iso(),
         }
-        with jobs_lock:
-            jobs[job_id] = job_state
 
         def _worker() -> None:
-            _update_job(job_id, status="running")
-            done = 0
-            errors: list[str] = []
-            for vid in target_views:
-                cur_proj = pg_store.load(char_id)
-                gid = cur_proj.turnaround_slots.get(vid)
-                rec = next((g for g in cur_proj.generations if g.id == gid), None)
-                if not rec:
-                    continue
-                src_img = pg_store.resolve_asset_path(char_id, rec.image_relpath)
-                maps_dir = pg_store.resolve_asset_path(char_id, "maps")
-                maps_dir.mkdir(parents=True, exist_ok=True)
-                for kind in ("normal", "depth"):
-                    _update_job(job_id, current_view=f"{vid} ({kind})", completed=done)
-                    try:
+            _update_job(job_id, status="running", progress_detail="Predicting normal & depth maps…")
+            while True:
+                with jobs_lock:
+                    st = jobs.get(job_id)
+                    if not st or job_id in job_cancel_flags:
+                        if st:
+                            for it in st["items"]:
+                                if it["status"] == "queued":
+                                    it["status"] = "cancelled"
+                        break
+                    nxt = next((it for it in st["items"] if it["status"] == "queued"), None)
+                    if nxt is None:
+                        break
+                    nxt["status"] = "running"
+                    item_id = nxt["id"]
+                    vid = nxt["view"]
+                    kind = nxt["kind"]
+                    st["current_view"] = nxt["label"]
+                    st["current_item_id"] = item_id
+                    st["total"] = sum(1 for it in st["items"] if it["status"] != "cancelled")
+                    st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                try:
+                    cur_proj = pg_store.load(char_id)
+                    gid = cur_proj.turnaround_slots.get(vid)
+                    rec = next((g for g in cur_proj.generations if g.id == gid), None)
+                    if rec:
+                        src_img = pg_store.resolve_asset_path(char_id, rec.image_relpath)
+                        maps_dir = pg_store.resolve_asset_path(char_id, "maps")
+                        maps_dir.mkdir(parents=True, exist_ok=True)
                         dest = maps_dir / f"{vid}_{kind}.png"
                         generate_perception_map_for_view(
                             dest, src_img, subject_id=char_id, map_kind=kind, provider_id=pid
                         )
-                        cur_proj.turnaround_maps.setdefault(vid, {})[kind] = f"maps/{vid}_{kind}.png"
-                        pg_store.save(cur_proj)
-                    except Exception as exc:
-                        errors.append(f"{vid}_{kind}: {exc}")
-                    done += 1
-            _update_job(job_id, status="done" if not errors else "error", completed=done, current_view="", errors=errors)
+                        with project_write_lock:
+                            fresh_proj = pg_store.load(char_id)
+                            fresh_proj.turnaround_maps.setdefault(vid, {})[kind] = f"maps/{vid}_{kind}.png"
+                            pg_store.save(fresh_proj)
+                    with jobs_lock:
+                        st = jobs[job_id]
+                        for it in st["items"]:
+                            if it["id"] == item_id:
+                                it["status"] = "done"
+                        st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                except Exception as exc:
+                    with jobs_lock:
+                        st = jobs[job_id]
+                        st["errors"].append(f"{vid}_{kind}: {exc}")
+                        for it in st["items"]:
+                            if it["id"] == item_id:
+                                it["status"] = "error"
+                                it["error"] = str(exc)
+                        st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
 
-        executor.submit(_worker)
-        return {"job": job_state}
+            with jobs_lock:
+                st = jobs[job_id]
+                cancelled = job_id in job_cancel_flags
+                for it in st["items"]:
+                    if it["status"] == "queued":
+                        it["status"] = "cancelled"
+                st["total"] = sum(1 for it in st["items"] if it["status"] != "cancelled")
+                st["completed"] = sum(1 for it in st["items"] if it["status"] in ("done", "error"))
+                st["current_view"] = ""
+                st["current_item_id"] = None
+                st["status"] = "cancelled" if cancelled else ("done" if not st["errors"] else "error")
+                st["progress_detail"] = "Cancelled" if cancelled else ("Done" if not st["errors"] else f"{len(st['errors'])} error(s)")
 
-    # ---------- 3D Sculpt Handoff ----------
+        snap = _enqueue_job(job_id, job_state, _worker)
+        return {"job": snap}
+
+    # ---------- Pre-Sculpt Reference Audit & Gated Handoff ----------
+
+    @app.get("/api/projects/{char_id}/audit")
+    def audit_project(char_id: str, sheet: bool = False):
+        try:
+            return audit_project_turnaround(pg_store, char_id, write_report=True, write_sheet=sheet)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Project not found")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/api/projects/{char_id}/export-sculpt")
-    def export_sculpt(char_id: str):
+    def export_sculpt(char_id: str, body: ExportSculptRequest | None = None):
+        opts = body or ExportSculptRequest()
         try:
-            manifest = pg_store.export_sculpt_package(char_id)
+            audit_report = audit_project_turnaround(
+                pg_store,
+                char_id,
+                write_report=True,
+                write_sheet=opts.generate_sheet,
+            )
+            gate_ok = bool(audit_report.get("gate_passed")) or bool(audit_report.get("is_mock_only"))
+            if not gate_ok:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "message": (
+                            f"Pre-sculpt reference audit gate BLOCKED export ({audit_report.get('blocking_count')} "
+                            f"blocking issue(s)). Fix failing views; overrides are disabled."
+                        ),
+                        "audit": audit_report,
+                    },
+                )
+            manifest = pg_store.export_sculpt_package(
+                char_id,
+                audit_report=audit_report,
+            )
             return manifest
+        except HTTPException:
+            raise
         except FileNotFoundError:
             raise HTTPException(status_code=404, detail="Project not found")
         except Exception as exc:
@@ -973,7 +2445,60 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     @app.get("/api/runpod/overview")
     def runpod_overview():
-        return get_runpod_overview()
+        ov = get_runpod_overview()
+        ov["gpu_telemetry"] = get_h3_gpu_telemetry(_resolve_h3_endpoint())
+        ov["auto_shutoff"] = _auto_shutoff_snapshot()
+        return ov
+
+    @app.get("/api/runpod/auto-shutoff")
+    def get_auto_shutoff():
+        return _auto_shutoff_snapshot()
+
+    @app.put("/api/runpod/auto-shutoff")
+    def put_auto_shutoff(body: dict[str, Any]):
+        with jobs_lock:
+            if "idle_timeout_min" in body:
+                v = int(body["idle_timeout_min"] or 0)
+                gpu_guard_cfg["idle_timeout_min"] = 0 if v <= 0 else max(3, min(180, v))
+            if "idle_action" in body and body["idle_action"] in ("terminate", "stop"):
+                gpu_guard_cfg["idle_action"] = body["idle_action"]
+            if "hard_cutoff_min" in body and body["hard_cutoff_min"] is not None:
+                gpu_guard_cfg["hard_cutoff_min"] = max(15, min(360, int(body["hard_cutoff_min"])))
+            gpu_last_activity_mono[0] = time.monotonic()
+            gpu_last_activity_iso[0] = utc_now_iso()
+            atomic_write_json(gpu_guard_path, gpu_guard_cfg)
+        return _auto_shutoff_snapshot()
+
+    @app.post("/api/runpod/keep-alive")
+    def keep_alive_gpu():
+        _touch_gpu_activity()
+        return _auto_shutoff_snapshot()
+
+    @app.get("/api/diagnostics")
+    def get_diagnostics():
+        with jobs_lock:
+            ev = list(diagnostics)
+        return {
+            "events": ev,
+            "gpu_telemetry": get_h3_gpu_telemetry(_resolve_h3_endpoint()),
+        }
+
+    @app.post("/api/runpod/free-vram")
+    def runpod_free_vram(body: dict[str, Any] | None = None):
+        interrupt = bool((body or {}).get("interrupt", False))
+        try:
+            res = reset_h3_vram(_resolve_h3_endpoint(), interrupt=interrupt)
+            telem = res.get("telemetry") or {}
+            _record_diag(
+                "gpu",
+                "info",
+                f"Cleared GPU VRAM ({telem.get('vram_free_gb', '?')} GB free)",
+                code="vram_reset",
+            )
+            return res
+        except Exception as exc:
+            _record_diag("gpu", "error", f"Failed to clear GPU VRAM: {exc}", detail=str(exc), code="vram_reset_failed")
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/runpod/catalog")
     def runpod_catalog():
@@ -986,6 +2511,17 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     def get_runpod_pods():
         return list_runpod_pods()
 
+    @app.get("/api/runpod/global-volumes")
+    def get_runpod_global_volumes():
+        return {"global_volumes": list_global_volumes()}
+
+    @app.post("/api/runpod/global-volumes")
+    def create_runpod_global_volume():
+        try:
+            return {"global_volume": ensure_global_volume()}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.post("/api/runpod/pods")
     def launch_runpod_pod(body: RunPodCreateRequest):
         try:
@@ -996,6 +2532,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                 disk_gb=body.disk_gb,
                 cloud=body.cloud,
                 name=body.name,
+                global_volume_id=body.global_volume_id,
+                confirm_explicit_gpu=body.confirm_explicit_gpu,
             )
             boot = None
             if body.auto_bootstrap and pod.get("id"):
@@ -1010,6 +2548,185 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     def runpod_pod_action(pod_id: str, body: RunPodActionRequest):
         try:
             return pod_lifecycle_action(pod_id, body.action, lease_minutes=body.lease_minutes)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.patch("/api/runpod/pods/{pod_id}/lease")
+    def runpod_pod_lease(pod_id: str, body: dict[str, Any]):
+        try:
+            mins = int(body.get("lease_minutes") or 60)
+            res = update_pod_lease(pod_id, mins)
+            _record_diag("gpu", "info", f"Updated pod auto-stop timer to {res['lease_minutes']}m from now")
+            return res
+        except Exception as exc:
+            _record_diag("gpu", "error", f"Failed to update pod auto-stop: {exc}", detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    def _clean_runpod_error(exc: Exception) -> str:
+        raw = str(exc).strip()
+        # Extract RunPod JSON {"detail": "..."} cleanly instead of leaking HTTP/JSON blobs
+        if "{" in raw and "}" in raw:
+            try:
+                blob = json.loads(raw[raw.index("{") : raw.rindex("}") + 1])
+                detail = str(blob.get("detail") or blob.get("message") or "").strip()
+                if detail:
+                    return detail
+            except Exception:
+                pass
+        return raw[:220]
+
+    @app.post("/api/diagnostics/clear")
+    def clear_diagnostics():
+        with jobs_lock:
+            diagnostics.clear()
+        return {"ok": True}
+
+    @app.post("/api/runpod/start-h3")
+    def runpod_start_h3(body: dict[str, Any] | None = None):
+        """One-click 'Turn On MiniMax H3 GPU': reuse running pod, resume stopped pod, or auto-launch in-stock GPU for tier."""
+        lease_minutes = max(15, min(360, int((body or {}).get("lease_minutes") or 60)))
+        gpu_tier = str((body or {}).get("tier") or "budget_48gb")  # budget_48gb | fast_80gb
+        gpu_id = str((body or {}).get("gpu_id") or ("NVIDIA A100 80GB PCIe" if gpu_tier == "fast_80gb" else "NVIDIA A40"))
+
+        def _wire_h3(ep_url: str) -> None:
+            update_provider_config("minimax_h3", {"endpoint_url": ep_url})
+
+        try:
+            pods_info = list_runpod_pods()
+            pods = pods_info.get("pods") or []
+            running = next((p for p in pods if p.get("status") == "RUNNING"), None)
+            if running:
+                try:
+                    tinfo = TUNNEL_MANAGER.connect(running["id"])
+                    ep = tinfo.get("endpoint_url") or ""
+                    if ep:
+                        health = check_comfy_h3_health(ep)
+                        if health.get("has_h3_node"):
+                            _wire_h3(ep)
+                            _record_diag("gpu", "info", f"Connected to running {running.get('gpu', 'GPU')} ({running['id']})")
+                            return {"ready": True, "action": "connected", "pod": running, "tunnel": tinfo}
+                except Exception:
+                    pass
+                boot = start_h3_bootstrap(running["id"], on_ready_callback=_wire_h3)
+                _record_diag("gpu", "info", f"Preparing MiniMax H3 on running {running.get('gpu', 'GPU')}")
+                return {"ready": False, "action": "preparing", "pod": running, "bootstrap": boot}
+
+            min_vram = 80 if gpu_tier == "fast_80gb" else 48
+            stopped_pods = [
+                p for p in pods
+                if "start" in (p.get("actions") or []) and (int(p.get("gpu_memory_gb") or 0) >= min_vram)
+            ]
+            target_pod = None
+            action_taken = "launched"
+            fallback_note = ""
+
+            for stopped in stopped_pods:
+                try:
+                    res = pod_lifecycle_action(stopped["id"], "start", lease_minutes=lease_minutes)
+                    target_pod = res.get("pod") or stopped
+                    action_taken = "resumed"
+                    _record_diag("gpu", "info", f"Resumed {stopped.get('gpu', 'GPU')} pod {stopped['name']} ({lease_minutes}m auto-stop)")
+                    break
+                except Exception as exc:
+                    clean_msg = _clean_runpod_error(exc)
+                    if any(k in clean_msg.lower() for k in ("not enough free gpus", "no longer any instances", "no available")) or "400" in str(exc):
+                        fallback_note = f"Saved pod ({stopped.get('name')}) host is currently full — checking available GPUs."
+                        _record_diag("gpu", "warn", fallback_note, detail=clean_msg, code="host_full_fallback")
+                    else:
+                        raise
+
+            if target_pod is None:
+                if gpu_tier == "fast_80gb":
+                    tier_chain = ("NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB")
+                else:
+                    tier_chain = ("NVIDIA A40", "NVIDIA RTX A6000", "NVIDIA L40", "NVIDIA L40S", "NVIDIA RTX 6000 Ada Generation")
+                fallback_chain = [gpu_id] + [g for g in tier_chain if g != gpu_id]
+                last_err: Exception | None = None
+                for cand_gpu in fallback_chain:
+                    try:
+                        target_pod = create_h3_pod(
+                            gpu_id=cand_gpu,
+                            datacenter_id="ANY",
+                            lease_minutes=lease_minutes,
+                        )
+                        action_taken = "launched"
+                        if cand_gpu != gpu_id:
+                            fallback_note = f"{gpu_id} is sold out on RunPod right now — launched {cand_gpu} instead."
+                            _record_diag("gpu", "warn", fallback_note, code="gpu_stock_fallback")
+                        _record_diag(
+                            "gpu",
+                            "info",
+                            f"Launched {target_pod.get('gpu', cand_gpu)} ({lease_minutes}m auto-stop)",
+                        )
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        err_l = _clean_runpod_error(exc).lower()
+                        if any(k in err_l for k in ("no longer any instances", "not enough free gpus", "no available")):
+                            continue
+                        raise
+                if target_pod is None:
+                    label = "80 GB GPUs (A100 PCIe / SXM4)" if gpu_tier == "fast_80gb" else "48 GB GPUs (A40 / A6000 / L40)"
+                    raise RuntimeError(
+                        f"All {label} are momentarily out of stock on RunPod. Try the other tier or pick a GPU in Advanced."
+                    )
+
+            boot = start_h3_bootstrap(target_pod["id"], on_ready_callback=_wire_h3)
+            return {
+                "ready": False,
+                "action": action_taken,
+                "note": fallback_note,
+                "pod": target_pod,
+                "bootstrap": boot,
+            }
+        except Exception as exc:
+            clean_msg = _clean_runpod_error(exc)
+            _record_diag("gpu", "error", clean_msg, detail=str(exc), code="gpu_start_failed")
+            raise HTTPException(status_code=400, detail=clean_msg)
+
+    @app.post("/api/runpod/switch-gpu")
+    def runpod_switch_gpu(body: dict[str, Any] | None = None):
+        """One-click GPU switch: stop/terminate currently running pod(s) and launch the requested GPU tier."""
+        opts = body or {}
+        tier = str(opts.get("tier") or "fast_80gb")
+        lease_minutes = max(15, min(360, int(opts.get("lease_minutes") or 60)))
+        terminate_old = bool(opts.get("terminate_old", True))
+        try:
+            pods_info = list_runpod_pods()
+            running = [p for p in (pods_info.get("pods") or []) if p.get("status") == "RUNNING"]
+            for p in running:
+                act = "terminate" if terminate_old else "stop"
+                pod_lifecycle_action(p["id"], act)
+                _record_diag("gpu", "info", f"{'Terminated' if terminate_old else 'Stopped'} {p.get('gpu', 'GPU')} ({p['name']}) before switching")
+            TUNNEL_MANAGER.disconnect()
+            return runpod_start_h3({"tier": tier, "lease_minutes": lease_minutes})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            clean_msg = _clean_runpod_error(exc)
+            _record_diag("gpu", "error", clean_msg, detail=str(exc), code="gpu_switch_failed")
+            raise HTTPException(status_code=400, detail=clean_msg)
+
+    @app.post("/api/runpod/pods/{pod_id}/connect")
+    def runpod_pod_smart_connect(pod_id: str):
+        """One-click smart connect: reuse running H3 engine if awake, otherwise start setup automatically."""
+        def _wire_h3(ep_url: str) -> None:
+            update_provider_config("minimax_h3", {"endpoint_url": ep_url})
+
+        try:
+            tinfo = TUNNEL_MANAGER.connect(pod_id)
+            ep = tinfo.get("endpoint_url") or ""
+            if ep:
+                health = check_comfy_h3_health(ep)
+                if health.get("has_h3_node"):
+                    _wire_h3(ep)
+                    return {"ready": True, "bootstrapping": False, "tunnel": tinfo, "health": health}
+        except Exception:
+            pass
+
+        try:
+            boot = start_h3_bootstrap(pod_id, on_ready_callback=_wire_h3)
+            return {"ready": False, "bootstrapping": True, "bootstrap": boot}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 

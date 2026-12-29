@@ -1,0 +1,40 @@
+# 01 — Reality, System Rules, Workflows & Human Judgements
+
+## Product Purpose, Actors & Observed Data
+
+- **Detected medium(s):** `web-desktop` and `canvas-spatial` (browser creative studio routinely run in `960×800` half-screen split panes beside ComfyUI/terminal or `1280×800+` desktop displays).
+- **Purpose & downstream outcome:** Produce identity-locked, anatomically unobstructed, lighting-consistent 10-view full-body character turnaround plates (`0°` through `-45°`) plus normal/depth perception maps, and inspect the resulting 3D rigged sculpt directly in the studio before downstream production handoff.
+- **Actors & postures:**
+  - **Character Director / Technical Artist (`sovereign`):** Runs long, high-frequency casting bursts (`20–300+` rolls), maintains 1–2 parallel prompt tweak branches, peels clothing and hair layers (`Dressed → Neutral Grey → Bare → Bald Sculpt`) to check cranial and skeletal continuity, audits 10-view turnaround alignment, and inspects the 3D sculpt fit.
+  - **Pipeline / 3D Rigging Lead (`transient`):** Drops into a character's Overview, Turnaround, or 3D Sculpt stage to verify silhouette alignment, symmetry stops, and 3D mesh error maps before approving export.
+- **Adjacent & sibling surfaces:** The 3D Sculpt Inspector (`web/sculpt.html` + `web/public/sculpt-inspector/`) previously lived on an external dev server (`http://127.0.0.1:5173/sculpt.html`) with no active character context, dropping users onto Mara's default fixture. In this architecture it is served same-origin (`/sculpt.html?embed=1&character=<slug>&view=<view>`) and integrated directly as stage **`4 · Sculpt`** (`/characters/:id/sculpt`).
+- **Observed data distributions:**
+  - **Library (`12` project directories, `9` grouped characters):** Ranges from `N=1` single-seed cohort characters (`cohort_akiko`, `cohort_inti`, `cohort_soraya`, `cohort_tane`) up to `N=319` generations and `140` candidates on `ciara` (plus `cohort_ciara` with `87` generations sharing the `"v1"` label, and `mara-h3-photoreal` / `mara-h3-nude` with multiple looks).
+  - **Media aspect & safety:** Vertical full-body plates (`768×1344` / `896×1600`), square `512×512` extracted head crops, normal/depth maps, and 3D `.glb` meshes; includes `Bare` / `Bald Sculpt` anatomy gated by a persistent global `SFW` studio-blur mode.
+- **Underlying system rules & combined inputs (`thrum_pipeline/playground/prompt_engine.py`):**
+  1. **Silent Subject Override Rule:** `_h3_natural_subject_prose(user_prompt, eff_dna, view_id)` checks `if user_prompt.strip(): return up`. Any non-empty freeform subject box **completely bypasses** all 12 structured DNA variables unless explicitly assembled from DNA blocks.
+  2. **CGI Buzzword Stripping (`_H3_POISON_RE`):** MiniMax H3 renders terms like `"photorealistic"`, `"hyperrealistic"`, `"3d modelling studio"`, and `"skin pores"` as shiny CGI plastic, so the compiler silently strips them. Real photographic skin fidelity is enforced by **Locked Camera & Optics Invariants** (`85 mm / 105 mm portrait lens at f/5.6`, `soft diffused natural window daylight + bounce fill`) and rig alignment by **Locked Pose & Coverage Invariants** (`makehuman_forward_w`, bare/bald coverage).
+  3. **Reference Slot Bindings:** Compiled prompts reference `<Picture 1>`, `<Picture 2>`, `<Picture 3>` tokens mapped positionally to Pose Guide, Hero Front Anchor, and Native 1:1 Face Crop images.
+
+## User Workflows, Branches & Key Human Judgements (`T*`)
+
+| Task ID | Actor & Posture | Workflow & Parallel / Retry Branches | Key Human Judgement & Perceptual / Memory Bottleneck | System Rules Involved |
+|---|---|---|---|---|
+| `T1` | Character Director (`sovereign`) | **Parallel Casting & Iterative Prompt Tweaking:** Roll wide exploration batches (`×1`, `×2`, `×4`), spot 1–2 promising seeds, pin them as active **Tweak Threads**, and iterate wording step by step (`Step 1 → Step 2 → Step 3`) with locked seed/pose until facial structure and proportions click. | **Subtle identity & proportion delta detection:** Judging whether a wording tweak improved jawline, age, or build without drifting identity. *Bottleneck:* Rensink's change blindness across scrolling card grids, working-memory loss when two branches interleave chronologically, and confounding seed + prompt changes. | Seed lock (`seed_mode="same"`), `parent_id` lineage, and explicit controlled-variable locking during thread steps. |
+| `T2` | Character Director (`sovereign`) | **Transparent Recipe & Invariant Authoring:** Compose or reorder character traits (`Identity`, `Build`, `Face`, `Marks`, `Hair`, `Outfit`) or switch deliberately to a Freeform Subject Override while keeping photoreal optics and rig pose invariants intact. | **System-image predictability (Norman):** Knowing which DNA traits are actually driving the render vs. bypassed, and which locked clauses hold photorealism. *Bottleneck:* Opaque single-box prompt where edits appear ignored or CGI buzzwords are silently stripped. | `prompt_engine.py` subject override rule, `_H3_POISON_RE` filter, and `<Picture N>` reference bindings. |
+| `T3` | Character Director (`sovereign`) | **In-Place Candidate Peel & Angle Proofing:** Select a promising candidate into the docked **Workbench**, peel `Dressed → Neutral Grey → Bare → Bald Sculpt`, test `90°` profile / `180°` back views, shortlist/range-select (`Shift+Click`) or delete misses with non-blocking `Undo`, and lock the Hero Front Anchor. | **Cranial & anatomical continuity under hair/clothing removal:** Verifying that stripping hair or wardrobe did not shrink the cranium, shift ear height, or alter facial likeness. *Bottleneck:* Unregistered side-by-side splits force wide eye saccades and fail to reveal `2–4px` skull/jaw drift. | Candidate `slots[view][layer]`, native `512px` face crop binding, and `CandidateLockRequest`. |
+| `T4` | Character Director (`sovereign`) | **Wardrobe & Hair Look Exploration (`2 · Looks`):** Branch named wardrobe/hair looks off the locked Hero Identity and compare each clothed look against the base character anchor. | **Identity preservation under styling:** Confirming the actor still looks like the exact same person across different hair and outfits. *Bottleneck:* Losing visual registration with the base hero anchor. | `LookPreset` overrides (`hair_*`, `outfit`, `footwear`) + Hero Front + Face Crop references. |
+| `T5` | Director & Pipeline Lead (`sovereign` / `transient`) | **10-View Turnaround Audit & Integrated 3D Sculpt Sign-Off (`3 · Turnaround` → `4 · Sculpt`):** Generate Wave 1 (cardinals) and Wave 2 (diagonals) + normal/depth maps, audit pose-guide alignment and lighting symmetry, repair weak angles, and inspect the synced 2D-to-3D sculpt mesh in `4 · Sculpt` before exporting. | **Multi-angle geometric & photometric readiness:** Decoding whether a `62%` pose-match warning is harmless custom stature or an arm-angle break, and checking 3D mesh normal error hotspots. *Bottleneck:* Cryptic `.62` / `IoU` floats, fragmented zoom modals, and external `localhost:5173` links losing active character context. | `audit_view_image` (`silhouette_iou`, `bg_lr_stops`), `export-sculpt`, and same-origin `/sculpt.html` manifest sync. |
+
+## Workflow & Question Graph
+
+```mermaid
+flowchart TD
+  LIB["Character Library (/characters)"] -->|"Which character & version? (disambiguated studio vs cohort)"| S1["S1: Overview Hub (/characters/:id/overview)"]
+  S1 -->|"Explore seeds & iterate prompt threads"| T1["T1 & T2: 1 · Casting + Prompt Recipe + Parallel Tweak Threads"]
+  T1 -->|"Peel layers & test angles in docked Workbench"| T3["T3: Registered Peel & Angle Proofing (Lock Hero Anchor)"]
+  T3 -->|"Explore outfits on locked identity"| T4["T4: 2 · Looks Lab (/characters/:id/looks)"]
+  T3 -->|"Build 10-angle rig turnaround"| T5A["T5a: 3 · Turnaround Contact Sheet & Loupe (/characters/:id/turnaround)"]
+  T5A -->|"How does the 10-view plate fit the 3D mesh?"| T5B["T5b: 4 · Sculpt 2D↔3D Inspector (/characters/:id/sculpt)"]
+  T5B -->|"Export verified rig package"| S1
+```
