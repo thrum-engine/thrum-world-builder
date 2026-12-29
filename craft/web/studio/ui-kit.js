@@ -495,7 +495,68 @@ export function initComposerSplitter(dockEl, textareaEl) {
   handle.addEventListener('pointerup', () => { dragging = false; });
 }
 
-// ---------- 6. Self-Decoding 4-Part Pose & Photometric Metric Decoder ----------
+// ---------- 6. Accessible Overlay / Modal Focus Manager ----------
+
+const activeOverlayStack = [];
+
+export function openManagedOverlay(overlayEl, { initialFocusSelector = '' } = {}) {
+  if (!overlayEl) return;
+  const prevFocus = document.activeElement;
+  overlayEl.hidden = false;
+  if (!activeOverlayStack.some((x) => x.el === overlayEl)) {
+    activeOverlayStack.push({ el: overlayEl, prevFocus });
+  }
+  requestAnimationFrame(() => {
+    const target = (initialFocusSelector ? overlayEl.querySelector(initialFocusSelector) : null)
+      || overlayEl.querySelector('input:not([hidden]), textarea:not([hidden]), select:not([hidden]), button:not([hidden])');
+    target?.focus?.({ preventScroll: true });
+  });
+}
+
+export function closeManagedOverlay(overlayEl) {
+  if (!overlayEl || overlayEl.hidden) return false;
+  overlayEl.hidden = true;
+  const idx = activeOverlayStack.findIndex((x) => x.el === overlayEl);
+  if (idx >= 0) {
+    const [entry] = activeOverlayStack.splice(idx, 1);
+    if (entry?.prevFocus && typeof entry.prevFocus.focus === 'function') {
+      entry.prevFocus.focus({ preventScroll: true });
+    }
+  }
+  return true;
+}
+
+export function closeTopManagedOverlay() {
+  while (activeOverlayStack.length > 0) {
+    const top = activeOverlayStack[activeOverlayStack.length - 1];
+    if (top.el && !top.el.hidden) {
+      return closeManagedOverlay(top.el);
+    }
+    activeOverlayStack.pop();
+  }
+  return false;
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || activeOverlayStack.length === 0) return;
+  const top = activeOverlayStack[activeOverlayStack.length - 1]?.el;
+  if (!top || top.hidden) return;
+  const focusables = Array.from(
+    top.querySelectorAll('button:not([disabled]):not([hidden]), [href], input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])')
+  ).filter((el) => el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
+
+// ---------- 7. Self-Decoding 4-Part Pose & Photometric Metric Decoder ----------
 
 export function formatTurnaroundMetricBadge(qc) {
   if (!qc) return null;
@@ -503,36 +564,49 @@ export function formatTurnaroundMetricBadge(qc) {
   const hasIou = Number.isFinite(rawIou) && rawIou > 0;
   const pct = hasIou ? Math.round(rawIou * 100) : null;
   const passed = Boolean(qc.passed);
+  const hasWarn = qc.status === 'warn' || !passed;
+  const blocking = Array.isArray(qc.blocking_reasons) ? qc.blocking_reasons : [];
+  const warnings = Array.isArray(qc.warnings) ? qc.warnings : [];
+  const lightNote = blocking.length ? blocking.join('; ') : (warnings.length ? warnings.join('; ') : '');
 
   if (pct !== null) {
-    const label = `Pose Match ${pct}%`;
-    const cls = passed || pct >= 72 ? 'pass' : 'warn';
-    const cause = passed || pct >= 72
-      ? 'Silhouette aligns cleanly with the standard rig camera.'
-      : 'Below 72% standard rig overlap — common for petite, tall, or custom body proportions even when posture is clean.';
-    const action = passed || pct >= 72
-      ? 'No action needed — ready for 3D sculpt fitting.'
-      : 'Toggle Guide Overlay in the Comparator to verify arm angle; re-roll only if limbs or head tilt drifted.';
+    const poseHealthy = pct >= 72;
+    const allHealthy = passed && !hasWarn && poseHealthy;
+    const label = (!passed && poseHealthy)
+      ? `Pose ${pct}% · Light ⚠`
+      : `Pose Match ${pct}%`;
+    const cls = allHealthy ? 'pass' : 'warn';
+    let cause = 'Silhouette and studio lighting pass rig checks.';
+    let action = 'No action needed — ready for 3D sculpt fitting.';
+    if (!passed && lightNote) {
+      cause = `Lighting/symmetry check flagged: ${lightNote}.`;
+      action = 'Inspect lighting balance in Comparator; re-roll this angle if shadow crosses torso midline.';
+    } else if (!poseHealthy) {
+      cause = 'Below 72% standard rig overlap — common for petite, tall, or custom body proportions even when arm posture is clean.';
+      action = 'Select "vs. 3D Pose Guide" in Comparator to verify arm angle; re-roll only if limbs drifted.';
+    } else if (lightNote) {
+      cause = lightNote;
+      action = 'Review in Comparator before exporting 3D package.';
+    }
     const detail = [
-      `Scale: ${pct}% overlap · Target ≥ 72%`,
+      `Scale: ${pct}% pose overlap (target ≥ 72%)${!passed ? ' · Photometric gate blocked' : ''}`,
       `Why: ${cause}`,
       `Action: ${action}`,
     ].join('\n');
-    return { label, cls, tip: 'Pose Silhouette Match', detail };
+    return { label, cls, tip: 'Pose & Lighting Readiness', detail };
   }
 
   const bgStops = Number(qc.bg_lr_stops ?? 0);
   const skinStops = Number(qc.skin_lr_stops ?? 0);
   const maxStops = Math.max(Math.abs(bgStops), Math.abs(skinStops));
-  const label = passed ? 'Lighting Even' : 'Shadow Drift';
-  const cls = passed ? 'pass' : 'warn';
-  const reasons = Array.isArray(qc.blocking_reasons) && qc.blocking_reasons.length
-    ? qc.blocking_reasons.join('; ')
-    : (Array.isArray(qc.warnings) && qc.warnings.length ? qc.warnings.join('; ') : 'Directional shadow asymmetry detected.');
+  const allOk = passed && qc.status !== 'warn';
+  const label = allOk ? 'Lighting Even' : 'Shadow Drift';
+  const cls = allOk ? 'pass' : 'warn';
+  const reasons = lightNote || 'Directional shadow asymmetry detected.';
   const detail = [
     `Scale: ${maxStops.toFixed(2)} stops L/R delta · Target ≤ 0.35 stops`,
-    `Why: ${passed ? 'Symmetric studio wrap-around daylight.' : reasons}`,
-    `Action: ${passed ? 'Ready for 3D sculpt.' : 'Inspect in Comparator; re-roll angle if shadow crosses torso midline.'}`,
+    `Why: ${allOk ? 'Symmetric studio wrap-around daylight.' : reasons}`,
+    `Action: ${allOk ? 'Ready for 3D sculpt.' : 'Inspect in Comparator; re-roll angle if shadow crosses torso midline.'}`,
   ].join('\n');
   return { label, cls, tip: 'Turnaround Photometric Balance', detail };
 }

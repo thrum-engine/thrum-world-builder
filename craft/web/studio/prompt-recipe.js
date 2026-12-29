@@ -17,7 +17,7 @@
 
 import { escapeHtml } from './ui-kit.js';
 
-export const H3_POISON_TERMS_RE = /\b(photorealistic|hyper-?realistic|ultra-?realistic|3d\s+model(?:ling)?(?:\s+studio)?|3d\s+render|cgi|unreal\s+engine|octane\s+render|true\s+skin\s+pores|natural\s+skin\s+pores|visible\s+skin\s+pores|8k\s+uhd)\b/gi;
+export const H3_POISON_TERMS_RE = /\b(photo\s*-?\s*realistic|hyper\s*-?\s*realistic|ultra\s*-?\s*realistic|3d\s+model(?:ling)?(?:\s+studio)?|3d\s+render|cgi|unreal\s+engine|octane\s+render|(?:true|natural|visible)\s+(?:skin\s+)?pores|skin\s+pores|8k\s+uhd)\b/gi;
 
 const DEFAULT_BLOCK_ORDER = [
   'identity',
@@ -27,6 +27,8 @@ const DEFAULT_BLOCK_ORDER = [
   'eyes',
   'nose_lips',
   'distinctive_marks',
+  'hair',
+  'outfit',
 ];
 
 const BLOCK_META = {
@@ -37,6 +39,8 @@ const BLOCK_META = {
   eyes: { label: 'Eyes & Brows', dnaField: 'eyes' },
   nose_lips: { label: 'Nose & Lips', dnaField: 'nose_lips' },
   distinctive_marks: { label: 'Marks', dnaField: 'distinctive_marks' },
+  hair: { label: 'Hair', dnaField: 'hair_style' },
+  outfit: { label: 'Wardrobe', dnaField: 'outfit' },
 };
 
 function recipePrefsKey(charId) {
@@ -79,9 +83,24 @@ export function extractTraitBlocks(proj) {
   values.identity = idBits.join(', ');
 
   for (const key of DEFAULT_BLOCK_ORDER) {
-    if (key === 'identity') continue;
+    if (key === 'identity' || key === 'hair' || key === 'outfit') continue;
     values[key] = String(dna[key] || '').trim();
   }
+  const hairBits = [dna.hair_color, dna.hair_style]
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  if (dna.facial_hair && String(dna.facial_hair).trim().toLowerCase() !== 'none') {
+    hairBits.push(String(dna.facial_hair).trim());
+  }
+  values.hair = hairBits.join(', ');
+
+  const outfitBits = [dna.outfit, dna.footwear]
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  if (dna.accessories && String(dna.accessories).trim().toLowerCase() !== 'none') {
+    outfitBits.push(String(dna.accessories).trim());
+  }
+  values.outfit = outfitBits.join(', ');
   return values;
 }
 
@@ -115,7 +134,12 @@ export function stripPoisonBuzzwords(text) {
  * Translate raw `<Picture N>` reference bindings from `/compile-prompt` into
  * human-readable reference pills with optional image thumbnails.
  */
-export function renderFriendlyBindingsHtml(bindings, { project = null, fileUrlFn = null, guideUrlFn = null } = {}) {
+export function renderFriendlyBindingsHtml(bindings, {
+  project = null,
+  fileUrlFn = null,
+  guideUrlFn = null,
+  viewId = 'front',
+} = {}) {
   if (!Array.isArray(bindings) || !bindings.length) {
     return '<span class="muted-xs">Text-only generation — no reference images bound to this roll.</span>';
   }
@@ -136,15 +160,24 @@ export function renderFriendlyBindingsHtml(bindings, { project = null, fileUrlFn
     let thumbUrl = '';
     if (project && fileUrlFn && b.relpath) {
       thumbUrl = fileUrlFn(project.id, b.relpath);
-    } else if (project && guideUrlFn && (b.role === 'pose' || b.role === 'pose_guide')) {
-      thumbUrl = guideUrlFn(project.guide_style || 'auto', b.view_id || 'front');
+    } else if (project && guideUrlFn && (b.role === 'pose' || b.role === 'pose_guide' || /guide/i.test(label))) {
+      thumbUrl = guideUrlFn(project.guide_style || 'auto', b.view_id || viewId || 'front');
     } else if (project && fileUrlFn) {
       const matchedRef = (project.references || []).find((r) => r.id === b.ref_id || r.label === b.label);
-      if (matchedRef?.relpath) thumbUrl = fileUrlFn(project.id, matchedRef.relpath);
+      if (matchedRef?.filename) {
+        thumbUrl = fileUrlFn(project.id, `refs/${matchedRef.filename}`);
+      } else if (b.role === 'face_crop' || /face crop/i.test(label)) {
+        const cropRel = project.sculpt_face_crop_relpath
+          || (project.candidates || []).find((c) => c.id === project.locked_candidate_id)?.face_crop_relpath;
+        if (cropRel) thumbUrl = fileUrlFn(project.id, cropRel);
+      } else if (b.role === 'hero_front' || b.role === 'face' || /hero|front/i.test(label)) {
+        const hGen = (project.generations || []).find((g) => g.id === project.hero_front_id || g.id === project.turnaround_slots?.front);
+        if (hGen?.image_relpath) thumbUrl = fileUrlFn(project.id, hGen.image_relpath);
+      }
     }
     return `
-      <span class="ref-binding-pill" data-tip="Bound to engine slot Picture ${slotNum} (${escapeHtml(b.role || 'reference')})">
-        ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="">` : '<span class="mini-badge accent">Ref</span>'}
+      <span class="ref-binding-pill" data-tip="Bound to engine slot Ref ${slotNum} (${escapeHtml(b.role || 'reference')})">
+        ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(label)}">` : '<span class="mini-badge accent">Ref</span>'}
         <strong>Ref ${slotNum}:</strong>
         <span>${escapeHtml(label)}</span>
       </span>
@@ -168,20 +201,23 @@ export function mountPromptRecipeBar({
 }) {
   if (!containerEl) return null;
 
+  let chipsExpanded = false;
+
   containerEl.innerHTML = `
     <div class="recipe-header-bar">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <div class="seg-group" data-recipe-mode-seg aria-label="Prompt assembly mode">
-          <button type="button" data-rmode="recipe" data-tip="Compose subject automatically from ordered Character Trait blocks below">Trait Recipe</button>
+          <button type="button" data-rmode="recipe" data-tip="Compose subject automatically from ordered Character Trait blocks">Trait Recipe</button>
           <button type="button" data-rmode="override" data-tip="Custom freeform subject prose (bypasses trait blocks while keeping locked optics & pose)">Freeform Override</button>
         </div>
         <span class="muted-xs" data-recipe-status-note></span>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button type="button" class="link-btn" data-recipe-toggle-wrap data-tip="Wrap or compact trait blocks strip">Wrap Chips ▾</button>
         <button type="button" class="link-btn" data-recipe-edit-all data-tip="Edit all character trait fields">Edit Traits ↗</button>
       </div>
     </div>
-    <div class="recipe-blocks-strip" data-recipe-chips aria-label="Ordered trait blocks and locked invariants"></div>
+    <div class="recipe-blocks-strip is-compact-row" data-recipe-chips aria-label="Ordered trait blocks and locked invariants"></div>
     <div class="poison-warning-bar" data-poison-bar hidden>
       <span data-poison-msg></span>
       <button type="button" class="btn btn-sm btn-accent" data-poison-clean>Clean CGI Buzzwords</button>
@@ -191,8 +227,15 @@ export function mountPromptRecipeBar({
   const modeSeg = containerEl.querySelector('[data-recipe-mode-seg]');
   const statusNote = containerEl.querySelector('[data-recipe-status-note]');
   const chipsEl = containerEl.querySelector('[data-recipe-chips]');
+  const wrapToggleBtn = containerEl.querySelector('[data-recipe-toggle-wrap]');
   const poisonBar = containerEl.querySelector('[data-poison-bar]');
   const poisonMsg = containerEl.querySelector('[data-poison-msg]');
+
+  wrapToggleBtn?.addEventListener('click', () => {
+    chipsExpanded = !chipsExpanded;
+    chipsEl.classList.toggle('is-compact-row', !chipsExpanded);
+    wrapToggleBtn.textContent = chipsExpanded ? 'Compact Row ▴' : 'Wrap Chips ▾';
+  });
 
   function refresh() {
     const proj = getProject?.();

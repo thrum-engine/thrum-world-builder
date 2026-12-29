@@ -276,7 +276,25 @@ def evaluate_view_qc(photo_path: Path, view_id: str) -> dict[str, Any] | None:
     try:
         rep = audit_view_image(photo_path, view_id)
         m = rep.get("metrics", {})
-        return {
+        aligned_iou: float | None = None
+        try:
+            gmask_path = resolve_guide_mask_path(view_id)
+            if gmask_path and gmask_path.is_file():
+                ph = cv2.imread(str(photo_path), cv2.IMREAD_COLOR)
+                gm = cv2.imread(str(gmask_path), cv2.IMREAD_GRAYSCALE)
+                if ph is not None and gm is not None:
+                    gray = cv2.cvtColor(ph, cv2.COLOR_BGR2GRAY)
+                    subj = (gray < 244).astype(np.uint8)
+                    gm_resized = cv2.resize(gm, (subj.shape[1], subj.shape[0]), interpolation=cv2.INTER_NEAREST)
+                    gbin = (gm_resized > 127).astype(np.uint8)
+                    inter = int(np.logical_and(subj > 0, gbin > 0).sum())
+                    union = int(np.logical_or(subj > 0, gbin > 0).sum())
+                    if union > 0:
+                        aligned_iou = round(inter / union, 3)
+        except Exception:
+            aligned_iou = None
+
+        out: dict[str, Any] = {
             "passed": bool(rep.get("passed", False)),
             "status": rep.get("status", "fail"),
             "bg_lr_stops": m.get("bg_lr_stops", 0.0),
@@ -288,6 +306,9 @@ def evaluate_view_qc(photo_path: Path, view_id: str) -> dict[str, Any] | None:
             "blocking_reasons": rep.get("blocking_reasons", []),
             "warnings": rep.get("warnings", []),
         }
+        if aligned_iou is not None:
+            out["aligned_iou"] = aligned_iou
+        return out
     except Exception:
         return None
 
@@ -789,19 +810,44 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     html[data-embed="1"] .topbar { display: none !important; }
     html[data-embed="1"] body { height: 100vh; display: flex; flex-direction: column; }
     html[data-embed="1"] .workspace { flex: 1; min-height: 0; height: auto !important; }
-    html[data-theme="light"] {
-      --bg: #f4f4f2;
-      --panel: #ffffff;
-      --panel-2: #ededeb;
-      --border: rgba(24, 24, 27, 0.11);
-      --text: #18181b;
-      --muted: #52525b;
+    @media (max-width: 1080px) {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+        grid-template-rows: minmax(280px, 1fr) auto !important;
+        overflow-y: auto !important;
+      }
+      .diag-pane {
+        grid-column: 1 / -1 !important;
+        max-height: 240px !important;
+      }
     }
-    html[data-theme="light"] body { background: #f4f4f2; color: #18181b; }
+    html[data-theme="light"] {
+      --bg: #f3f3f1;
+      --panel: #ffffff;
+      --panel-alt: #eaeae6;
+      --panel-2: #eaeae6;
+      --border: #d5d5cf;
+      --text: #171715;
+      --muted: #575751;
+      --accent: #9a4412;
+      --accent-dim: rgba(154, 68, 18, 0.12);
+      --ok: #146c38;
+      --warn: #8a4b08;
+      --bad: #b42318;
+    }
+    html[data-theme="light"] body { background: #f3f3f1; color: #171715; }
     html[data-theme="light"] .control-strip,
-    html[data-theme="light"] .pane { background: #ffffff; border-color: rgba(24, 24, 27, 0.11); color: #18181b; }
+    html[data-theme="light"] .pane { background: #ffffff; border-color: #d5d5cf; color: #171715; }
     html[data-theme="light"] .pane-head,
-    html[data-theme="light"] .pane-foot { background: #f8f8f7; border-color: rgba(24, 24, 27, 0.08); }
+    html[data-theme="light"] .pane-foot { background: #f7f7f5; border-color: #e2e2dc; color: #171715; }
+    html[data-theme="light"] .pill-row button,
+    html[data-theme="light"] .seg-tabs button,
+    html[data-theme="light"] .tool-btn,
+    html[data-theme="light"] select { background: #eaeae6; color: #171715; border-color: #cfcfc8; }
+    html[data-theme="light"] .pill-row button.active,
+    html[data-theme="light"] .seg-tabs button.active,
+    html[data-theme="light"] .error-cta-btn { background: #9a4412 !important; color: #ffffff !important; border-color: #9a4412 !important; }
+    html[data-theme="light"] .timeline-table tr.active td { background: rgba(154, 68, 18, 0.12) !important; color: #171715 !important; }
     html[data-sfw="1"] #refImage { filter: blur(18px) saturate(0.75); transition: filter 160ms ease; }
     html[data-sfw="1"] #refViewport:hover #refImage { filter: blur(12px) saturate(0.8); }
   </style>
@@ -817,9 +863,11 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
         if (msg.theme) document.documentElement.dataset.theme = msg.theme;
         if (typeof msg.sfw === "boolean") document.documentElement.dataset.sfw = msg.sfw ? "1" : "0";
         if (msg.view) {
+          const wanted = String(msg.view).toLowerCase();
           const btns = document.querySelectorAll("#viewNav button");
           btns.forEach(function (b) {
-            if ((b.dataset.view || b.textContent || "").toLowerCase().replace(/[^a-z0-9]+/g, "_") === String(msg.view).toLowerCase()) {
+            const key = String(b.dataset.view || b.textContent || "").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+            if (key === wanted && !b.classList.contains("active")) {
               b.click();
             }
           });

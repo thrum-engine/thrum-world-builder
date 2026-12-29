@@ -174,7 +174,10 @@ export function createTweakThreadsStudio({
     if (!proj || !gen) return;
     const threads = loadPinnedThreads(proj.id);
     // Check if already in an active thread
-    const existing = threads.find((t) => t.seed === gen.seed || (t.stepGenIds || []).includes(gen.id));
+    const genFraming = gen.framing || 'full_body';
+    const existing = threads.find(
+      (t) => ((t.seed === gen.seed && (t.framing || 'full_body') === genFraming) || (t.stepGenIds || []).includes(gen.id))
+    );
     if (existing) {
       if (!existing.stepGenIds.includes(gen.id)) existing.stepGenIds.push(gen.id);
       existing.collapsed = false;
@@ -381,6 +384,9 @@ export function createTweakThreadsStudio({
             threadId: thr.id,
             seed: activeGen.seed,
             framing: activeGen.framing || 'full_body',
+            posePreset: activeGen.pose_preset || undefined,
+            qualityTier: activeGen.quality_tier || undefined,
+            usePoseGuide: Boolean(activeGen.guide_used),
             parentId: activeGen.id,
             prompt: nextPrompt,
           });
@@ -391,13 +397,14 @@ export function createTweakThreadsStudio({
       ta?.addEventListener('keydown', async (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
+          e.stopPropagation();
           card.querySelector('[data-thr-roll]')?.click();
         }
       });
 
       card.addEventListener('keydown', (e) => {
         const tag = e.target?.tagName;
-        if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || e.target.closest('.p1-comparator')) return;
         if (e.key === 'ArrowLeft' && activeIdx > 0) {
           e.preventDefault();
           updateThread((t) => { t.activeStepIdx = activeIdx - 1; });
@@ -405,6 +412,11 @@ export function createTweakThreadsStudio({
           e.preventDefault();
           updateThread((t) => { t.activeStepIdx = activeIdx + 1; });
         }
+      });
+
+      requestAnimationFrame(() => {
+        const activePill = card.querySelector('.tweak-step-pill.is-active');
+        activePill?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
       });
     }
   }
@@ -434,21 +446,26 @@ export function applyContiguousSelection({
 
   const clickedGrp = orderedGroups[clickedIdx];
 
-  if (shiftKey && anchorGroupKey) {
-    const anchorIdx = orderedGroups.findIndex((g) => g.key === anchorGroupKey);
-    if (anchorIdx >= 0) {
-      const lo = Math.min(anchorIdx, clickedIdx);
-      const hi = Math.max(anchorIdx, clickedIdx);
-      for (let i = lo; i <= hi; i++) {
-        for (const id of orderedGroups[i].allIds) curSet.add(id);
-      }
-      return { selectedIds: Array.from(curSet), anchorGroupKey, enterSelectMode: true };
+  if (shiftKey) {
+    const anchorIdx = anchorGroupKey
+      ? orderedGroups.findIndex((g) => g.key === anchorGroupKey)
+      : 0;
+    const effAnchorIdx = anchorIdx >= 0 ? anchorIdx : 0;
+    const lo = Math.min(effAnchorIdx, clickedIdx);
+    const hi = Math.max(effAnchorIdx, clickedIdx);
+    for (let i = lo; i <= hi; i++) {
+      for (const id of orderedGroups[i].allIds) curSet.add(id);
     }
+    return {
+      selectedIds: Array.from(curSet),
+      anchorGroupKey: anchorGroupKey || orderedGroups[effAnchorIdx]?.key || clickedGroupKey,
+      enterSelectMode: true,
+    };
   }
 
   if (metaKey || selectMode) {
-    const allPresent = clickedGrp.allIds.every((id) => curSet.has(id));
-    if (allPresent) {
+    const anyPresent = clickedGrp.allIds.some((id) => curSet.has(id));
+    if (anyPresent) {
       for (const id of clickedGrp.allIds) curSet.delete(id);
     } else {
       for (const id of clickedGrp.allIds) curSet.add(id);

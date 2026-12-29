@@ -193,19 +193,20 @@ input[type="number"], output, time {
   }
 }
 
-/* ---------- Calm Single-Row 3-Zone Top Shell (Split-Pane Safe at 960px) ---------- */
+/* ---------- Calm Single-Row 3-Zone Top Shell (Split-Pane Safe at 960px & 1280px) ---------- */
 .topbar {
   height: var(--topbar-h);
   min-height: var(--topbar-h);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 8px;
   padding: 0 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  z-index: 50;
+  z-index: var(--z-popover);
 }
 
 .topbar-left {
@@ -213,6 +214,7 @@ input[type="number"], output, time {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .topbar-right {
@@ -221,6 +223,7 @@ input[type="number"], output, time {
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
+  flex: 0 0 auto;
 }
 
 .brand-btn {
@@ -268,15 +271,21 @@ input[type="number"], output, time {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 130px;
+  max-width: 140px;
 }
 .version-select {
-  min-width: 96px;
-  max-width: 176px;
+  width: auto;
+  min-width: 84px;
+  max-width: 146px;
   height: 28px;
-  padding: 2px 8px;
+  line-height: 22px;
+  padding: 2px 22px 2px 8px;
   font-size: var(--fs-xs);
   font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 /* Center Zone: 5-Surface Studio Switcher (Overview · 1 Casting · 2 Looks · 3 Turnaround · 4 Sculpt) */
@@ -420,17 +429,25 @@ input[type="number"], output, time {
   text-overflow: ellipsis;
 }
 
-/* Split-pane responsive compaction (880px - 1140px) — Zero mid-word clipping! */
-@media (max-width: 1160px) {
-  .brand-text { display: none; }
-  .back-label-long { display: none; }
-  .active-char-name { max-width: 96px; font-size: var(--fs-sm); }
-  .version-select { min-width: 82px; max-width: 132px; }
-  .stage-btn { padding: 0 7px; gap: 4px; font-size: var(--fs-xs); }
+/* Compact appearance labels below 1400px & split-pane compaction below 1160px — Zero overlap or clipping! */
+@media (max-width: 1400px) {
+  .brand-text span { display: none; }
   .theme-seg button span.theme-lbl { display: none; }
   .theme-seg button { padding: 0 6px; }
-  .engine-pill-meta strong { max-width: 92px; }
   #newVersionBtn .ver-lbl-text { display: none; }
+}
+@media (max-width: 1180px) {
+  .brand-text { display: none; }
+  .back-label-long { display: none; }
+  .active-char-name { max-width: 88px; font-size: var(--fs-sm); }
+  .version-select { min-width: 72px; max-width: 114px; }
+  .stage-btn { padding: 0 7px; gap: 4px; font-size: var(--fs-xs); }
+  .engine-pill-meta strong { max-width: 88px; }
+}
+@media (max-width: 1020px) {
+  #wbToggleExpandBtn { display: none !important; }
+  .stage-btn .step-count { display: none; }
+  .sfw-pill, .compute-pill, .engine-pill { padding: 0 7px; }
 }
 
 .status-dot {
@@ -954,6 +971,14 @@ input[type="number"], output, time {
   gap: 6px;
 }
 .wave-btn-stack { flex-direction: column; }
+.wave-btn-stack .btn {
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 10px;
+  line-height: 1.3;
+  text-align: center;
+}
 
 /* Tonal surface blocks inside rails & drawers (no heavy nested borders) */
 .composer-card, .anchor-card, .accordion-card {
@@ -1231,7 +1256,10 @@ input[type="number"], output, time {
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
 }
 .tweak-step-pill {
   height: 26px;
@@ -1246,6 +1274,7 @@ input[type="number"], output, time {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 .tweak-step-pill.is-active { background: var(--accent); color: var(--accent-fg); }
 .tweak-step-pill.is-baseline { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
@@ -1481,6 +1510,15 @@ input[type="number"], output, time {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+}
+.recipe-blocks-strip.is-compact-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.recipe-blocks-strip.is-compact-row .recipe-chip {
+  flex-shrink: 0;
 }
 .recipe-chip {
   display: inline-flex;
@@ -1758,6 +1796,157 @@ input[type="number"], output, time {
 }
 .wb-strip-tile.active { border-color: var(--accent); }
 .wb-strip-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wb-strip-tile span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(16, 16, 15, 0.82);
+  color: #f4f4f2;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  padding: 1px 2px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Restored Reference Thumbnails, Streaming Skeletons, Queue & GPU Bars */
+.inline-ref-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.inline-ref-thumb {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface-2);
+  flex-shrink: 0;
+}
+.inline-ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.inline-ref-thumb span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(16, 16, 15, 0.82);
+  color: #f4f4f2;
+  font-size: var(--fs-xs);
+  text-align: center;
+  line-height: 1.1;
+}
+.ref-list { display: flex; flex-direction: column; gap: 8px; }
+.ref-card {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px;
+}
+.ref-card.disabled { opacity: 0.55; }
+.ref-card > img {
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.ref-card-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ref-card-meta strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); }
+
+.roll-skeleton-thumb {
+  aspect-ratio: 2 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  text-align: center;
+  background: var(--stage-well);
+}
+.roll-skeleton-title { font-size: var(--fs-sm); font-weight: 600; }
+.roll-skeleton-sub { font-size: var(--fs-xs); color: var(--muted); font-family: var(--mono); }
+.roll-skeleton-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.roll-queue-dot, .pair-queue-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  border: 1.5px solid var(--border-strong);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.turn-tile-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 16, 15, 0.68);
+  color: #f4f4f2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  z-index: 5;
+}
+.turn-viewport-busy {
+  position: absolute;
+  top: 44px;
+  right: 12px;
+  z-index: 16;
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: rgba(18, 18, 17, 0.86);
+  color: #f4f4f2;
+  font-size: var(--fs-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.queue-drawer-list, .queue-inline-list { display: flex; flex-direction: column; gap: 6px; }
+.queue-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--fs-xs);
+}
+.queue-item-actions { display: inline-flex; align-items: center; gap: 4px; }
+.queue-mini-btn {
+  border: none;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  height: 22px;
+  min-width: 22px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.queue-mini-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+.quota-bar, .vram-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.quota-fill, .vram-fill {
+  height: 100%;
+  background: var(--ok);
+  transition: width 200ms ease;
+}
+.vram-fill.is-high { background: var(--warn); }
+.vram-fill.is-critical { background: var(--bad); }
 
 .workbench-controls {
   overflow-y: auto;

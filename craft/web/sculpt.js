@@ -314,6 +314,11 @@ const errorMapMaterial = new THREE.ShaderMaterial({
 
     void main() {
       vec3 N = normalize(vWorldNorm);
+      // Exact geometric triangle normal from screen-space derivatives (catches broken/folded lids & tears!)
+      vec3 fN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+      if (!gl_FrontFacing) fN = -fN;
+      if (dot(fN, N) < 0.0 && gl_FrontFacing) fN = -fN;
+
       vec3 lightDir = normalize(vec3(0.42, 0.72, 0.62));
       float shade = 0.74 + 0.26 * clamp(dot(N, lightDir), 0.0, 1.0);
 
@@ -326,9 +331,10 @@ const errorMapMaterial = new THREE.ShaderMaterial({
       float v = 0.5 + (ry * pScale) / max(1e-4, uRefWorldH);
 
       vec3 nRen = normalize(vec3(dot(N, uRefRight), dot(N, uRefUp), dot(N, uRefBack)));
+      vec3 fRen = normalize(vec3(dot(fN, uRefRight), dot(fN, uRefUp), dot(fN, uRefBack)));
 
-      // Unseen surface (facing away from active reference camera or outside frame)
-      if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 || nRen.z < 0.06) {
+      // Outside reference frame -> unseen
+      if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) {
         vec3 unseenCol = vec3(0.20, 0.24, 0.28) * (0.65 + 0.35 * clamp(dot(N, normalize(cameraPosition - vWorldPos)), 0.0, 1.0));
         gl_FragColor = vec4(unseenCol, 1.0);
         return;
@@ -345,6 +351,11 @@ const errorMapMaterial = new THREE.ShaderMaterial({
       }
 
       if (uHasNormal < 0.5) {
+        if (nRen.z < 0.06) {
+          vec3 unseenCol = vec3(0.20, 0.24, 0.28) * (0.65 + 0.35 * clamp(dot(N, normalize(cameraPosition - vWorldPos)), 0.0, 1.0));
+          gl_FragColor = vec4(unseenCol, 1.0);
+          return;
+        }
         gl_FragColor = vec4(vec3(0.55, 0.58, 0.62) * shade, 1.0);
         return;
       }
@@ -355,9 +366,30 @@ const errorMapMaterial = new THREE.ShaderMaterial({
         (refRgb.g * 2.0 - 1.0) * uNormalSign.y,
         max(0.02, refRgb.b * 2.0 - 1.0)
       ));
-      float errDeg = degrees(acos(clamp(dot(nRen, nRef), -1.0, 1.0)));
-      float t = clamp(errDeg / 35.0, 0.0, 1.0);
+
+      // Only paint dark grey "Unseen" when truly on the back side of the mesh (viewer orbiting behind)
+      // or grazing outside the front-facing reference; NEVER camouflage folded/broken front-facing
+      // eyelids/rims (nRen.z < 0.06 while nRef.z > 0.20 and facing viewer) as grey "Unseen"!
+      vec3 viewDir = normalize(cameraPosition - vWorldPos);
+      bool facingRefCam = dot(viewDir, uRefBack) > 0.55;
+      if (nRen.z < -0.18 || (!facingRefCam && nRen.z < 0.06)) {
+        vec3 unseenCol = vec3(0.20, 0.24, 0.28) * (0.65 + 0.35 * clamp(dot(N, viewDir), 0.0, 1.0));
+        gl_FragColor = vec4(unseenCol, 1.0);
+        return;
+      }
+
+      float errSmooth = degrees(acos(clamp(dot(nRen, nRef), -1.0, 1.0)));
+      float errFlat = degrees(acos(clamp(dot(fRen, nRef), -1.0, 1.0)));
+      float foldDeg = degrees(acos(clamp(dot(N, fN), -1.0, 1.0)));
+      // Combined normal + geometric face-normal error on a sharper 0..25 deg scale
+      float errEff = max(errSmooth, 0.85 * errFlat);
+      float t = clamp(errEff / 25.0, 0.0, 1.0);
       vec3 col = errorRamp(t) * shade;
+      // Highlight sharp geometric tears / creases / folded rims (flat-vs-smooth > 22 deg) in vivid crimson-magenta
+      if (foldDeg > 22.0) {
+        float ft = clamp((foldDeg - 22.0) / 25.0, 0.0, 1.0);
+        col = mix(col, vec3(0.98, 0.14, 0.42), ft * 0.85);
+      }
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -1212,7 +1244,11 @@ function fmtClass(val, goodMax, warnMax, invert = false) {
 
 function syncUrlState() {
   if (!state.character || !state.manifest) return;
+  const cur = new URLSearchParams(window.location.search);
   const params = new URLSearchParams();
+  for (const keepKey of ['embed', 'theme', 'sfw']) {
+    if (cur.has(keepKey)) params.set(keepKey, cur.get(keepKey));
+  }
   params.set('character', state.character.id);
   params.set('subject', state.subjectId);
   const view = state.manifest.views?.[state.viewIdx];
@@ -1723,6 +1759,7 @@ async function loadSubject(subjectId) {
   manifest.views.forEach((v, i) => {
     const b = document.createElement('button');
     b.textContent = shortViewLabel(v);
+    b.dataset.view = v.view_name;
     b.title = v.label || v.view_name;
     if (v.holdout) b.classList.add('holdout');
     if (i === state.viewIdx) b.classList.add('active');

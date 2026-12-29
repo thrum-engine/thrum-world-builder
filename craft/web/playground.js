@@ -7,11 +7,15 @@
 import {
   createThemeController,
   initAccessibleTooltips,
+  pushToast,
   runUndoableAction,
   confirmActionModal,
   copyWithButtonFeedback,
   initCollapsibleRail,
   initComposerSplitter,
+  openManagedOverlay,
+  closeManagedOverlay,
+  closeTopManagedOverlay,
   formatTurnaroundMetricBadge,
 } from './studio/ui-kit.js';
 import { createComparator } from './studio/comparator.js';
@@ -102,6 +106,9 @@ const state = {
   wardrobeCompareOpen: false,
   wardrobeSelectedGenId: null,
   turnCompareTarget: 'none', // none | guide | hero
+  overviewHeroLayer: null,
+  hiddenLookIds: new Set(),
+  hiddenRefIds: new Set(),
   pendingThreadByJobId: new Map(),
   activeJobId: null,
   activeJob: null,
@@ -133,12 +140,7 @@ async function api(path, opts = {}) {
 }
 
 function toast(msg, kind = 'info') {
-  const stack = $('#toastStack');
-  const el = document.createElement('div');
-  el.className = `toast ${kind}`;
-  el.textContent = msg;
-  stack.appendChild(el);
-  setTimeout(() => el.remove(), 4200);
+  pushToast(msg, kind);
 }
 
 function fileUrl(charId, relpath) {
@@ -265,7 +267,7 @@ async function generateOppositePair(genId) {
     const label = res.target_coverage === 'unobstructed_anatomy' ? 'bare anatomy' : 'grey studio wear';
     toast(`Queued matching ${label} layer (same seed)…`, 'ok');
     if (res.job) watchJob(res.job, { framing: 'full_body' });
-    refreshQueueOverview();
+    refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
   }
@@ -348,6 +350,18 @@ function syncStudioUrl({ push = false } = {}) {
 
 // ---------- Bootstrap & Project Lifecycle ----------
 
+function formatCompactTopbarVersionLabel(v, siblings = []) {
+  const base = v.version_label || 'v1';
+  const sameLabelCount = siblings.filter((x) => (x.version_label || 'v1') === base).length;
+  let originTag = '';
+  if (sameLabelCount > 1) {
+    const idLower = String(v.id || '').toLowerCase();
+    originTag = idLower.startsWith('cohort_') ? ' · cohort' : ' · studio';
+  }
+  const turn = Number(v.turnaround_count || 0);
+  return turn > 0 ? `${base}${originTag} (${turn}/10)` : `${base}${originTag}`;
+}
+
 function formatDisambiguatedVersionLabel(v, siblings = []) {
   const base = v.version_label || 'v1';
   const sameLabelCount = siblings.filter((x) => (x.version_label || 'v1') === base).length;
@@ -417,7 +431,7 @@ async function init() {
           ta.style.height = `${Math.min(180, Math.max(54, ta.scrollHeight))}px`;
         }
       }
-      await patchProject({ positive_template: isTraitRecipe ? text : text });
+      await patchProject({ positive_template: isTraitRecipe ? '' : text });
       renderHeaderAndRail();
     },
     onOpenVariablesTab: (dnaField = '') => {
@@ -445,19 +459,29 @@ async function init() {
       if (cand) openCandidateWorkbench(cand.id, { genId });
       else openInspectModal(genId);
     },
-    onRollNextStep: async ({ threadId, seed, framing, parentId, prompt }) => {
+    onRollNextStep: async ({
+      threadId,
+      seed,
+      framing,
+      posePreset,
+      qualityTier,
+      usePoseGuide,
+      parentId,
+      prompt,
+    }) => {
       if (!state.project) return;
       const job = await runGeneration({
         stage: 'explore',
         framing: framing || 'full_body',
         views: ['front'],
         count: 1,
-        quality_tier: state.quality || 'draft',
+        quality_tier: qualityTier || state.quality || 'draft',
         seed,
         seed_locked: true,
         seed_mode: 'same',
+        pose_preset: posePreset || undefined,
         parent_id: parentId,
-        use_pose_guide: Boolean($('#usePoseGuideToggle')?.checked),
+        use_pose_guide: Boolean(usePoseGuide),
         include_studio_wear: Boolean($('#studioWearToggle')?.checked ?? true),
         dual_grey_and_nude: Boolean($('#dualGreyNudeToggle')?.checked),
         custom_positive: prompt,
@@ -625,7 +649,7 @@ function renderCharacterLibrary() {
     if (dateStr) statsParts.push(dateStr);
 
     card.innerHTML = `
-      <div class="char-card-cover" data-open-id="${primaryVer?.id || ''}">
+      <div class="char-card-cover" tabindex="0" role="button" aria-label="Open ${escapeHtml(ch.name)}" data-open-id="${primaryVer?.id || ''}">
         ${coverHtml}
       </div>
       <div class="char-card-body">
@@ -697,8 +721,7 @@ function renderCharacterLibrary() {
 function openNewCharModal() {
   $('#newCharName').value = '';
   $('#newCharVersionLabel').value = 'v1';
-  $('#newCharModal').hidden = false;
-  $('#newCharName').focus();
+  openManagedOverlay($('#newCharModal'), { initialFocusSelector: '#newCharName' });
 }
 
 function openNewVersionModal(sourceId, charName, currentLabel, existingCount = 1) {
@@ -709,9 +732,8 @@ function openNewVersionModal(sourceId, charName, currentLabel, existingCount = 1
   if (branchRadio) branchRadio.checked = true;
   const branchLabel = branchRadio?.parentElement?.querySelector('strong');
   if (branchLabel) branchLabel.textContent = `Branch from ${currentLabel}`;
-  $('#newVersionModal').hidden = false;
-  $('#newVersionLabelInput').focus();
-  $('#newVersionLabelInput').select();
+  openManagedOverlay($('#newVersionModal'), { initialFocusSelector: '#newVersionLabelInput' });
+  requestAnimationFrame(() => $('#newVersionLabelInput')?.select());
 }
 
 function renderTopModelPill() {
@@ -793,10 +815,25 @@ async function refreshProjectsList() {
   for (const p of siblings) {
     const opt = document.createElement('option');
     opt.value = p.id;
-    opt.textContent = formatDisambiguatedVersionLabel(p, siblings);
-    if (p.id === state.project.id) opt.selected = true;
+    opt.textContent = formatCompactTopbarVersionLabel(p, siblings);
+    opt.dataset.fullLabel = formatDisambiguatedVersionLabel(p, siblings);
+    if (p.id === state.project.id) {
+      opt.selected = true;
+      sel.dataset.tip = `Active version: ${formatDisambiguatedVersionLabel(p, siblings)}`;
+    }
     sel.appendChild(opt);
   }
+}
+
+async function reloadProjectInPlace() {
+  if (!state.project) return;
+  await loadProject(state.project.id, {
+    stage: state.stage,
+    viewId: state.activeTurnView,
+    takeId: state.selectedGenId,
+    candidateId: state.activeCandidateId,
+    pushUrl: false,
+  });
 }
 
 async function loadProject(charId, { stage = null, viewId = null, takeId = null, candidateId = null, pushUrl = true } = {}) {
@@ -1369,9 +1406,9 @@ function renderHeaderAndRail() {
       }
     }
     const viewsDoneCount = Object.keys(proj.turnaround_slots || {}).length;
-    $('#runMapsBtn').textContent = prov.id === 'mock_studio'
-      ? `▶ Predict Normal & Depth Maps (Dry-Run${viewsDoneCount ? ` · ${viewsDoneCount} views` : ''})`
-      : `▶ Predict Normal & Depth Maps${viewsDoneCount ? ` (${viewsDoneCount} views)` : ''}`;
+    $('#runMapsBtn').textContent = viewsDoneCount
+      ? `▶ Predict Normal & Depth (${viewsDoneCount})`
+      : '▶ Predict Normal & Depth Maps';
 
     const qLabel = formatPresetLabel(state.quality, prov.quality_presets?.[state.quality], state.framing);
     const turnQLabel = formatPresetLabel(state.quality, prov.quality_presets?.[state.quality], 'full_body');
@@ -1411,8 +1448,9 @@ function renderHeaderAndRail() {
   const varKeys = ['age', 'gender_presentation', 'ancestry_complexion', 'build', 'face_structure', 'eyes', 'nose_lips', 'distinctive_marks'];
   const filledVars = varKeys.filter((k) => String(dna[k] || '').trim().length > 0);
   $('#varsCountBadge').textContent = String(filledVars.length);
+  const recipePrefs = loadRecipePrefs(proj.id);
   const hasCustomPrompt = Boolean((proj.positive_template || '').trim().length > 0);
-  const isPromptOverridingVars = hasCustomPrompt && filledVars.length > 0 && proj.active_provider === 'minimax_h3';
+  const isPromptOverridingVars = hasCustomPrompt && recipePrefs.mode === 'override' && filledVars.length > 0;
   const clearPromptBtn = $('#clearPromptForVarsBtn');
   const jumpDnaBtn = $('#jumpToDnaBtn');
   const varsLabel = $('#activeVarsLabel');
@@ -1477,8 +1515,8 @@ function renderHeaderAndRail() {
     } else {
       cardEl.classList.remove('is-locked');
       imgEl.hidden = true;
-      titleEl.textContent = proj.positive_template?.trim() ? 'Using Concept prompt' : 'No Hero locked yet';
-      subEl.textContent = 'Lock a Hero in Step 2 for tighter face consistency';
+      titleEl.textContent = proj.positive_template?.trim() ? 'Using Casting prompt' : 'No Hero locked yet';
+      subEl.textContent = 'Lock an Identity in 1 · Casting for tighter face consistency';
     }
   };
   updateIdentityAnchor($('#wardrobeAnchorCard'), $('#wardrobeAnchorImg'), $('#wardrobeAnchorTitle'), $('#heroAnchorStatus'));
@@ -1571,21 +1609,21 @@ function renderReferences() {
     return;
   }
   list.innerHTML = '';
-  for (const ref of proj.references) {
+  for (const ref of proj.references.filter((r) => !state.hiddenRefIds.has(r.id))) {
     const card = document.createElement('div');
     card.className = `ref-card ${ref.enabled ? '' : 'disabled'}`;
     card.innerHTML = `
-      <img src="${fileUrl(proj.id, 'refs/' + ref.filename)}" alt="${ref.label}">
+      <img src="${fileUrl(proj.id, 'refs/' + ref.filename)}" alt="${escapeHtml(ref.label)}">
       <div class="ref-card-meta">
-        <strong title="${ref.label}">${ref.label}</strong>
-        <select class="select-clean compact-select" data-ref-role="${ref.id}">
+        <strong data-tip="${escapeHtml(ref.label)}">${escapeHtml(ref.label)}</strong>
+        <select class="select-clean compact-select" data-ref-role="${ref.id}" aria-label="Reference role">
           ${state.bootstrap.reference_roles.map((r) => `<option value="${r}" ${r === ref.role ? 'selected' : ''}>${r}</option>`).join('')}
         </select>
         <span class="muted-xs">${ref.width}×${ref.height}</span>
       </div>
       <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end;">
-        <input type="checkbox" ${ref.enabled ? 'checked' : ''} data-ref-toggle="${ref.id}" title="Include in prompt">
-        <button class="tiny-btn" data-ref-del="${ref.id}" title="Remove reference">✕</button>
+        <input type="checkbox" ${ref.enabled ? 'checked' : ''} data-ref-toggle="${ref.id}" data-tip="Include in prompt" aria-label="Include reference">
+        <button type="button" class="tiny-btn" data-ref-del="${ref.id}" data-tip="Remove reference (Undo with ⌘Z)" aria-label="Remove reference">✕</button>
       </div>
     `;
     list.appendChild(card);
@@ -1598,7 +1636,7 @@ function renderReferences() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: sel.value }),
       });
-      await loadProject(proj.id);
+      await reloadProjectInPlace();
     });
   }
   for (const chk of $$('[data-ref-toggle]')) {
@@ -1608,14 +1646,29 @@ function renderReferences() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: chk.checked }),
       });
-      await loadProject(proj.id);
+      await reloadProjectInPlace();
     });
   }
   for (const btn of $$('[data-ref-del]')) {
-    btn.addEventListener('click', async () => {
-      await api(`/api/projects/${proj.id}/references/${btn.dataset.refDel}`, { method: 'DELETE' });
-      await loadProject(proj.id);
-      toast('Reference removed');
+    btn.addEventListener('click', () => {
+      const refId = btn.dataset.refDel;
+      const projId = proj.id;
+      runUndoableAction({
+        message: 'Removed reference image',
+        applyOptimistic: () => {
+          state.hiddenRefIds.add(refId);
+          renderReferences();
+        },
+        rollbackOptimistic: () => {
+          state.hiddenRefIds.delete(refId);
+          renderReferences();
+        },
+        commitAction: async () => {
+          await api(`/api/projects/${encodeURIComponent(projId)}/references/${encodeURIComponent(refId)}`, { method: 'DELETE' });
+          state.hiddenRefIds.delete(refId);
+          if (state.project?.id === projId) await reloadProjectInPlace();
+        },
+      });
     });
   }
 }
@@ -1824,12 +1877,12 @@ function renderExplore() {
   $('#exploreEmpty').hidden = hasContent;
   $('#bulkSelectBar').hidden = !state.selectMode;
   $('#selectModeBtn').classList.toggle('btn-accent', state.selectMode);
-  const selCount = state.selectedRollIds.length;
-  $('#bulkDeleteBtn').disabled = selCount === 0;
-  $('#bulkDeleteBtn').textContent = selCount > 0 ? `🗑 Delete Selected (${selCount})` : '🗑 Delete Selected';
-  $('#bulkSelectHint').textContent = selCount > 0
-    ? `${selCount} roll${selCount === 1 ? '' : 's'} selected.`
-    : 'Click rolls below to select them for bulk removal.';
+  const selGroupCount = groups.filter((grp) => grp.allIds.some((id) => state.selectedRollIds.includes(id))).length;
+  $('#bulkDeleteBtn').disabled = selGroupCount === 0;
+  $('#bulkDeleteBtn').textContent = selGroupCount > 0 ? `🗑 Delete Selected (${selGroupCount})` : '🗑 Delete Selected';
+  $('#bulkSelectHint').textContent = selGroupCount > 0
+    ? `${selGroupCount} card${selGroupCount === 1 ? '' : 's'} selected (Shift+Click for range, Esc to clear).`
+    : 'Click or Shift+Click rolls below to select a range.';
   $('#compareSelectBar').hidden = !state.compareMode;
   $('#compareModeBtn').classList.toggle('btn-accent', state.compareMode);
   $('#openCompareNowBtn').disabled = state.compareIds.length !== 2;
@@ -1921,7 +1974,7 @@ function renderExplore() {
           ? `<button class="tiny-btn" data-make-pair="${g.id}" title="Render matching ${isSensitiveGen(g) ? 'grey studio wear' : 'bare anatomy'} layer with the exact same seed">${isSensitiveGen(g) ? '+ Grey' : '+ Bare'}</button>`
           : ''));
     card.innerHTML = `
-      <div class="roll-thumb-wrap" data-inspect="${g.id}">
+      <div class="roll-thumb-wrap" tabindex="0" role="button" data-inspect="${g.id}">
         <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${g.stage} roll" loading="lazy">
         ${grp.hasPair ? '' : sfwBarsHtml(g)}
         ${partnerBadgeHtml}
@@ -2333,7 +2386,7 @@ function openCompareModal() {
       sfwHtml: sfwBarsHtml(b),
     }
   );
-  $('#compareModal').hidden = false;
+  openManagedOverlay($('#compareModal'));
 }
 
 function renderConfirm() {
@@ -2349,16 +2402,18 @@ function renderWardrobe() {
   if (!proj.looks.length) {
     list.innerHTML = '<div class="muted-xs" style="padding:4px 2px;">No saved looks yet. Describe a hairstyle &amp; outfit below to create your first Look.</div>';
   }
-  for (const lk of proj.looks) {
+  for (const lk of proj.looks.filter((l) => !state.hiddenLookIds.has(l.id))) {
     const active = lk.id === proj.active_look_id;
     const item = document.createElement('div');
     item.className = `look-item ${active ? 'active' : ''}`;
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
     item.innerHTML = `
       <div class="look-item-info">
-        <strong>${lk.name}</strong>
-        <span>${lk.hair_color || ''} · ${lk.outfit || ''}</span>
+        <strong>${escapeHtml(lk.name)}</strong>
+        <span>${escapeHtml(lk.hair_color || '')} · ${escapeHtml(lk.outfit || '')}</span>
       </div>
-      <button class="tiny-btn" data-del-look="${lk.id}" title="Delete look">✕</button>
+      <button type="button" class="tiny-btn" data-del-look="${lk.id}" aria-label="Delete look" data-tip="Delete look (Undo with ⌘Z)">✕</button>
     `;
     item.addEventListener('click', async (ev) => {
       if (ev.target.closest('[data-del-look]')) return;
@@ -2369,11 +2424,26 @@ function renderWardrobe() {
   }
 
   for (const b of $$('[data-del-look]')) {
-    b.addEventListener('click', async (ev) => {
+    b.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      await api(`/api/projects/${proj.id}/looks/${b.dataset.delLook}`, { method: 'DELETE' });
-      await loadProject(proj.id);
-      toast('Look deleted');
+      const lkId = b.dataset.delLook;
+      const projId = proj.id;
+      runUndoableAction({
+        message: 'Deleted saved Look',
+        applyOptimistic: () => {
+          state.hiddenLookIds.add(lkId);
+          renderWardrobe();
+        },
+        rollbackOptimistic: () => {
+          state.hiddenLookIds.delete(lkId);
+          renderWardrobe();
+        },
+        commitAction: async () => {
+          await api(`/api/projects/${encodeURIComponent(projId)}/looks/${encodeURIComponent(lkId)}`, { method: 'DELETE' });
+          state.hiddenLookIds.delete(lkId);
+          if (state.project?.id === projId) await reloadProjectInPlace();
+        },
+      });
     });
   }
 
@@ -2444,7 +2514,7 @@ function renderWardrobe() {
     const card = document.createElement('div');
     card.className = `roll-card ${isCmpSel ? 'is-wb-selected' : ''}`;
     card.innerHTML = `
-      <div class="roll-thumb-wrap" data-inspect="${g.id}">
+      <div class="roll-thumb-wrap" tabindex="0" role="button" data-inspect="${g.id}">
         <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lkName)}" loading="lazy">
       </div>
       <div class="roll-foot">
@@ -2504,24 +2574,7 @@ function renderTurnaround() {
   const gid = slots[curSpec.id];
   const rec = gid ? getGen(gid) : null;
   const vmaps = maps[curSpec.id] || {};
-
-  const mainImg = $('#turnMainImg');
-  const guideOv = $('#turnGuideOverlay');
-  const emptyMsg = $('#turnEmptyMsg');
-  const hud = $('#turnHud');
   const heroGen = getGen(proj.hero_front_id);
-  const cmpBtn = $('#turnCompareHeroBtn');
-  const heroSplit = $('#turnHeroSplit');
-  const showHeroSplit = Boolean(state.turnCompareHero && heroGen);
-  if (cmpBtn) {
-    cmpBtn.disabled = !heroGen;
-    cmpBtn.classList.toggle('btn-accent', showHeroSplit);
-  }
-  if (heroSplit) {
-    heroSplit.hidden = !showHeroSplit;
-    if (showHeroSplit) $('#turnHeroSplitImg').src = fileUrl(proj.id, heroGen.image_relpath);
-  }
-  $('#turntableViewport')?.classList.toggle('is-hero-split', showHeroSplit);
 
   let mainSrc = null;
   if (state.turnChannel === 'guide') mainSrc = guideUrl(proj.guide_style, curSpec.id);
@@ -2623,21 +2676,16 @@ function renderTurnaround() {
     }
   }
 
-  if (activeJob && activeViewId === curSpec.id) {
+  const turnStageEl = $('#turnComparatorMount .p1-stage');
+  turnStageEl?.querySelectorAll('.turn-viewport-busy').forEach((el) => el.remove());
+  if (activeJob && activeViewId === curSpec.id && turnStageEl) {
     const elapsedSec = Math.max(1, Math.round((Date.now() - (activeJob._startedAt || Date.now())) / 1000));
-    tv.insertAdjacentHTML(
+    turnStageEl.insertAdjacentHTML(
       'beforeend',
-      `<div class="turn-viewport-busy"><span class="spinner"></span><span>Rendering ${curSpec.short_label}… ${elapsedSec}s</span></div>`
+      `<div class="turn-viewport-busy"><span class="spinner spinner-xs"></span><span>Rendering ${escapeHtml(curSpec.short_label)}… ${elapsedSec}s</span></div>`
     );
   }
   renderTurnQueueInline();
-
-  const decodedCurQc = rec?.qc ? formatTurnaroundMetricBadge(rec.qc) : null;
-  if (hud) {
-    hud.textContent = rec
-      ? `${curSpec.short_label} · ${rec.width}×${rec.height} · Seed ${rec.seed}${decodedCurQc ? ` · ${decodedCurQc.label}` : ''}`
-      : `${curSpec.short_label} · Pending`;
-  }
 
   const grid = $('#turnGrid');
   grid.innerHTML = '';
@@ -2648,6 +2696,8 @@ function renderTurnaround() {
     const isQueued = !isNowRendering && pendingViews.has(v.id);
     const tile = document.createElement('div');
     tile.className = `turn-tile ${v.id === state.activeTurnView ? 'active' : ''} ${isNowRendering ? 'is-rendering' : ''}`;
+    tile.tabIndex = 0;
+    tile.setAttribute('role', 'button');
     let qcBadge = `<span class="qc-dot wait" data-tip="Wave ${v.wave} angle — not rendered yet">Wave ${v.wave}</span>`;
     if (isNowRendering) {
       qcBadge = '<span class="qc-dot wait">Rendering…</span>';
@@ -2760,13 +2810,12 @@ function switchStage(stage, { pushUrl = true } = {}) {
 function openCastingToolsDrawer(tab = 'dna') {
   const drawer = $('#castingToolsDrawer');
   if (!drawer) return;
-  drawer.hidden = false;
   switchCastingToolsTab(tab);
+  openManagedOverlay(drawer);
 }
 
 function closeCastingToolsDrawer() {
-  const drawer = $('#castingToolsDrawer');
-  if (drawer) drawer.hidden = true;
+  closeManagedOverlay($('#castingToolsDrawer'));
 }
 
 function switchCastingToolsTab(tab = 'dna') {
@@ -2816,6 +2865,7 @@ async function runGeneration(payload) {
         : `Started rendering ${n} ${payload.stage === 'turnaround' ? 'turnaround view' : 'image'}${n === 1 ? '' : 's'}…`,
       'ok'
     );
+    return res.job;
   } catch (err) {
     state.lastJobError = err.message;
     if (payload.stage === 'turnaround') {
@@ -2825,6 +2875,7 @@ async function runGeneration(payload) {
       renderExplore();
     }
     toast(err.message, 'err');
+    return null;
   }
 }
 
@@ -3023,7 +3074,7 @@ function renderQueueDrawer() {
       : 'Queue is idle · new renders appear here automatically';
   }
   if (!jobs.length) {
-    container.innerHTML = '<div class="muted-xs">Queue is empty. Start a render from Explore, High-Res, Wardrobe, or 10-Point Turnaround.</div>';
+    container.innerHTML = '<div class="muted-xs">Queue is empty. Start a render from 1 · Casting, 2 · Looks, or 3 · Turnaround.</div>';
     return;
   }
 
@@ -3125,7 +3176,7 @@ function bindQueueActionButtons(root) {
 }
 
 async function openQueueDrawer() {
-  $('#queueModal').hidden = false;
+  openManagedOverlay($('#queueModal'));
   await refreshJobsQueue({ quiet: false });
   clearInterval(state.queuePollTimer);
   state.queuePollTimer = setInterval(() => {
@@ -3138,7 +3189,7 @@ async function openQueueDrawer() {
 }
 
 function closeQueueDrawer() {
-  $('#queueModal').hidden = true;
+  closeManagedOverlay($('#queueModal'));
   clearInterval(state.queuePollTimer);
 }
 
@@ -3360,6 +3411,7 @@ async function refreshTurnCompiledPrompt() {
       project: state.project,
       fileUrlFn: fileUrl,
       guideUrlFn: guideUrl,
+      viewId: state.activeTurnView,
     });
   } catch (err) {
     $('#turnCompiledText').textContent = `Preview error: ${err.message}`;
@@ -3464,13 +3516,13 @@ function openInspectModal(genId, { preserveZoom = false } = {}) {
   const inspectGrp = findPairGroupForGen(g.id);
   const isStarred = Boolean(inspectGrp ? (inspectGrp.sfw?.starred || inspectGrp.nsfw?.starred) : g.starred);
   $('#inspectStarBtn').textContent = isStarred ? '★ Starred' : '☆ Star';
-  $('#inspectModal').hidden = false;
+  openManagedOverlay($('#inspectModal'));
 }
 
 async function openProvidersDrawer(defaultTab = 'runpod') {
   toggleModelPopover(false);
   switchDrawerTab(defaultTab);
-  $('#providersModal').hidden = false;
+  openManagedOverlay($('#providersModal'));
   await Promise.all([renderProvidersTab(), refreshRunpodOverview(), loadRunpodCatalog()]);
 }
 
@@ -3511,7 +3563,7 @@ async function renderProvidersTab() {
         </div>
       </div>
       <div class="muted-xs">${p.tagline}</div>
-      <div class="muted-xs" style="color:${p.status?.ready ? '#7ee787' : 'var(--warn)'}">${p.status?.detail || ''}</div>
+      <div class="muted-xs" style="color:${p.status?.ready ? 'var(--ok)' : 'var(--warn)'}">${p.status?.detail || ''}</div>
       ${schemaFields ? `<div class="provider-settings-grid">${schemaFields}</div>` : ''}
       ${schemaFields ? `<div style="display:flex;gap:6px;justify-content:flex-end;">
         ${p.id === 'minimax_h3' ? '<button class="btn btn-sm" data-goto-runpod-tab>Manage RunPod Pods →</button><button class="btn btn-sm" data-test-h3>Test Manual URL</button>' : ''}
@@ -4376,7 +4428,7 @@ function bindEvents() {
 
   // Providers & RunPod Drawer (click X or dimmed backdrop to close)
   const closeProvidersDrawer = () => {
-    $('#providersModal').hidden = true;
+    closeManagedOverlay($('#providersModal'));
     if (!state.wasBootstrapping) clearTimeout(state.runpodPollTimer);
   };
   $('#closeProvidersBtn').addEventListener('click', closeProvidersDrawer);
@@ -4387,7 +4439,7 @@ function bindEvents() {
     const el = $(modalId);
     if (el) {
       el.addEventListener('click', (e) => {
-        if (e.target === el) el.hidden = true;
+        if (e.target === el) closeManagedOverlay(el);
       });
     }
   }
@@ -4481,8 +4533,8 @@ function bindEvents() {
   });
 
   // New Character modal
-  $('#closeNewCharBtn').addEventListener('click', () => { $('#newCharModal').hidden = true; });
-  $('#cancelNewCharBtn').addEventListener('click', () => { $('#newCharModal').hidden = true; });
+  $('#closeNewCharBtn').addEventListener('click', () => { closeManagedOverlay($('#newCharModal')); });
+  $('#cancelNewCharBtn').addEventListener('click', () => { closeManagedOverlay($('#newCharModal')); });
   $('#confirmNewCharBtn').addEventListener('click', async () => {
     const title = $('#newCharName').value.trim();
     if (!title) return toast('Enter a character name', 'err');
@@ -4507,8 +4559,8 @@ function bindEvents() {
   });
 
   // New Version / Branch modal
-  $('#closeNewVersionBtn').addEventListener('click', () => { $('#newVersionModal').hidden = true; });
-  $('#cancelNewVersionBtn').addEventListener('click', () => { $('#newVersionModal').hidden = true; });
+  $('#closeNewVersionBtn').addEventListener('click', () => { closeManagedOverlay($('#newVersionModal')); });
+  $('#cancelNewVersionBtn').addEventListener('click', () => { closeManagedOverlay($('#newVersionModal')); });
   $('#confirmNewVersionBtn').addEventListener('click', async () => {
     const sourceId = state.newVersionSourceId || state.project?.id;
     if (!sourceId) return;
@@ -4620,15 +4672,26 @@ function bindEvents() {
     if ($('#turnCompiledDetails').open) refreshTurnCompiledPrompt();
   });
 
-  // Character DNA inputs
+  // Character DNA inputs — keep Trait Recipe textarea & prompt chips live-synced!
   for (const el of $$('[data-dna]')) {
     const saveDna = () => {
-      scheduleProjectSave(() => {
-        const dna = {};
-        for (const inp of $$('[data-dna]')) {
-          dna[inp.dataset.dna] = inp.type === 'number' ? Number(inp.value) : inp.value;
+      const dna = {};
+      for (const inp of $$('[data-dna]')) {
+        dna[inp.dataset.dna] = inp.type === 'number' ? Number(inp.value) : inp.value;
+      }
+      if (state.project) {
+        state.project.dna = { ...(state.project.dna || {}), ...dna };
+        const prefs = loadRecipePrefs(state.project.id);
+        if (prefs.mode !== 'override') {
+          const assembled = assembleOrderedTraitProse(state.project, prefs);
+          const posEl = $('#positiveInput');
+          if (posEl && document.activeElement !== posEl) posEl.value = assembled;
         }
-        return { dna };
+        promptRecipeController?.refresh?.();
+      }
+      scheduleProjectSave(() => {
+        const prefs = state.project ? loadRecipePrefs(state.project.id) : { mode: 'auto' };
+        return prefs.mode !== 'override' ? { dna, positive_template: '' } : { dna };
       });
     };
     el.addEventListener('input', saveDna);
@@ -4651,7 +4714,7 @@ function bindEvents() {
       fd.append('label', file.name.replace(/\.[^.]+$/, ''));
       await api(`/api/projects/${encodeURIComponent(state.project.id)}/references`, { method: 'POST', body: fd });
     }
-    await loadProject(state.project.id);
+    await reloadProjectInPlace();
     toast(`Added ${files.length} reference image(s)`, 'ok');
   };
   $('#refFileInput').addEventListener('change', (e) => {
@@ -4689,9 +4752,10 @@ function bindEvents() {
       openProvidersDrawer(prov.id === 'minimax_h3' ? 'runpod' : 'providers');
       return;
     }
+    const prefs = loadRecipePrefs(state.project?.id);
     const rawVal = ($('#positiveInput').value || '').trim();
     const varsVal = buildAssembledVariablesText(state.project).trim();
-    const effectiveCustom = (!state.project?.positive_template && rawVal === varsVal) ? '' : $('#positiveInput').value;
+    const effectiveCustom = (prefs.mode !== 'override' && rawVal === varsVal) ? '' : rawVal;
     return runGeneration({
       stage: 'explore',
       framing: state.framing,
@@ -4741,7 +4805,11 @@ function bindEvents() {
     renderExplore();
   });
   $('#bulkSelectAllBtn').addEventListener('click', () => {
-    state.selectedRollIds = getInspectableRolls().map((g) => g.id);
+    let grps = buildExploreRollGroups(state.project);
+    if (state.exploreFilter === 'starred') grps = grps.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
+    else if (state.exploreFilter === 'portrait') grps = grps.filter((grp) => grp.active.framing === 'portrait');
+    else if (state.exploreFilter === 'full_body') grps = grps.filter((grp) => grp.active.framing === 'full_body');
+    state.selectedRollIds = grps.flatMap((grp) => grp.allIds);
     renderExplore();
   });
   $('#bulkSelectUnstarredBtn').addEventListener('click', () => {
@@ -4749,7 +4817,7 @@ function bindEvents() {
     if (state.exploreFilter === 'starred') grps = grps.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
     else if (state.exploreFilter === 'portrait') grps = grps.filter((grp) => grp.active.framing === 'portrait');
     else if (state.exploreFilter === 'full_body') grps = grps.filter((grp) => grp.active.framing === 'full_body');
-    state.selectedRollIds = grps.filter((grp) => !(grp.sfw?.starred || grp.nsfw?.starred)).map((grp) => grp.active.id);
+    state.selectedRollIds = grps.filter((grp) => !(grp.sfw?.starred || grp.nsfw?.starred)).flatMap((grp) => grp.allIds);
     renderExplore();
   });
   $('#bulkClearBtn').addEventListener('click', () => {
@@ -4811,7 +4879,7 @@ function bindEvents() {
     renderExplore();
   });
   $('#openCompareNowBtn').addEventListener('click', openCompareModal);
-  $('#closeCompareBtn').addEventListener('click', () => { $('#compareModal').hidden = true; });
+  $('#closeCompareBtn').addEventListener('click', () => { closeManagedOverlay($('#compareModal')); });
 
   // Stage 2: High-res promotion (consolidated into Workbench; legacy buttons guarded)
   const runConfirm = (tier) => runGeneration({
@@ -4850,7 +4918,7 @@ function bindEvents() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(collectLookPayload()),
       });
-      await loadProject(state.project.id);
+      await reloadProjectInPlace();
       return created.id;
     }
     await api(`/api/projects/${encodeURIComponent(state.project.id)}/looks/${lkId}`, {
@@ -4858,7 +4926,7 @@ function bindEvents() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(collectLookPayload()),
     });
-    await loadProject(state.project.id);
+    await reloadProjectInPlace();
     return lkId;
   };
   $('#newLookBtn').addEventListener('click', async () => {
@@ -4875,7 +4943,7 @@ function bindEvents() {
         accessories: 'none',
       }),
     });
-    await loadProject(state.project.id);
+    await reloadProjectInPlace();
     toast(`Created "${created.name}"`, 'ok');
   });
   $('#saveLookBtn').addEventListener('click', async () => {
@@ -5012,15 +5080,20 @@ function bindEvents() {
       if (resp.status === 422 && payload?.detail?.audit) {
         const audit = payload.detail.audit;
         const reasons = (audit.blocking_reasons || []).slice(0, 8).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
+        const firstFailView = Object.entries(audit.views || {}).find(([, v]) => v && v.passed === false)?.[0]
+          || (audit.blocking_reasons?.[0]?.match(/^([a-z_]+):/i)?.[1])
+          || 'front';
         box.hidden = false;
         box.innerHTML = `
-          <strong style="color:var(--bad);">✗ Export Blocked by Pre-Sculpt Reference Audit (${audit.blocking_count} blocking issue(s))</strong>
+          <strong style="color:var(--bad);">✗ Pre-Sculpt Reference Audit Flagged ${audit.blocking_count} Blocking Issue(s)</strong>
           <ul class="muted-xs" style="margin:6px 0 8px 18px;">${reasons}</ul>
-          <button id="overrideExportGateBtn" class="btn btn-sm btn-danger">Override Gate &amp; Export Anyway</button>
+          <button id="jumpFailingTurnBtn" type="button" class="btn btn-sm btn-accent">Inspect Failing Angle in 3 · Turnaround →</button>
         `;
-        toast('Export blocked by reference audit gate', 'err');
-        const btn = $('#overrideExportGateBtn');
-        if (btn) btn.addEventListener('click', () => doExport(true));
+        toast('Pre-sculpt reference audit flagged turnaround views to fix', 'err');
+        $('#jumpFailingTurnBtn')?.addEventListener('click', () => {
+          state.activeTurnView = firstFailView;
+          switchStage('turnaround');
+        });
         return;
       }
       if (!resp.ok) {
@@ -5045,7 +5118,7 @@ function bindEvents() {
   });
 
   // Inspect Modal actions
-  $('#closeInspectBtn').addEventListener('click', () => { $('#inspectModal').hidden = true; });
+  $('#closeInspectBtn').addEventListener('click', () => { closeManagedOverlay($('#inspectModal')); });
   $('#inspectStarBtn').addEventListener('click', async () => {
     const g = getGen(state.inspectGenId);
     if (!g) return;
@@ -5066,12 +5139,24 @@ function bindEvents() {
   $('#inspectPromoteConfirmBtn').addEventListener('click', async () => {
     const g = getGen(state.inspectGenId);
     if (!g) return;
-    state.selectedGenId = g.id;
-    const rollPrompt = (g.prompt || '').trim();
-    $('#positiveInput').value = rollPrompt;
-    await patchProject({ seed: g.seed, positive_template: rollPrompt });
-    $('#inspectModal').hidden = true;
-    switchStage('confirm');
+    closeManagedOverlay($('#inspectModal'));
+    const cand = findCandidateForGen(g.id);
+    if (cand) {
+      openCandidateWorkbench(cand.id, { genId: g.id });
+    } else {
+      await runGeneration({
+        stage: g.stage === 'wardrobe' ? 'wardrobe' : 'confirm',
+        framing: g.framing || state.framing,
+        views: [g.view || 'front'],
+        count: 1,
+        quality_tier: 'confirm',
+        look_id: g.look_id || state.project?.active_look_id,
+        seed: g.seed,
+        seed_locked: true,
+        parent_id: g.id,
+        custom_positive: g.prompt || undefined,
+      });
+    }
   });
   $('#inspectHeroBtn').addEventListener('click', async () => {
     const g = getGen(state.inspectGenId);
@@ -5236,23 +5321,31 @@ function bindEvents() {
     });
   });
 
+  // Keyboard activation (Enter / Space) for focusable visual cards & tiles
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target;
+    if (!t || ['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY'].includes(t.tagName)) return;
+    if (t.getAttribute?.('role') === 'button' || t.matches?.('[data-open-id], [data-inspect], .turn-tile, .overview-ref-tile')) {
+      e.preventDefault();
+      t.click();
+    }
+  });
+
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (state.selectMode && $('#inspectModal').hidden && $('#compareModal').hidden) {
+      if (!$('#modelPopover').hidden) {
+        toggleModelPopover(false);
+        return;
+      }
+      if (closeTopManagedOverlay()) return;
+      if (state.selectMode) {
         state.selectMode = false;
         state.selectedRollIds = [];
         renderExplore();
         return;
       }
-      toggleModelPopover(false);
-      $('#inspectModal').hidden = true;
-      $('#compareModal').hidden = true;
-      $('#newCharModal').hidden = true;
-      $('#newVersionModal').hidden = true;
-      $('#providersModal').hidden = true;
-      closeCastingToolsDrawer();
-      closeQueueDrawer();
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
@@ -5261,12 +5354,15 @@ function bindEvents() {
         e.preventDefault();
         state.selectMode = true;
         state.compareMode = false;
-        state.selectedRollIds = getInspectableRolls().map((x) => x.id);
+        state.selectedRollIds = buildExploreRollGroups(state.project).flatMap((grp) => grp.allIds);
         renderExplore();
         return;
       }
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if (e.target?.closest?.('.tweak-thread-card, #candidateWorkbench, #inspectModal, #newCharModal, #newVersionModal, #providersModal')) {
+        return;
+      }
       e.preventDefault();
       const prov = getProviderMeta(state.project?.active_provider);
       if (!prov?.status?.ready) {
@@ -5280,7 +5376,7 @@ function bindEvents() {
       return;
     }
     const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-    if (inInput) return;
+    if (inInput || e.target?.closest?.('.p1-comparator, .tweak-thread-card')) return;
     if (e.shiftKey && e.key.toLowerCase() === 'p') {
       e.preventDefault();
       state.sfwMode = !state.sfwMode;
@@ -5425,8 +5521,9 @@ async function refreshLivePromptPeek() {
       }),
     });
     const paras = String(res.positive || '').split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
-    // Show only the harness additions (everything after the subject description paragraph)
-    const harnessParas = paras.length > 1 ? paras.slice(1) : paras;
+    const harnessParas = (paras.length > 1 ? paras.slice(1) : paras).map((p) => (
+      p.replace(/<Picture\s+(\d+)>/gi, '[Ref $1]').replace(/<Subject\s+\d+>/gi, '[Character]')
+    ));
     body.textContent = harnessParas.join('\n\n') || '(No harness additions)';
   } catch (err) {
     body.textContent = `Could not compile prompt: ${err.message}`;
@@ -5472,7 +5569,7 @@ function getLockedCandidate(proj) {
 function findCandidateForGen(genId) {
   const proj = state.project;
   if (!proj || !genId) return null;
-  const cands = proj.candidates || [];
+  const cands = (proj.candidates || []).filter((c) => !state.hiddenCandIds.has(c.id));
   const g = getGen(genId);
   if (g?.candidate_id) {
     const direct = cands.find((c) => c.id === g.candidate_id);
@@ -5483,6 +5580,14 @@ function findCandidateForGen(genId) {
     for (const vmap of Object.values(c.slots || {})) {
       if (Object.values(vmap || {}).includes(genId)) return c;
     }
+  }
+  if (genId === proj.hero_front_id) {
+    const locked = getLockedCandidate(proj);
+    if (locked) return locked;
+  }
+  if (g?.seed != null) {
+    const bySeed = cands.find((c) => c.seed === g.seed);
+    if (bySeed) return bySeed;
   }
   return null;
 }
@@ -5517,7 +5622,12 @@ function renderOverview() {
 
   const cands = proj.candidates || [];
   const locked = getLockedCandidate(proj);
-  const heroGen = locked ? getCandidateDisplayGen(locked, { view: 'front' }) : getGen(proj.hero_front_id);
+  let heroGen = locked
+    ? getCandidateDisplayGen(locked, { view: 'front', preferredLayer: state.overviewHeroLayer })
+    : getGen(proj.hero_front_id);
+  if (state.overviewHeroLayer === 'bald_sculpt' && !locked?.slots?.front?.bald_sculpt && proj.turnaround_slots?.front) {
+    heroGen = getGen(proj.turnaround_slots.front) || heroGen;
+  }
   const turnCount = Object.keys(proj.turnaround_slots || {}).length;
   const hasBareOrBald = Boolean(
     locked && (
@@ -5533,9 +5643,14 @@ function renderOverview() {
     const faceCropRel = locked?.face_crop_relpath || proj.sculpt_face_crop_relpath || heroGen.face_crop_relpath;
     const lockedLabel = locked ? (locked.label || `Seed ${locked.seed}`) : `Seed ${heroGen.seed}`;
     const frontSlots = locked?.slots?.front || {};
+    const activeOvLayer = state.overviewHeroLayer || heroGen.layer || 'studio_grey';
     const layerPills = WB_LAYERS.map((l) => {
       const has = Boolean(frontSlots[l.id] || (l.id === 'bald_sculpt' && proj.turnaround_slots?.front));
-      return `<span class="mini-badge ${has ? 'ok' : ''}">${has ? '✓ ' : ''}${escapeHtml(l.short)}</span>`;
+      const isCur = has && activeOvLayer === l.id;
+      if (has) {
+        return `<button type="button" class="mini-badge ${isCur ? 'accent' : 'ok'}" data-ov-peel="${l.id}" style="border:none;cursor:pointer;" data-tip="Preview ${escapeHtml(l.label)} layer on Overview">✓ ${escapeHtml(l.short)}</button>`;
+      }
+      return `<span class="mini-badge" data-tip="Peel ${escapeHtml(l.label)} in Workbench">${escapeHtml(l.short)}</span>`;
     }).join('');
     const dnaSummary = (locked?.prompt_snapshot || proj.positive_template || [
       proj.dna?.age ? `${proj.dna.age}yo` : '',
@@ -5580,6 +5695,12 @@ function renderOverview() {
     };
     idCard.querySelector('#ovHeroMediaBtn')?.addEventListener('click', openLockedWb);
     idCard.querySelector('#ovEditWorkbenchBtn')?.addEventListener('click', openLockedWb);
+    for (const pb of idCard.querySelectorAll('[data-ov-peel]')) {
+      pb.addEventListener('click', () => {
+        state.overviewHeroLayer = pb.dataset.ovPeel;
+        renderOverview();
+      });
+    }
     idCard.querySelector('#ovChangeCastingBtn')?.addEventListener('click', () => {
       state.activeCandidateId = null;
       switchStage('explore');
@@ -5672,6 +5793,8 @@ function renderOverview() {
     for (const t of refTiles) {
       const tile = document.createElement('div');
       tile.className = 'overview-ref-tile';
+      tile.tabIndex = 0;
+      tile.setAttribute('role', 'button');
       const lyrLbl = WB_LAYERS.find((x) => x.id === t.layerId)?.short || t.layerId;
       const viewLbl = WB_ANGLES.find((x) => x.id === t.viewId)?.label || t.viewId;
       tile.innerHTML = `
@@ -6056,7 +6179,7 @@ function renderWorkbench() {
       const lShort = WB_LAYERS.find((x) => x.id === l)?.short || l;
       const vShort = v === 'front' ? '' : ` · ${v}`;
       tile.innerHTML = `
-        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lShort)}">
+        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lShort)}" class="${isSensitiveGen(g) ? 'sfw-blur' : ''}">
         <span>${escapeHtml(lShort + vShort)}</span>
       `;
       tile.addEventListener('click', () => {
@@ -6086,7 +6209,7 @@ async function runWorkbenchPeel(targetLayer) {
     toast(`Queued ${lbl} peel (with locked Face Crop)…`, 'ok');
     state.wbLayer = targetLayer;
     if (res.job) watchJob(res.job, { framing: 'full_body' });
-    refreshQueueOverview();
+    refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
   }
@@ -6111,7 +6234,7 @@ async function runWorkbenchAngle(viewId) {
     toast(`Queued ${lbl} angle preview…`, 'ok');
     state.wbView = viewId;
     if (res.job) watchJob(res.job, { framing: 'full_body' });
-    refreshQueueOverview();
+    refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
   }
@@ -6132,7 +6255,7 @@ async function runWorkbenchPromote(tier) {
     });
     toast(`Queued ${tier.toUpperCase()} high-res promotion…`, 'ok');
     if (res.job) watchJob(res.job, { framing: 'full_body' });
-    refreshQueueOverview();
+    refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
   }

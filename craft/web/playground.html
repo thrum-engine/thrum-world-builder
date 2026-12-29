@@ -185,7 +185,7 @@
             <div class="anchor-card-body">
               <span class="section-kicker">IDENTITY ANCHOR</span>
               <strong id="wardrobeAnchorTitle">Not locked yet</strong>
-              <span id="heroAnchorStatus" class="muted-xs">Lock a Hero Front in Step 2 for tighter face lock</span>
+              <span id="heroAnchorStatus" class="muted-xs">Lock an Identity in 1 · Casting for tighter face consistency</span>
             </div>
           </div>
 
@@ -249,7 +249,7 @@
             <div class="anchor-card-body">
               <span class="section-kicker">SOURCE IDENTITY</span>
               <strong id="turnAnchorTitle">Character DNA</strong>
-              <span id="turnAnchorSub" class="muted-xs">Lock Hero Front in Step 2 or add a Face Ref</span>
+              <span id="turnAnchorSub" class="muted-xs">Lock an Identity in 1 · Casting or add a Face Ref</span>
             </div>
           </div>
 
@@ -351,7 +351,6 @@
               <div class="overview-handoff-actions mt-12">
                 <button id="copyAgentBriefBtn" type="button" class="btn btn-primary">📋 Copy Handoff Brief</button>
                 <button id="exportSculptBtn" type="button" class="btn">Export 3D Package</button>
-                <button id="openIntegratedSculptBtn" type="button" class="btn btn-accent" data-tip="Inspect synced 2D references and 3D sculpt mesh directly in the studio">Open 4 · 3D Sculpt →</button>
               </div>
               <div id="exportResultBox" class="export-result" hidden></div>
             </div>
@@ -361,9 +360,9 @@
             <div class="row-between">
               <div>
                 <span class="section-kicker">LOCKED CANDIDATE REFERENCES</span>
-                <span id="overviewRefsSub" class="muted-xs" style="margin-left:8px;">Layers &amp; angles signed off for this character</span>
+                <span id="overviewRefsSub" class="muted-xs" style="margin-left:8px;">Click any reference tile below to inspect in Workbench or Turnaround</span>
               </div>
-              <button id="overviewOpenWorkbenchBtn" type="button" class="btn btn-sm btn-accent">Open in Workbench →</button>
+              <button id="overviewOpenWorkbenchBtn" type="button" class="btn btn-sm btn-accent" hidden>Open in Workbench →</button>
             </div>
             <div id="overviewRefsStrip" class="overview-refs-strip mt-10"></div>
           </div>
@@ -441,11 +440,11 @@
                   <textarea id="positiveInput" class="textarea-clean casting-prompt-input" rows="2"
                     placeholder="Describe your character — age, face, hair, clothing, vibe… (⌘↵ to roll)"></textarea>
                   <div id="activeVarsStrip" class="harness-foot-row">
-                    <button id="toggleLivePromptPeekBtn" type="button" class="harness-toggle-btn" title="Click to view the exact framing, pose, layer & lighting text added by the harness">
-                      <span id="harnessSummaryText">+ Harness: Forward-W · Grey + Bare · 85mm f/8</span>
-                      <span class="caret">▾</span>
+                    <button id="toggleLivePromptPeekBtn" type="button" class="harness-toggle-btn" data-tip="Inspect exact camera, pose &amp; coverage text appended by the compiler">
+                      <span id="harnessSummaryText">Inspect Compiled Harness Clauses</span>
+                      <span class="caret" aria-hidden="true">▾</span>
                     </button>
-                    <div class="harness-foot-right">
+                    <div class="harness-foot-right" hidden>
                       <span id="activeVarsLabel" class="muted-xs"></span>
                       <button id="clearPromptForVarsBtn" type="button" class="link-btn" hidden>Reset to Variables</button>
                       <button id="jumpToDnaBtn" type="button" class="link-btn" hidden>Edit Variables</button>
@@ -705,7 +704,7 @@
   </div>
 
   <!-- Casting Settings Slide-Over Drawer (Variables, Refs, Pose/Negative/Exact Prompt) -->
-  <div id="castingToolsDrawer" class="drawer-backdrop" hidden>
+  <div id="castingToolsDrawer" class="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Casting Studio Settings" hidden>
     <div class="drawer-panel">
       <div class="modal-head">
         <div>
@@ -856,7 +855,7 @@
   </div>
 
   <!-- Image Inspect Modal -->
-  <div id="inspectModal" class="modal-backdrop" hidden>
+  <div id="inspectModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Inspect Roll" hidden>
     <div class="modal-card modal-wide">
       <div class="modal-head">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
@@ -919,7 +918,7 @@
   </div>
 
   <!-- Side-by-Side Compare Modal -->
-  <div id="compareModal" class="modal-backdrop" hidden>
+  <div id="compareModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Registered Comparison" hidden>
     <div class="modal-card modal-wide">
       <div class="modal-head">
         <div>
@@ -933,7 +932,7 @@
   </div>
 
   <!-- New Character Modal -->
-  <div id="newCharModal" class="modal-backdrop" hidden>
+  <div id="newCharModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="New Character" hidden>
     <div class="modal-card">
       <div class="modal-head">
         <div>
@@ -967,7 +966,7 @@
   </div>
 
   <!-- New Version / Branch Modal -->
-  <div id="newVersionModal" class="modal-backdrop" hidden>
+  <div id="newVersionModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="New Version" hidden>
     <div class="modal-card">
       <div class="modal-head">
         <div>
@@ -1006,7 +1005,7 @@
   </div>
 
   <!-- Cloud GPU & Providers Slide-Over Drawer -->
-  <div id="providersModal" class="drawer-backdrop" hidden>
+  <div id="providersModal" class="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Cloud GPU and Image Models" hidden>
     <div class="drawer-panel drawer-wide">
       <div class="modal-head">
         <div>
@@ -1166,7 +1165,7 @@
   </div>
 
   <!-- Render Queue Drawer (Inspect, Reorder & Cancel Active/Queued Renders) -->
-  <div id="queueModal" class="modal-backdrop drawer-backdrop" hidden>
+  <div id="queueModal" class="modal-backdrop drawer-backdrop" role="dialog" aria-modal="true" aria-label="Render Queue" hidden>
     <div class="drawer-panel">
       <div class="modal-head">
         <div>

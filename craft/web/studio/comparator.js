@@ -21,11 +21,11 @@
 import { escapeHtml } from './ui-kit.js';
 
 const CROP_PRESETS = {
-  full: { z: 1.0, x: 0, y: 0 },
-  face: { z: 2.9, x: 0, y: 185 },
-  eyes: { z: 4.5, x: 0, y: 315 },
-  hands: { z: 2.4, x: 0, y: 14 },
-  feet: { z: 2.8, x: 0, y: -215 },
+  full: { z: 1.0, xf: 0, yf: 0 },
+  face: { z: 2.8, xf: 0, yf: 0.52 },
+  eyes: { z: 4.3, xf: 0, yf: 0.88 },
+  hands: { z: 2.3, xf: 0, yf: 0.04 },
+  feet: { z: 2.7, xf: 0, yf: -0.60 },
 };
 
 export function createComparator(mountEl, {
@@ -66,7 +66,7 @@ export function createComparator(mountEl, {
             <button type="button" data-p1-mode="wipe" data-tip="Interactive curtain split wipe" data-kbd="W">Wipe</button>
             <button type="button" data-p1-mode="contour" data-tip="Superimpose Baseline A silhouette edges over B" data-kbd="C">Contour</button>
             <button type="button" data-p1-mode="diff" data-tip="Perceptual pixel-difference heatmap" data-kbd="D">Diff</button>
-            <button type="button" data-p1-mode="split" data-tip="Synchronized 1:1 dual-viewport zoom & pan" data-kbd="S">1:1 Split</button>
+            <button type="button" data-p1-mode="split" data-tip="Synchronized 1:1 dual-viewport zoom & pan" data-kbd="S">${compact ? '1:1' : '1:1 Split'}</button>
           </div>
         </div>
         <div class="p1-toolbar-group">
@@ -100,11 +100,17 @@ export function createComparator(mountEl, {
         </div>
         <div class="p1-split-grid" data-p1-split hidden>
           <div class="p1-split-cell">
-            <img data-p1-split-a alt="Baseline A" draggable="false">
+            <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;" data-p1-split-wrap-a>
+              <img data-p1-split-a alt="Baseline A" draggable="false">
+              <div data-p1-split-sfw-a></div>
+            </div>
             <span class="p1-hud-pill" data-p1-split-tag-a>A</span>
           </div>
           <div class="p1-split-cell">
-            <img data-p1-split-b alt="Active B" draggable="false">
+            <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;" data-p1-split-wrap-b>
+              <img data-p1-split-b alt="Active B" draggable="false">
+              <div data-p1-split-sfw-b></div>
+            </div>
             <span class="p1-hud-pill is-b" data-p1-split-tag-b>B</span>
           </div>
         </div>
@@ -129,6 +135,10 @@ export function createComparator(mountEl, {
   const splitEl = root.querySelector('[data-p1-split]');
   const splitImgA = root.querySelector('[data-p1-split-a]');
   const splitImgB = root.querySelector('[data-p1-split-b]');
+  const splitWrapA = root.querySelector('[data-p1-split-wrap-a]');
+  const splitWrapB = root.querySelector('[data-p1-split-wrap-b]');
+  const splitSfwA = root.querySelector('[data-p1-split-sfw-a]');
+  const splitSfwB = root.querySelector('[data-p1-split-sfw-b]');
   const splitTagA = root.querySelector('[data-p1-split-tag-a]');
   const splitTagB = root.querySelector('[data-p1-split-tag-b]');
   const wipeEl = root.querySelector('[data-p1-wipe]');
@@ -265,8 +275,8 @@ export function createComparator(mountEl, {
     stackEl.style.transform = t;
     const bNudge = `translate(${st.nudgeX}px, ${st.nudgeY}px) scale(${st.nudgeScale})`;
     imgB.style.transform = bNudge;
-    splitImgA.style.transform = t;
-    splitImgB.style.transform = `${t} ${bNudge}`;
+    if (splitWrapA) splitWrapA.style.transform = t;
+    if (splitWrapB) splitWrapB.style.transform = `${t} ${bNudge}`;
     if (resetBtn) resetBtn.textContent = `${st.zoom.toFixed(1)}×`;
   }
 
@@ -294,7 +304,9 @@ export function createComparator(mountEl, {
       const cur = showBase ? st.itemA : st.itemB;
       hudEl.className = `p1-hud-pill ${showBase ? '' : 'is-b'}`;
       hudEl.textContent = `${showBase ? 'A · Baseline' : 'B · Active'}: ${cur.label || ''}`;
-      metaEl.textContent = `${cur.sub || ''} · Hold Space or press B to blink · F to auto-flash`;
+      metaEl.textContent = (st.mode === 'flash' && prefersReducedMotion)
+        ? 'Auto-flash paused (OS Reduced Motion) · Press B or hold Space to flip manually'
+        : `${cur.sub || ''} · Hold Space or press B to blink · F to auto-flash`;
     } else if (st.mode === 'wipe') {
       hudEl.className = 'p1-hud-pill is-b';
       hudEl.textContent = `A: ${st.itemA.label} ⇔ B: ${st.itemB.label} (${Math.round(st.wipePct)}%)`;
@@ -360,6 +372,8 @@ export function createComparator(mountEl, {
       splitEl.hidden = false;
       splitImgA.src = st.itemA.src;
       splitImgB.src = st.itemB.src;
+      if (splitSfwA) splitSfwA.innerHTML = st.itemA.sfwHtml || '';
+      if (splitSfwB) splitSfwB.innerHTML = st.itemB.sfwHtml || '';
       applyTransform();
       updateHudText();
       return;
@@ -415,10 +429,12 @@ export function createComparator(mountEl, {
 
   function setCrop(crop) {
     const p = CROP_PRESETS[crop] || CROP_PRESETS.full;
+    const h = Math.max(220, stageEl.clientHeight || 360);
+    const w = Math.max(220, stageEl.clientWidth || 360);
     st.activeCrop = crop;
     st.zoom = p.z;
-    st.panX = p.x;
-    st.panY = p.y;
+    st.panX = Math.round(w * p.xf);
+    st.panY = Math.round(h * p.yf);
     renderVisualState();
   }
 
@@ -570,12 +586,14 @@ export function createComparator(mountEl, {
     const k = e.key.toLowerCase();
     if (e.code === 'Space') {
       e.preventDefault();
+      e.stopPropagation();
       if (!st.spaceHeld) {
         st.spaceHeld = true;
         renderVisualState();
       }
     } else if (k === 'b') {
       e.preventDefault();
+      e.stopPropagation();
       if (st.mode !== 'blink') setMode('blink');
       else {
         st.showingA = !st.showingA;
@@ -583,24 +601,31 @@ export function createComparator(mountEl, {
       }
     } else if (k === 'f') {
       e.preventDefault();
+      e.stopPropagation();
       setMode(st.mode === 'flash' ? 'blink' : 'flash');
     } else if (k === 'w') {
       e.preventDefault();
+      e.stopPropagation();
       setMode('wipe');
     } else if (k === 'c') {
       e.preventDefault();
+      e.stopPropagation();
       setMode('contour');
     } else if (k === 'd') {
       e.preventDefault();
+      e.stopPropagation();
       setMode('diff');
     } else if (k === 's') {
       e.preventDefault();
+      e.stopPropagation();
       setMode('split');
     } else if (k === '0') {
       e.preventDefault();
+      e.stopPropagation();
       setCrop('full');
     } else if (st.mode === 'wipe' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
+      e.stopPropagation();
       st.wipePct = Math.max(2, Math.min(98, st.wipePct + (e.key === 'ArrowRight' ? 4 : -4)));
       renderVisualState();
     }
