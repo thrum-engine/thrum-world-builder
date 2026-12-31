@@ -714,6 +714,35 @@ def pod_lifecycle_action(pod_id: str, action: str, *, lease_minutes: int | None 
     return {"ok": True, "pod_id": pod_id, "action": act, "pod": _summarize_pod(updated, datetime.now(timezone.utc))}
 
 
+# What a machine has done, as it says itself: how busy its cards are over four seconds, the processor time and the network
+# traffic of its container since it started.
+_WORK_PROBE = (
+    "for i in 1 2 3 4; do nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits; sleep 1; done 2>/dev/null | sort -n | tail -1; echo; "
+    "awk '/^usage_usec/{print $2/1e6}' /sys/fs/cgroup/cpu.stat 2>/dev/null || awk '{print $1/1e9}' /sys/fs/cgroup/cpuacct/cpuacct.usage; echo; "
+    "sed 's/:/ /' /proc/net/dev | awk 'NR>2 && $1!=\"lo\"{s+=$2+$10} END{print s/1e6}'"
+)
+
+
+def list_machines() -> list[dict[str, Any]]:
+    """Every pod of the account, without the rest of the overview."""
+    data = _rp_request("GET", "pods")
+    now = datetime.now(timezone.utc)
+    return [_summarize_pod(p, now) for p in (data if isinstance(data, list) else (data or {}).get("pods", []))]
+
+
+def probe_pod_work(pod: dict[str, Any]) -> dict[str, float] | None:
+    """How busy a pod is, whoever rented it: `gpu_pct`, `cpu_s` and `net_mb` (both since it started). None if it can't be asked."""
+    direct = pod.get("ssh_direct") or ((_rp_request("GET", f"pods/{pod['id']}") or {}).get("ssh") or {}).get("direct")  # the list of all pods leaves it out
+    if not direct or not direct.get("host") or not direct.get("port"):
+        return None
+    ssh, _, _ = _ssh_args_for_pod({"ssh": {"direct": direct}})
+    got = sp.run([*ssh, _WORK_PROBE], capture_output=True, text=True, timeout=40)
+    numbers = got.stdout.split()
+    if got.returncode != 0 or len(numbers) != 3:
+        return None
+    return dict(zip(("gpu_pct", "cpu_s", "net_mb"), (float(n) for n in numbers)))
+
+
 def update_pod_lease(pod_id: str, lease_minutes: int) -> dict[str, Any]:
     """Update a running pod's server-side stopAt safety timer (15–360 min) without restarting it."""
     mins = max(15, min(360, int(lease_minutes)))

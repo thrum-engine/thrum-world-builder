@@ -38,6 +38,7 @@ GUIDE_SOURCES: dict[str, tuple[Path, str]] = {
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,48}$")
+GENERATION_ID_RE = re.compile(r"gen[-_][0-9a-f]{6,}")
 
 
 def slugify_id(raw: str) -> str:
@@ -45,6 +46,32 @@ def slugify_id(raw: str) -> str:
     if not s or not s[0].isalpha():
         s = "char-" + (s or secrets.token_hex(3))
     return s[:48]
+
+
+def pictures_sent(receipt: dict[str, Any]) -> list[dict[str, str]] | None:
+    """Every picture a render was given along with its prompt, read from its receipt; None when the receipt doesn't say.
+
+    The studio adds pictures by itself: the chosen roll on Confirm, Master, layers and angles, a face crop, turnaround
+    anchors, a pose guide. Where they lie on disk stays out of the project; `generation_id` leads back to the picture.
+    """
+    bindings = receipt.get("reference_bindings")
+    if bindings is None and receipt.get("references") is not None:  # receipts written by the cohort scripts
+        bindings = [{"path": p} for p in receipt["references"]]
+    if bindings is None:
+        return None
+    sent = []
+    for b in bindings:
+        path = Path(str(b.get("path", "")))
+        own = GENERATION_ID_RE.search(path.name)
+        sent.append(
+            {
+                "role": str(b.get("role", "")),
+                "label": str(b.get("label") or path.stem),
+                "generation_id": own.group(0) if own else "",
+                "added_by": "user" if path.parent.name == "refs" else "studio",
+            }
+        )
+    return sent
 
 
 def validate_character_id(char_id: str) -> str:
@@ -106,6 +133,7 @@ class PlaygroundStore:
     def __init__(self, root: Path = PLAYGROUND_ROOT) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        self._sent: dict[str, list[dict[str, str]]] = {}
 
     def _dir(self, char_id: str) -> Path:
         validate_character_id(char_id)
@@ -236,7 +264,24 @@ class PlaygroundStore:
             raise FileNotFoundError(f"Character project '{char_id}' not found")
         proj = CharacterProject.from_dict(json.loads(pj.read_text(encoding="utf-8")))
         proj.ensure_candidates()
+        for rec in proj.generations:
+            if rec.drawn_with is None:
+                rec.drawn_with = self._pictures_sent(char_id, rec)
         return proj
+
+    def _pictures_sent(self, char_id: str, rec: GenerationRecord) -> list[dict[str, str]] | None:
+        """For pictures from before the project kept `drawn_with`: the receipt beside the picture says it too."""
+        key = f"{char_id}/{rec.image_relpath}"
+        if key not in self._sent:
+            try:
+                receipt = self.resolve_asset_path(char_id, rec.image_relpath).with_suffix(".json")
+                sent = pictures_sent(json.loads(receipt.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                return None
+            if sent is None:
+                return None
+            self._sent[key] = sent
+        return self._sent[key]
 
     def save(self, project: CharacterProject) -> CharacterProject:
         validate_character_id(project.id)

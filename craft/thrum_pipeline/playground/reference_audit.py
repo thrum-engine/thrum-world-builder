@@ -529,7 +529,7 @@ def audit_project_turnaround(
         for key, pr in pose_check["mirror"]["pairs"].items():
             st = "pass" if pr["passed"] else "fail"
             if "median_mm" in pr:
-                msg = f"mirror med={pr['median_mm']:.2f}mm p90={pr['p90_mm']:.2f}mm shift={pr['shift_mm']:+.2f}mm"
+                msg = f"mirror med={pr['median_mm']:.2f}mm p90={pr['p90_mm']:.2f}mm shift={pr['shift_mm']:+.2f}mm size={pr['size_pct']:+.1f}%"
                 val = pr["median_mm"]
             else:
                 msg = str(pr.get("reason", "failed"))

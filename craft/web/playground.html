@@ -16,6 +16,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/playground.css">
+  <link rel="stylesheet" href="/studio/sheets.css">
 </head>
 <body>
   <!-- Calm Single-Row 3-Zone Studio Header (Split-Pane Safe at 960px & 1280px+) -->
@@ -39,7 +40,7 @@
       </div>
     </div>
 
-    <!-- 5-Surface Studio Navigation (Overview · 1 Casting · 2 Looks · 3 Turnaround · 4 Sculpt) -->
+    <!-- 5-Surface Studio Navigation (Overview · 1 Casting · 2 Looks · 3 Sheets · 4 Turnaround · 5 Sculpt) -->
     <nav id="stageNav" class="stage-stepper" aria-label="Creation workflow" hidden>
       <button data-stage="overview" class="stage-btn">
         <span class="step-icon" aria-hidden="true">◈</span>
@@ -56,13 +57,17 @@
         <span>Looks</span>
         <span id="pipLooks" class="step-count"></span>
       </button>
-      <button data-stage="turnaround" class="stage-btn">
+      <button data-stage="sheets" class="stage-btn">
         <span class="step-num">3</span>
+        <span>Sheets</span>
+      </button>
+      <button data-stage="turnaround" class="stage-btn">
+        <span class="step-num">4</span>
         <span>Turnaround</span>
         <span id="pipTurn" class="step-count">0/10</span>
       </button>
       <button data-stage="sculpt" class="stage-btn">
-        <span class="step-num">4</span>
+        <span class="step-num">5</span>
         <span>Sculpt</span>
         <span id="pipSculpt" class="step-count" hidden>3D</span>
       </button>
@@ -471,7 +476,7 @@
                       <button data-framing="portrait">Portrait</button>
                     </div>
                     <div id="composerQualityWrap">
-                      <select id="qualitySelect" class="select-clean compact-select" aria-label="Resolution"></select>
+                      <select id="qualitySelect" class="select-clean compact-select" aria-label="Resolution" data-tip="Cast in Draft for fast exploration, or cast directly in Confirm (16.6 MP) / Master (47.6 MP) to skip step-up drift."></select>
                     </div>
                     <select id="stylePresetSelect" class="select-clean compact-select" aria-label="Visual Style">
                       <option value="photoreal">Studio</option>
@@ -481,14 +486,12 @@
                   </div>
 
                   <div id="studioWearControls" class="casting-wear-pills">
-                    <label class="toggle-mini">
-                      <input id="studioWearToggle" type="checkbox" checked>
-                      <span id="studioWearLabel">Grey</span>
-                    </label>
-                    <label class="toggle-mini">
+                    <span class="mini-badge" data-tip="Bare is always generated first as the canonical reference for sheets, normals, depth, and skin.">Bare first</span>
+                    <label class="toggle-mini" data-tip="Also derive a matched Studio Grey SFW preview directly from each Bare render (same face, hair, and build).">
                       <input id="dualGreyNudeToggle" type="checkbox" checked>
-                      <span>+ Bare</span>
+                      <span id="studioWearLabel">+ SFW Grey</span>
                     </label>
+                    <input id="studioWearToggle" type="checkbox" hidden>
                   </div>
 
                   <div class="casting-seed-pill" title="Seed control (click dice to lock/unlock)">
@@ -504,7 +507,7 @@
                     <option value="">+ Var…</option>
                   </select>
                   <button type="button" class="btn btn-sm" data-open-tools="dna">Variables <span id="varsCountBadge" class="mini-badge">0</span></button>
-                  <button type="button" class="btn btn-sm" data-open-tools="refs" id="jumpToRefsBtn">Refs <span id="refCountBadge" class="mini-badge">0</span></button>
+                  <button type="button" class="btn btn-sm" data-open-tools="refs" id="jumpToRefsBtn" data-tip="References you attach to your next roll. What a finished picture was drawn with is written on the picture itself.">Attached refs <span id="refCountBadge" class="mini-badge">0</span></button>
                   <button type="button" class="btn btn-sm" data-open-tools="advanced">Pose &amp; Neg</button>
                   <span id="footerEngineSummary" class="sr-only"></span>
                 </div>
@@ -522,6 +525,7 @@
               <div class="workbench-title-group">
                 <strong id="wbTitle">Candidate</strong>
                 <span id="wbSeedBadge" class="mini-badge mono">Seed —</span>
+                <button id="wbRefBadge" type="button" class="mini-badge wb-ref-pill" hidden></button>
                 <span id="wbStatusBadge" class="mini-badge">Candidate</span>
               </div>
             </div>
@@ -539,76 +543,118 @@
             <!-- Left: Shared P1 Multi-Mode Registered Visual Comparator + Filmstrip -->
             <div class="workbench-stage">
               <div class="workbench-loupe-bar">
-                <span class="section-kicker">COMPARE PEEL AGAINST</span>
+                <span class="section-kicker">COMPARE AGAINST</span>
                 <select id="wbBaselineSelect" class="select-clean compact-select" aria-label="Comparison baseline layer"></select>
+              </div>
+              <div id="wbPromoReviewBanner" class="wb-promo-review-banner" hidden>
+                <div class="wb-promo-review-text">
+                  <strong id="wbPromoReviewTitle">Review High-Res Promotion</strong>
+                  <span id="wbPromoReviewDetail" class="muted-xs">Hold Space to blink against the previous version and check for face, pose, or proportion drift.</span>
+                </div>
+                <div class="wb-promo-review-actions">
+                  <button id="wbAcceptPromoBtn" type="button" class="btn btn-sm btn-ok">✓ Keep High-Res</button>
+                  <button id="wbRejectPromoBtn" type="button" class="btn btn-sm btn-danger">✕ Revert</button>
+                </div>
               </div>
               <div id="wbComparatorMount" style="flex:1;min-height:280px;display:flex;"></div>
               <div id="wbFilmstrip" class="wb-filmstrip"></div>
             </div>
 
-            <!-- Right (36%): Peel Layers, Check Angles, Fidelity, Prompt -->
+            <!-- Right (36%): Unified Active Recipe, View Switcher, and Feed-Forward Render Stage -->
             <aside class="workbench-controls">
-              <div class="composer-card">
+              <div class="composer-card wb-provenance-card" id="wbProvenanceCard">
                 <div class="row-between">
-                  <span class="section-kicker">1. LAYERS (SAME PERSON &amp; POSE)</span>
-                  <span id="wbActiveViewLabel" class="mini-badge">Front 0°</span>
-                </div>
-                <p class="muted-xs mt-4">Click a rendered layer to switch, or click an unrendered layer to peel from your anchor + high-res face crop.</p>
-                <div id="wbLayerBtns" class="wb-layer-grid mt-8"></div>
-              </div>
-
-              <div class="composer-card">
-                <div class="row-between">
-                  <span class="section-kicker">2. CHECK KEY ANGLES</span>
-                  <span class="muted-xs">Before agent turnaround</span>
-                </div>
-                <div id="wbAngleBtns" class="wb-angle-grid mt-8"></div>
-                <label class="field-stack mt-8">
-                  <span>Back &amp; Profile Traits <span class="muted-xs">(applied to side/rear checks &amp; turnaround)</span></span>
-                  <textarea id="wbBackProfileInput" rows="2" class="textarea-clean" placeholder="e.g. graceful curved lower back, fuller sculpted high-lifted glutes, defined shoulder blades"></textarea>
-                </label>
-              </div>
-
-              <div class="composer-card">
-                <div class="row-between">
-                  <span class="section-kicker">3. HIGH-RES FIDELITY</span>
+                  <span class="section-kicker">THIS IMAGE'S RECIPE</span>
                   <span id="wbCurrentResBadge" class="mini-badge mono">—</span>
                 </div>
-                <p class="muted-xs mt-4">Promote the active layer &amp; angle to high resolution before locking.</p>
-                <div class="footer-btn-row mt-8">
-                  <button id="wbPromoteConfirmBtn" type="button" class="btn btn-accent flex-1">Confirm (16.6 MP)</button>
-                  <button id="wbPromoteMasterBtn" type="button" class="btn flex-1">Master (47.6 MP)</button>
+                <div class="row-between mt-4">
+                  <span class="muted-xs">References sent with prompt</span>
+                  <span id="wbProvenanceCount" class="mini-badge">—</span>
                 </div>
-              </div>
-
-              <div class="composer-card" id="wbFaceCropCard" hidden>
-                <div class="row-between">
-                  <span class="section-kicker">NATIVE 1:1 FACE ANCHOR</span>
-                  <span class="mini-badge ok">Identity Locked</span>
-                </div>
-                <div class="wb-face-crop-row mt-6">
-                  <img id="wbFaceCropImg" alt="Auto-extracted face crop" class="wb-face-crop-thumb">
-                  <div class="muted-xs">Extracted at full native resolution and automatically bound as a 1:1 Face Reference on peels and angle checks so cranial and facial proportions stay consistent.</div>
-                </div>
-              </div>
-
-              <details class="accordion-card">
-                <summary><span>Prompt &amp; Re-Roll Controls</span></summary>
-                <div class="accordion-body">
-                  <textarea id="wbPromptSnapshot" rows="3" class="textarea-clean" placeholder="Edit prompt to re-roll from here…"></textarea>
-                  <div class="footer-btn-row mt-8">
-                    <button id="wbReroll1Btn" type="button" class="btn btn-sm btn-primary">Re-Roll 1×</button>
-                    <button id="wbReroll4Btn" type="button" class="btn btn-sm">Re-Roll 4×</button>
-                    <button id="wbUsePromptBtn" type="button" class="btn btn-sm flex-1">Load into Composer</button>
+                <div id="wbSentLine" class="wb-ref-list mt-6"></div>
+                <details id="wbActiveRecipeDetails" class="accordion-card mt-8">
+                  <summary><span>Prompt Sent for This Image</span></summary>
+                  <div class="accordion-body">
+                    <div id="wbSetupSummary" class="muted-xs mono"></div>
+                    <pre id="wbCompiledPre" class="compiled-pre"></pre>
                   </div>
-                  <details class="accordion-card mt-8">
-                    <summary><span>Exact Prompt Sent to Model</span></summary>
-                    <div class="accordion-body">
-                      <pre id="wbCompiledPre" class="compiled-pre"></pre>
-                    </div>
-                  </details>
+                </details>
+              </div>
+
+              <div class="composer-card">
+                <div class="row-between">
+                  <span class="section-kicker">LAYERS &amp; ANGLES</span>
+                  <span id="wbActiveViewLabel" class="mini-badge">Front 0°</span>
                 </div>
-              </details>
+                <p class="muted-xs mt-4">Solid tiles switch existing renders instantly. Dashed tiles stage a new render below so you can inspect its references and variables before running.</p>
+                <div class="muted-xs mt-8" style="font-weight:600;">Anatomical &amp; Sculpt Layers</div>
+                <div id="wbLayerBtns" class="wb-layer-grid mt-4"></div>
+                <div class="row-between mt-6">
+                  <span class="muted-xs">Outfits &amp; hairstyles live in Looks</span>
+                  <button id="wbJumpLooksBtn" type="button" class="link-btn">Open 2 · Looks →</button>
+                </div>
+                <div class="muted-xs mt-8" style="font-weight:600;">Camera Angles</div>
+                <div id="wbAngleBtns" class="wb-angle-grid mt-4"></div>
+              </div>
+
+              <div class="composer-card wb-stage-card" id="wbStageCard">
+                <div class="row-between">
+                  <span class="section-kicker">STAGE NEXT RENDER</span>
+                  <span id="wbStageTargetBadge" class="mini-badge accent">Tweak Image</span>
+                </div>
+                <div class="seg-group mt-6" id="wbStageIntentSeg" aria-label="Render action mode">
+                  <button type="button" data-wb-intent="tweak" class="active" data-tip="Tweak prompt or references and roll a new take">Tweak</button>
+                  <button type="button" data-wb-intent="confirm" data-tip="Re-render at Confirm supersampled resolution (3328×4992 → 1664×2496)">Confirm 16.6 MP</button>
+                  <button type="button" data-wb-intent="master" data-tip="Re-render at Master ultra resolution (5632×8448 → 2816×4224)">Master 47.6 MP</button>
+                </div>
+                <p id="wbStageExplain" class="muted-xs mt-6"></p>
+
+                <div class="mt-8">
+                  <div class="row-between">
+                    <span class="muted-xs" style="font-weight:600;">1. References to Send</span>
+                    <span id="wbStageRefsCount" class="muted-xs mono"></span>
+                  </div>
+                  <div id="wbStageRefs" class="wb-ref-list mt-4"></div>
+                </div>
+
+                <div class="mt-8">
+                  <div class="row-between">
+                    <span class="muted-xs" style="font-weight:600;">2. Variables for This Angle &amp; Layer</span>
+                    <button id="wbStageEditTraitsBtn" type="button" class="link-btn">Edit All Traits ↗</button>
+                  </div>
+                  <div id="wbStageTraits" class="wb-stage-traits mt-4"></div>
+                  <label id="wbBackProfileWrap" class="field-stack mt-6" hidden>
+                    <span>Back &amp; Profile Traits <span class="muted-xs">(active on side &amp; rear angles)</span></span>
+                    <textarea id="wbBackProfileInput" rows="2" class="textarea-clean" placeholder="e.g. graceful curved lower back, fuller sculpted glutes, defined shoulder blades"></textarea>
+                  </label>
+                </div>
+
+                <div class="mt-8">
+                  <div class="row-between">
+                    <label for="wbPromptSnapshot" class="muted-xs" style="font-weight:600;" id="wbPromptLabel">3. Subject Prompt</label>
+                    <label class="toggle-mini" id="wbKeepSeedWrap" data-tip="Keep this image's seed (same seed for 1×, incremented for 4×). Uncheck for fresh random seeds.">
+                      <input id="wbRerollKeepSeed" type="checkbox" checked>
+                      <span>Keep seed</span>
+                    </label>
+                  </div>
+                  <textarea id="wbPromptSnapshot" rows="3" class="textarea-clean mt-4" placeholder="Edit prompt or extra guidance before rendering…"></textarea>
+                </div>
+
+                <details id="wbStageCompiledDetails" class="accordion-card mt-8">
+                  <summary><span>Preview Exact Prompt Sent to Model</span></summary>
+                  <div class="accordion-body">
+                    <pre id="wbStageCompiledPre" class="compiled-pre">Open to preview exact compiled prompt…</pre>
+                  </div>
+                </details>
+
+                <div class="footer-btn-row mt-8">
+                  <button id="wbReroll1Btn" type="button" class="btn btn-primary flex-1">Render 1×</button>
+                  <button id="wbReroll4Btn" type="button" class="btn">Roll 4×</button>
+                </div>
+                <div class="row-between mt-6">
+                  <button id="wbUsePromptBtn" type="button" class="link-btn">Load Setup into Main Composer</button>
+                </div>
+              </div>
             </aside>
           </div>
         </div>
@@ -635,6 +681,11 @@
       </section>
 
       <!-- STAGE 4: 10-POINT TURNAROUND (WITH P1 REGISTERED LOUPE & SELF-DECODING METRICS) -->
+      <!-- Character sheets: every view in one picture, checked, with normals and depth (web/studio/sheets.js) -->
+      <section id="viewSheets" class="stage-pane" hidden>
+        <div id="sheetsMount" class="sheets-page"></div>
+      </section>
+
       <section id="viewTurnaround" class="stage-pane" hidden>
         <div class="turnaround-workspace">
           <div class="turntable-stage">

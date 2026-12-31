@@ -22,6 +22,7 @@ import { createComparator } from './studio/comparator.js';
 import {
   mountPromptRecipeBar,
   assembleOrderedTraitProse,
+  evaluateScopedTraits,
   loadRecipePrefs,
   saveRecipePrefs,
   renderFriendlyBindingsHtml,
@@ -34,6 +35,7 @@ import {
   createSculptStageController,
   matchBakedSculptCharacter,
 } from './studio/sculpt-bridge.js';
+import { createSheetsPage } from './studio/sheets.js';
 
 let themeController = null;
 let promptRecipeController = null;
@@ -43,6 +45,7 @@ let compareModalComparator = null;
 let wardrobeComparator = null;
 let turnComparator = null;
 let sculptController = null;
+let sheetsPage = null;
 
 const HAIR_COLOR_SWATCHES = [
   { label: 'Deep Mahogany', hex: '#3d1e17', value: 'deep mahogany brown with warm copper highlights' },
@@ -95,6 +98,12 @@ const state = {
   activeCandidateId: null,
   wbView: 'front',
   wbLayer: 'studio_grey',
+  wbStageIntent: 'tweak', // tweak | layer | angle | confirm | master
+  wbStageLayer: null,
+  wbStageView: null,
+  wbStageUseParentRef: true,
+  wbStageUseFaceCrop: true,
+  wbPreviewSeq: 0,
   wbCompare: false,
   wbMaximized: false,
   wbBaselineKey: 'auto',
@@ -162,6 +171,154 @@ function getGen(id) {
   return (state.project?.generations || []).find((g) => g.id === id) || null;
 }
 
+// The roll a picture belongs to. Not by seed: several rolls can share one.
+function rollOf(g, cands = state.project?.candidates || []) {
+  for (let at = g, n = 0; at && n < 8; at = getGen(at.parent_id), n += 1) {
+    const cand = cands.find((c) => c.id === at.candidate_id
+      || c.root_generation_id === at.id
+      || (at.pair_id && getGen(c.root_generation_id)?.pair_id === at.pair_id)
+      || Object.values(c.slots || {}).some((layers) => Object.values(layers || {}).includes(at.id)));
+    if (cand) return cand;
+  }
+  return null;
+}
+
+const layerIdOf = (g) => g.layer || (isSensitiveGen(g) ? 'bare' : (g.coverage_mode === 'minimal_neutral_cover' ? 'studio_grey' : 'clothed'));
+
+// ---------- Unsaved Prompt Draft Persistence (Hot-Reload & Refresh Safe) ----------
+
+const DRAFT_STORAGE_KEY = 'thrum_unsaved_drafts_v1';
+
+function _readAllDrafts() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DRAFT_STORAGE_KEY) || '{}') || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveDraftText(scopeKey, value, serverBaseline = '') {
+  if (!scopeKey) return;
+  try {
+    const all = _readAllDrafts();
+    const valStr = String(value ?? '');
+    const baseStr = String(serverBaseline ?? '');
+    if (!valStr.trim() || valStr.trim() === baseStr.trim()) {
+      delete all[scopeKey];
+    } else {
+      all[scopeKey] = { value: valStr, baseline: baseStr, at: Date.now() };
+    }
+    sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
+function loadDraftText(scopeKey, serverBaseline = '') {
+  if (!scopeKey) return null;
+  const entry = _readAllDrafts()[scopeKey];
+  if (!entry || typeof entry.value !== 'string') return null;
+  if (String(entry.baseline ?? '').trim() !== String(serverBaseline ?? '').trim()) {
+    return null;
+  }
+  return entry.value;
+}
+
+function clearDraftText(scopeKey) {
+  if (!scopeKey) return;
+  try {
+    const all = _readAllDrafts();
+    if (scopeKey in all) {
+      delete all[scopeKey];
+      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(all));
+    }
+  } catch (_) {}
+}
+
+function hasFocusedTextEditor() {
+  const el = document.activeElement;
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') {
+    const t = (el.type || 'text').toLowerCase();
+    return ['text', 'search', 'url', 'number'].includes(t);
+  }
+  return Boolean(el.isContentEditable);
+}
+
+// Every picture that went to the model with the prompt, also those the studio adds by itself. null = not recorded.
+function picturesSent(g) {
+  if (!Array.isArray(g?.drawn_with)) return null;
+  const proj = state.project;
+  const cand = rollOf(g);
+  const candHasBare = Boolean(
+    cand && Object.values(cand.slots || {}).some((lmap) => Boolean(lmap?.bare || lmap?.bald_sculpt))
+  );
+  return g.drawn_with.map((sent) => {
+    const src = sent.generation_id ? getGen(sent.generation_id) : null;
+    const layer = (src && WB_LAYERS.find((l) => l.id === layerIdOf(src))?.short) || '';
+    const isRoll = src && sent.role && sent.role.startsWith('anchor_');
+    const isFaceCrop = sent.role === 'face' && sent.added_by !== 'user';
+    const name = isFaceCrop
+      ? `${cand?.label || (src && rollOf(src)?.label) || 'Candidate'} Face Crop`
+      : ((isRoll && [rollOf(src)?.label, layer].filter(Boolean).join(' ')) || sent.label);
+    const sizeText = isFaceCrop ? '1:1 crop' : (src ? `${src.width}×${src.height}` : '');
+    const size = sizeText ? `, ${sizeText}` : '';
+    const by = sent.added_by === 'user' ? 'attached by you' : 'added by studio';
+    let thumbUrl = '';
+    if (proj && isFaceCrop) {
+      const crop = src?.face_crop_relpath || cand?.face_crop_relpath || proj.sculpt_face_crop_relpath;
+      if (crop) thumbUrl = fileUrl(proj.id, crop);
+      else if (src?.image_relpath) thumbUrl = fileUrl(proj.id, src.image_relpath);
+    } else if (proj && src?.image_relpath) {
+      thumbUrl = fileUrl(proj.id, src.image_relpath);
+    } else if (proj && sent.added_by === 'user') {
+      const sLbl = String(sent.label || '').trim();
+      const refMatch = (proj.references || []).find(
+        (r) => r.label === sLbl
+          || r.filename === sLbl
+          || (r.filename && sLbl && r.filename.startsWith(`${sLbl}.`))
+          || (r.relpath && r.relpath.includes(sLbl))
+      );
+      if (refMatch?.filename) thumbUrl = fileUrl(proj.id, `refs/${refMatch.filename}`);
+      else if (refMatch?.relpath) thumbUrl = fileUrl(proj.id, refMatch.relpath);
+    } else if (proj && sent.role === 'pose_guide') {
+      thumbUrl = guideUrl(proj.guide_style || 'auto', g.view || 'front');
+    }
+    const isSens = Boolean(
+      (src && isSensitiveGen(src))
+      || (isFaceCrop && (candHasBare || isSensitiveGen(g)))
+    );
+    return {
+      id: src?.id || '',
+      name,
+      roleLabel: sent.label || '',
+      sizeText,
+      addedBy: by,
+      thumbUrl,
+      sensitive: isSens,
+      detail: `${name === sent.label ? name : `${sent.label} ${name}`}${size} (${by})`,
+    };
+  });
+}
+
+function sentLineHtml(g) {
+  const sent = picturesSent(g);
+  if (!sent) return '';
+  const text = sent.length
+    ? `${sent.length === 1 ? '1 ref' : `${sent.length} refs`}: ${sent.map((s) => s.name).join(' + ')}`
+    : 'No refs: prompt and seed only';
+  const tip = sent.length ? `Drawn with ${sent.map((s) => s.detail).join(' and ')}` : 'No picture was sent along with the prompt';
+  return `<div class="sent-line muted-xs" data-tip="${escapeHtml(tip)}">${escapeHtml(text)}</div>`;
+}
+
+function sentDetailHtml(g) {
+  const sent = picturesSent(g);
+  if (!sent) return 'not recorded for this picture';
+  if (!sent.length) return 'none, prompt and seed only';
+  return sent.map((s) => (s.id
+    ? `<button type="button" class="sent-link" data-open-sent="${s.id}" data-tip="Open this picture">${escapeHtml(s.detail)}</button>`
+    : escapeHtml(s.detail))).join(' and ');
+}
+
 function applySfwMode({ rerender = false } = {}) {
   document.body.classList.toggle('sfw-mode', state.sfwMode);
   const btn = $('#sfwToggleBtn');
@@ -175,6 +332,7 @@ function applySfwMode({ rerender = false } = {}) {
   } catch (_) {}
   if (rerender && state.project) {
     // Swap paired SFW/NSFW cards in place immediately!
+    if (state.stage === 'sheets') sheetsPage?.redraw?.();
     if (!$('#inspectModal').hidden && state.inspectGenId) {
       const grp = findPairGroupForGen(state.inspectGenId);
       if (grp?.hasPair) {
@@ -287,6 +445,7 @@ const STAGE_TO_SLUG = {
   explore: 'casting',
   confirm: 'casting',
   wardrobe: 'looks',
+  sheets: 'sheets',
   turnaround: 'turnaround',
   sculpt: 'sculpt',
   handoff: 'overview',
@@ -297,6 +456,7 @@ const SLUG_TO_STAGE = {
   concept: 'explore',
   'high-res': 'explore',
   looks: 'wardrobe',
+  sheets: 'sheets',
   turnaround: 'turnaround',
   sculpt: 'sculpt',
   export: 'overview',
@@ -445,6 +605,19 @@ async function init() {
         }, 60);
       }
     },
+  });
+
+  sheetsPage = createSheetsPage({
+    mountEl: $('#sheetsMount'),
+    getProject: () => state.project,
+    isSfw: () => state.sfwMode,
+    openCasting: () => switchStage('explore'),
+    api,
+    fileUrl,
+    toast,
+    confirmAction: confirmActionModal,
+    openGpu: () => openProvidersDrawer('runpod'),
+    onJob: () => refreshJobsQueue({ quiet: true }),
   });
 
   threadsStudio = createTweakThreadsStudio({
@@ -1258,6 +1431,7 @@ function renderAll() {
   renderTurnaround();
   renderHandoff();
   if (state.stage === 'sculpt') sculptController?.render?.();
+  if (state.stage === 'sheets') sheetsPage?.show();
   promptRecipeController?.refresh?.();
   if ($('#compiledDetails')?.open) refreshCompiledPrompt();
   if ($('#turnCompiledDetails')?.open) refreshTurnCompiledPrompt();
@@ -1287,6 +1461,8 @@ function updateStageLayout() {
   $('#viewConfirm').hidden = stage !== 'confirm';
   $('#viewWardrobe').hidden = stage !== 'wardrobe';
   $('#viewTurnaround').hidden = stage !== 'turnaround';
+  $('#viewSheets').hidden = stage !== 'sheets';
+  if (stage !== 'sheets') sheetsPage?.hide();
   const sculptEl = $('#viewSculpt');
   if (sculptEl) sculptEl.hidden = stage !== 'sculpt';
   $('#viewHandoff').hidden = true;
@@ -1388,10 +1564,10 @@ function renderHeaderAndRail() {
     if (swWrap) {
       swWrap.hidden = state.framing === 'portrait';
       const isMale = (proj.dna?.frame || 'female').toLowerCase() === 'male';
-      $('#studioWearLabel').textContent = isMale ? 'Grey (1-pc)' : 'Grey';
-      $('#studioWearToggle').checked = proj.default_studio_wear !== false;
+      if ($('#studioWearLabel')) $('#studioWearLabel').textContent = isMale ? '+ SFW Grey (1-pc)' : '+ SFW Grey';
+      if ($('#studioWearToggle')) $('#studioWearToggle').checked = false;
       const dualPref = localStorage.getItem('thrum_dual_grey_nude');
-      $('#dualGreyNudeToggle').checked = dualPref === null ? true : dualPref === '1';
+      if ($('#dualGreyNudeToggle')) $('#dualGreyNudeToggle').checked = dualPref === null ? true : dualPref === '1';
     }
 
     // Stage 4 model compatibility notes for Bare Anatomy (cobalt pigment is strictly an automatic fallback on restricted hosts)
@@ -1553,17 +1729,22 @@ function renderHeaderAndRail() {
   $('#guideStyleSelect').value = proj.guide_style || 'auto';
   $('#turnGuideStyleSelect').value = proj.guide_style || 'auto';
 
-  // Prompts & Character DNA fields — never clobber while a local debounced edit is pending!
+  // Prompts & Character DNA fields — never clobber while a local debounced edit is pending, and restore unsaved session drafts across reloads!
   if (!state.pendingSaveBuilder) {
     const posEl = $('#positiveInput');
     if (posEl && document.activeElement !== posEl) {
       const raw = (proj.positive_template || '').trim();
-      posEl.value = raw || buildAssembledVariablesText(proj);
+      const serverDefault = raw || buildAssembledVariablesText(proj);
+      const draftPos = loadDraftText(`pos:${proj.id}`, serverDefault);
+      posEl.value = draftPos !== null ? draftPos : serverDefault;
       posEl.style.height = 'auto';
       posEl.style.height = `${Math.min(140, Math.max(52, posEl.scrollHeight))}px`;
     }
-    if (document.activeElement !== $('#negativeInput')) {
-      $('#negativeInput').value = proj.negative_prompt || '';
+    const negEl = $('#negativeInput');
+    if (negEl && document.activeElement !== negEl) {
+      const serverNeg = proj.negative_prompt || '';
+      const draftNeg = loadDraftText(`neg:${proj.id}`, serverNeg);
+      negEl.value = draftNeg !== null ? draftNeg : serverNeg;
     }
 
     // Character DNA fields
@@ -1683,7 +1864,7 @@ function renderExplore() {
   const items = groups.map((grp) => grp.active);
 
   const exploreJobs = (state.activeJobs || []).filter(
-    (j) => j.character_id === proj.id && j.stage !== 'turnaround'
+    (j) => j.character_id === proj.id && !['turnaround', 'maps', 'sheets'].includes(j.stage)
   );
   // Map completed rolls by pair_id so pending partner layers (e.g. Bare after Grey) attach
   // directly onto the existing card instead of spawning extra skeleton cards that collapse later.
@@ -1996,6 +2177,7 @@ function renderExplore() {
           <button class="tiny-btn mono" data-use-seed="${g.seed}" title="Lock this seed">🔒 ${g.seed}</button>
           <span class="muted-xs mono">${g.duration_s ? `${Number(g.duration_s).toFixed(1)}s · ` : ''}${g.quality_tier}</span>
         </div>
+        ${sentLineHtml(g)}
       </div>
     `;
     card.querySelector('[data-card-cancel]')?.addEventListener('click', async (e) => {
@@ -2800,6 +2982,7 @@ function switchStage(stage, { pushUrl = true } = {}) {
   }
   if (stage === 'confirm') renderConfirm();
   if (stage === 'wardrobe') renderWardrobe();
+  if (stage === 'sheets') sheetsPage?.show();
   if (stage === 'turnaround') renderTurnaround();
   if (stage === 'sculpt') sculptController?.render?.();
   if (stage === 'handoff') renderHandoff();
@@ -3309,7 +3492,7 @@ function watchJob(initialJob, { framing = 'full_body', views = null, prompt = un
           }
           toast(`Generated ${job.generated_ids.length} image(s)`, 'ok');
         }
-        if (job.errors?.length) {
+        if (job.errors?.length && job.stage !== 'sheets') { // the Sheets page says it itself
           toast(`Error: ${job.errors[0]}`, 'err');
         }
         renderAll();
@@ -3508,6 +3691,7 @@ function openInspectModal(genId, { preserveZoom = false } = {}) {
 
   $('#inspectPromptPre').textContent = g.compiled_prompt + (g.negative_prompt ? `\n\n[NEGATIVE]\n${g.negative_prompt}` : '');
   $('#inspectExtraMeta').innerHTML = `
+    <div><strong>References:</strong> ${sentDetailHtml(g)}</div>
     <div><strong>Model:</strong> ${g.model} · <strong>Framing:</strong> ${g.framing}</div>
     <div><strong>Pose:</strong> ${g.pose_preset || '—'} · <strong>Quality:</strong> ${g.quality_tier} · <strong>Coverage:</strong> ${g.coverage_mode}</div>
     <div><strong>Guide:</strong> ${g.guide_used || 'None'} · <strong>Time:</strong> ${g.duration_s}s · <strong>SHA:</strong> <code>${g.sha256.slice(0, 14)}…</code></div>
@@ -3843,7 +4027,7 @@ function renderRunpodUI(ov) {
       const idleMin = Number(aso.idle_timeout_min ?? 15);
       const idleAct = aso.idle_action || 'terminate';
       const idleStatus = aso.busy
-        ? 'Active render — idle timer paused'
+        ? 'Working — the idle time starts when it stops'
         : (idleMin > 0 && aso.idle_remaining_min != null
           ? `${idleAct === 'stop' ? 'Pauses' : 'Shuts down'} in ${Math.max(1, Math.ceil(aso.idle_remaining_min))}m if unused`
           : 'Disabled');
@@ -3993,7 +4177,7 @@ function renderRunpodUI(ov) {
     hero.querySelector('[data-idle-act-sel]')?.addEventListener('change', saveIdleCfg);
     hero.querySelector('[data-hero-keepalive]')?.addEventListener('click', async () => {
       await api('/api/runpod/keep-alive', { method: 'POST' });
-      toast('Idle timer reset', 'ok');
+      toast('Idle time starts again', 'ok');
       await refreshRunpodOverview({ quiet: true });
     });
     hero.querySelector('[data-hero-lease-apply]')?.addEventListener('click', async (e) => {
@@ -4140,6 +4324,7 @@ function renderRunpodUI(ov) {
     return;
   }
   list.innerHTML = '';
+  const guard = ov.auto_shutoff || {};
   for (const pod of pods) {
     const isRunning = pod.status === 'RUNNING';
     const isTunneled = (tun.connected && tun.pod_id === pod.id) || (isRunning && isH3Connected);
@@ -4151,6 +4336,16 @@ function renderRunpodUI(ov) {
     const leaseSelMin = Number($('#rpLeaseSelect')?.value) || 60;
     const leaseNote = pod.remaining_min != null ? ` · Auto-stop in ${pod.remaining_min}m` : '';
     const sessionNote = isRunning ? ` · Up ${pod.elapsed_min}m (~$${pod.est_session_usd.toFixed(2)})` : '';
+    // Each machine is judged by its own work, whoever rented it.
+    const own = guard.machines?.[pod.id];
+    const everybody = Number(guard.idle_timeout_min ?? 15);
+    const limitSet = guard.pods?.[pod.id];
+    const workNote = !isRunning || everybody === 0 ? '' : {
+      working: 'Working',
+      idle: own?.remaining_min == null ? `Idle for ${Math.round(own?.idle_min || 0)}m` : `Idle for ${Math.round(own.idle_min)}m, ${guard.idle_action === 'stop' ? 'paused' : 'shut down'} in ${Math.max(1, Math.ceil(own.remaining_min))}m`,
+      unknown: "Can't be checked for work, so it is left running",
+      new: 'Checking for work…',
+    }[own?.state || 'new'];
     row.innerHTML = `
       <div class="row-between">
         <div>
@@ -4162,7 +4357,13 @@ function renderRunpodUI(ov) {
         <span class="mono muted-xs">$${pod.cost_per_hr.toFixed(2)}/hr + $${pod.disk_per_hr.toFixed(3)}/hr disk</span>
       </div>
       <div class="muted-xs">${pod.gpu} (${pod.gpu_memory_gb || '?'} GB) · ${pod.datacenter} · ${pod.disk_gb} GB disk${sessionNote}${leaseNote}</div>
+      ${workNote ? `<div class="muted-xs">${workNote}</div>` : ''}
       <div class="runpod-row-actions">
+        ${isRunning && everybody > 0 ? `<select class="select-clean" data-rp-idle="${pod.id}" title="How long this machine may do nothing before it is shut down" style="width:auto;padding:3px 7px;font-size:11.5px;">
+          <option value="" ${limitSet == null ? 'selected' : ''}>Idle limit ${everybody}m (as all)</option>
+          ${[5, 15, 30, 45, 60, 120].map((m) => `<option value="${m}" ${m === limitSet ? 'selected' : ''}>Idle limit ${m}m</option>`).join('')}
+          <option value="0" ${limitSet === 0 ? 'selected' : ''}>Never when idle</option>
+        </select>` : ''}
         ${canStart ? `<button class="btn btn-sm btn-ok" data-rp-act="start" data-rp-id="${pod.id}">▶ Start (${leaseSelMin}m)</button>` : ''}
         ${isRunning && !isTunneled && !isBootingThis ? `<button class="btn btn-sm btn-primary" data-rp-connect="${pod.id}">⚡ Connect MiniMax H3</button>` : ''}
         ${isRunning && pod.ssh_ready ? `<button class="btn btn-sm" data-rp-logs="${pod.id}">Logs</button>` : ''}
@@ -4173,6 +4374,21 @@ function renderRunpodUI(ov) {
     list.appendChild(row);
   }
 
+  for (const sel of $$('[data-rp-idle]')) {
+    sel.addEventListener('change', async () => {
+      try {
+        await api('/api/runpod/auto-shutoff', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pods: { [sel.dataset.rpIdle]: sel.value === '' ? null : Number(sel.value) } }),
+        });
+        toast('Idle limit saved for this machine', 'ok');
+        await refreshRunpodOverview({ quiet: true });
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+  }
   for (const b of $$('[data-rp-act]')) {
     b.addEventListener('click', async () => {
       const act = b.dataset.rpAct;
@@ -4297,6 +4513,8 @@ function bindEvents() {
     }
   });
   $('#wbBackBtn')?.addEventListener('click', closeCandidateWorkbench);
+  $('#wbAcceptPromoBtn')?.addEventListener('click', () => reviewWorkbenchPromotion('accept'));
+  $('#wbRejectPromoBtn')?.addEventListener('click', () => reviewWorkbenchPromotion('reject'));
   $('#wbPrevCandBtn')?.addEventListener('click', () => stepWorkbenchCandidate(-1));
   $('#wbNextCandBtn')?.addEventListener('click', () => stepWorkbenchCandidate(1));
   $('#wbShortlistBtn')?.addEventListener('click', toggleWorkbenchShortlist);
@@ -4306,58 +4524,88 @@ function bindEvents() {
     state.wbCompare = !state.wbCompare;
     renderWorkbench();
   });
-  $('#wbResetZoomBtn')?.addEventListener('click', () => {
-    state.wbZoom = 1;
-    state.wbPan = { x: 0, y: 0 };
-    for (const b of $$('#wbCropBtns button')) b.classList.toggle('active', b.dataset.crop === 'full');
-    applyWorkbenchTransform();
+  $('#wbJumpLooksBtn')?.addEventListener('click', () => {
+    closeCandidateWorkbench();
+    switchStage('wardrobe');
   });
-  for (const b of $$('#wbCropBtns button')) {
-    b.addEventListener('click', () => {
-      for (const x of $$('#wbCropBtns button')) x.classList.toggle('active', x === b);
-      applyWorkbenchCropPreset(b.dataset.crop);
-    });
-  }
-  $('#wbPromoteConfirmBtn')?.addEventListener('click', () => runWorkbenchPromote('confirm'));
-  $('#wbPromoteMasterBtn')?.addEventListener('click', () => runWorkbenchPromote('master'));
-  $('#wbUsePromptBtn')?.addEventListener('click', async () => {
+  $('#wbStageEditTraitsBtn')?.addEventListener('click', () => {
+    openCastingToolsDrawer('dna');
+  });
+  $('#wbStageIntentSeg')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-wb-intent]');
+    if (!btn) return;
+    setWorkbenchStageTarget({ intent: btn.dataset.wbIntent });
+  });
+  $('#wbStageCompiledDetails')?.addEventListener('toggle', (e) => {
+    if (e.target.open) refreshWorkbenchStagePreview();
+  });
+  $('#wbPromptSnapshot')?.addEventListener('input', () => {
     const cand = getActiveWorkbenchCandidate();
-    if (!cand) return;
-    const text = ($('#wbPromptSnapshot')?.value || cand.prompt_snapshot || '').trim();
-    if (text) {
-      $('#positiveInput').value = text;
-      await patchProject({ positive_template: text, seed: cand.seed, seed_locked: true });
-      closeCandidateWorkbench();
-      toast('Loaded candidate prompt & seed into Casting Composer', 'ok');
+    const g = getActiveWorkbenchGen();
+    if (state.project && cand) {
+      const base = (g?.prompt || cand.prompt_snapshot || state.project.positive_template || '').trim();
+      saveDraftText(`wb:${state.project.id}:${cand.id}`, $('#wbPromptSnapshot').value, base);
+    }
+    if ($('#wbStageCompiledDetails')?.open) {
+      clearTimeout(state._wbPreviewTimer);
+      state._wbPreviewTimer = setTimeout(() => refreshWorkbenchStagePreview(), 220);
     }
   });
-  const wbReroll = async (count) => {
+  $('#wbRerollKeepSeed')?.addEventListener('change', () => {
+    if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
+  });
+  $('#wbRefBadge')?.addEventListener('click', () => {
+    const card = $('#wbProvenanceCard');
+    card?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  });
+  for (const det of $$('#candidateWorkbench details.accordion-card')) {
+    det.addEventListener('toggle', () => {
+      if (det.open) {
+        requestAnimationFrame(() => {
+          det.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        });
+      }
+    });
+  }
+  $('#wbUsePromptBtn')?.addEventListener('click', async () => {
     const cand = getActiveWorkbenchCandidate();
     const g = getActiveWorkbenchGen();
     if (!cand || !state.project) return;
-    const editedPrompt = ($('#wbPromptSnapshot')?.value || cand.prompt_snapshot || '').trim();
+    const text = ($('#wbPromptSnapshot')?.value || g?.prompt || cand.prompt_snapshot || '').trim();
+    const framing = g?.framing || 'full_body';
+    const seedVal = g?.seed ?? cand.seed;
+    const patch = {
+      seed: seedVal,
+      seed_locked: true,
+    };
+    if (text) {
+      $('#positiveInput').value = text;
+      patch.positive_template = text;
+      clearDraftText(`pos:${state.project.id}`);
+    }
+    if (g?.pose_preset) patch.active_pose = g.pose_preset;
+    if (g && framing === 'full_body') {
+      patch.default_studio_wear = g.coverage_mode === 'minimal_neutral_cover';
+    }
+    state.framing = framing;
+    for (const x of $$('#framingSeg button')) {
+      x.classList.toggle('active', x.dataset.framing === framing);
+    }
+    await patchProject(patch);
     closeCandidateWorkbench();
-    await runGeneration({
-      stage: 'explore',
-      framing: g?.framing || 'full_body',
-      views: ['front'],
-      count,
-      quality_tier: state.quality || 'draft',
-      seed: cand.seed,
-      seed_locked: false,
-      custom_positive: editedPrompt || undefined,
-      include_studio_wear: state.project.default_studio_wear !== false,
-      dual_grey_and_nude: Boolean($('#dualGreyNudeToggle')?.checked),
-    });
-  };
-  $('#wbReroll1Btn')?.addEventListener('click', () => wbReroll(1));
-  $('#wbReroll4Btn')?.addEventListener('click', () => wbReroll(4));
+    renderHeaderAndRail();
+    $('#positiveInput')?.focus();
+    toast(`Loaded ${cand.label || 'candidate'} prompt, seed & setup into Casting Composer`, 'ok');
+  });
+  $('#wbReroll1Btn')?.addEventListener('click', () => executeWorkbenchStagedAction(1));
+  $('#wbReroll4Btn')?.addEventListener('click', () => executeWorkbenchStagedAction(4));
   let wbBackTimer = null;
   $('#wbBackProfileInput')?.addEventListener('input', () => {
     const cand = getActiveWorkbenchCandidate();
-    if (!cand) return;
+    if (!cand || !state.project) return;
     const val = $('#wbBackProfileInput').value;
     cand.back_profile_note = val;
+    if (state.project.dna) state.project.dna.back_profile = val;
     clearTimeout(wbBackTimer);
     wbBackTimer = setTimeout(async () => {
       try {
@@ -4366,11 +4614,10 @@ function bindEvents() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ back_profile_note: val }),
         });
+        if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
       } catch (_) {}
-    }, 450);
+    }, 380);
   });
-  setupWorkbenchPanZoom();
-
   // Rail tabs & shortcuts
   for (const tab of $$('.rail-tab')) {
     tab.addEventListener('click', () => switchRailTab(tab.dataset.rail));
@@ -4416,6 +4663,10 @@ function bindEvents() {
   $('#modelSwitcherBtn').addEventListener('click', (e) => {
     e.stopPropagation();
     toggleModelPopover();
+  });
+  document.addEventListener('click', (e) => {
+    const sentLink = e.target.closest?.('[data-open-sent]');
+    if (sentLink) openInspectModal(sentLink.dataset.openSent);
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.model-switcher-wrap')) toggleModelPopover(false);
@@ -4639,11 +4890,44 @@ function bindEvents() {
   };
   $('#positiveInput').addEventListener('input', () => {
     autoSizePrompt();
-    scheduleProjectSave(() => ({ positive_template: $('#positiveInput').value }));
+    if (state.project) {
+      const serverBase = (state.project.positive_template || '').trim() || buildAssembledVariablesText(state.project);
+      saveDraftText(`pos:${state.project.id}`, $('#positiveInput').value, serverBase);
+    }
+    scheduleProjectSave(() => {
+      const nextVal = $('#positiveInput').value;
+      if (state.project) clearDraftText(`pos:${state.project.id}`);
+      return { positive_template: nextVal };
+    });
   });
   $('#positiveInput').addEventListener('blur', () => flushProjectSave());
-  $('#negativeInput').addEventListener('input', () => scheduleProjectSave(() => ({ negative_prompt: $('#negativeInput').value })));
+  $('#negativeInput').addEventListener('input', () => {
+    if (state.project) {
+      saveDraftText(`neg:${state.project.id}`, $('#negativeInput').value, state.project.negative_prompt || '');
+    }
+    scheduleProjectSave(() => {
+      const nextNeg = $('#negativeInput').value;
+      if (state.project) clearDraftText(`neg:${state.project.id}`);
+      return { negative_prompt: nextNeg };
+    });
+  });
   $('#negativeInput').addEventListener('blur', () => flushProjectSave());
+  window.addEventListener('beforeunload', () => {
+    if (state.project) {
+      const posEl = $('#positiveInput');
+      if (posEl) {
+        const serverBase = (state.project.positive_template || '').trim() || buildAssembledVariablesText(state.project);
+        saveDraftText(`pos:${state.project.id}`, posEl.value, serverBase);
+      }
+      const cand = getActiveWorkbenchCandidate();
+      const g = getActiveWorkbenchGen();
+      const wbEl = $('#wbPromptSnapshot');
+      if (cand && wbEl) {
+        const wbBase = (g?.prompt || cand.prompt_snapshot || state.project.positive_template || '').trim();
+        saveDraftText(`wb:${state.project.id}:${cand.id}`, wbEl.value, wbBase);
+      }
+    }
+  });
 
   const clearPromptAndUseVars = async () => {
     $('#positiveInput').value = '';
@@ -4765,7 +5049,8 @@ function bindEvents() {
       seed_locked: state.project.seed_locked,
       seed_mode: 'increment',
       use_pose_guide: $('#usePoseGuideToggle').checked,
-      include_studio_wear: $('#studioWearToggle').checked,
+      coverage_mode: state.framing === 'full_body' && !$('#dualGreyNudeToggle').checked ? 'unobstructed_anatomy' : undefined,
+      include_studio_wear: false,
       dual_grey_and_nude: $('#dualGreyNudeToggle').checked,
       custom_positive: effectiveCustom,
       custom_negative: $('#negativeInput').value,
@@ -5187,14 +5472,14 @@ function bindEvents() {
   };
   iw.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const isPinch = e.ctrlKey || e.metaKey;
-    const isDiscreteMouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 100 && Number.isInteger(e.deltaY));
+    const isPinch = e.ctrlKey || e.metaKey || e.altKey;
+    const isDiscreteMouseWheel = e.deltaMode !== 0;
     if (isPinch) {
       const clampedDy = Math.max(-60, Math.min(60, e.deltaY));
       zoomInspectAt(state.inspectZoom * Math.exp(-clampedDy * 0.012), e.clientX, e.clientY);
     } else if (isDiscreteMouseWheel) {
       zoomInspectAt(state.inspectZoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY);
-    } else {
+    } else if (state.inspectZoom > 1.01) {
       state.inspectPan = { x: state.inspectPan.x - e.deltaX, y: state.inspectPan.y - e.deltaY };
       applyInspectTransform();
     }
@@ -5269,7 +5554,8 @@ function bindEvents() {
       seed_locked: locked,
       seed_mode: 'increment',
       use_pose_guide: $('#usePoseGuideToggle').checked,
-      include_studio_wear: $('#studioWearToggle').checked,
+      coverage_mode: state.framing === 'full_body' && !$('#dualGreyNudeToggle').checked ? 'unobstructed_anatomy' : undefined,
+      include_studio_wear: false,
       dual_grey_and_nude: $('#dualGreyNudeToggle').checked,
       custom_positive: p,
       custom_negative: $('#negativeInput').value,
@@ -5542,10 +5828,10 @@ function stepOrbit(dir) {
 // ==========================================================================
 
 const WB_LAYERS = [
-  { id: 'clothed', label: 'Dressed', short: 'Dressed' },
-  { id: 'studio_grey', label: 'Studio Grey', short: 'Grey' },
-  { id: 'bare', label: 'Bare Anatomy', short: 'Bare' },
-  { id: 'bald_sculpt', label: 'Bald Sculpt Ref', short: 'Bald' },
+  { id: 'clothed', label: 'Initial Clothed', short: 'Clothed', stageable: false },
+  { id: 'studio_grey', label: 'Studio Grey (SFW)', short: 'Grey', stageable: true },
+  { id: 'bare', label: 'Bare (Sculpt Source)', short: 'Bare', stageable: true },
+  { id: 'bald_sculpt', label: 'Bald Sculpt Ref', short: 'Bald', stageable: true },
 ];
 
 const WB_ANGLES = [
@@ -5568,27 +5854,8 @@ function getLockedCandidate(proj) {
 function findCandidateForGen(genId) {
   const proj = state.project;
   if (!proj || !genId) return null;
-  const cands = (proj.candidates || []).filter((c) => !state.hiddenCandIds.has(c.id));
-  const g = getGen(genId);
-  if (g?.candidate_id) {
-    const direct = cands.find((c) => c.id === g.candidate_id);
-    if (direct) return direct;
-  }
-  for (const c of cands) {
-    if (c.root_generation_id === genId) return c;
-    for (const vmap of Object.values(c.slots || {})) {
-      if (Object.values(vmap || {}).includes(genId)) return c;
-    }
-  }
-  if (genId === proj.hero_front_id) {
-    const locked = getLockedCandidate(proj);
-    if (locked) return locked;
-  }
-  if (g?.seed != null) {
-    const bySeed = cands.find((c) => c.seed === g.seed);
-    if (bySeed) return bySeed;
-  }
-  return null;
+  const cand = rollOf(getGen(genId), (proj.candidates || []).filter((c) => !state.hiddenCandIds.has(c.id)));
+  return cand || (genId === proj.hero_front_id ? getLockedCandidate(proj) : null);
 }
 
 function getCandidateDisplayGen(cand, { view = 'front', preferredLayer = null } = {}) {
@@ -5669,6 +5936,7 @@ function renderOverview() {
             <span class="section-kicker">LOCKED CHARACTER IDENTITY</span>
             <h2>${escapeHtml(proj.character_name || proj.title)}</h2>
             <div class="muted-xs mono">${escapeHtml(lockedLabel)} · Seed ${heroGen.seed} · ${heroGen.width}×${heroGen.height} · ${escapeHtml(heroGen.quality_tier || 'draft')}</div>
+            ${sentLineHtml(heroGen)}
           </div>
           <div class="overview-id-meta-pills">${layerPills}</div>
           ${dnaSummary ? `<div class="overview-id-prompt"><span class="overview-id-prompt-text">${escapeHtml(dnaSummary)}</span></div>` : ''}
@@ -5818,7 +6086,7 @@ function renderOverview() {
     }
   }
 
-  // 4. Pipeline Quick-Jump Strip (4 orthogonal stages)
+  // 4. Pipeline Quick-Jump Strip (5 orthogonal stages)
   const totalCastingCount = buildExploreRollGroups(proj).length;
   const bakedSculpt = matchBakedSculptCharacter(proj, state.bootstrap?.sculpt_characters || []);
   const pipeCards = [
@@ -5835,14 +6103,20 @@ function renderOverview() {
       sub: 'Wardrobe & hair variations registered against your Hero Identity',
     },
     {
+      stage: 'sheets',
+      kicker: '3 · SHEETS',
+      title: sheetsPage?.summary(proj.id) || 'Character Sheets',
+      sub: 'Every view in one picture, checked, with normals and depth',
+    },
+    {
       stage: 'turnaround',
-      kicker: '3 · TURNAROUND',
+      kicker: '4 · TURNAROUND',
       title: `${turnCount}/10 Views Ready`,
       sub: '10-angle rig sheet, Pose Match audit & Normal/Depth maps',
     },
     {
       stage: 'sculpt',
-      kicker: '4 · 3D SCULPT',
+      kicker: '5 · 3D SCULPT',
       title: bakedSculpt ? `${bakedSculpt.name} 3D Mesh Ready` : 'Awaiting 3D Fit',
       sub: bakedSculpt
         ? 'Inspect synced 2D references & 3D Clay / Error / Step-Δ mesh'
@@ -5858,6 +6132,12 @@ function renderOverview() {
   `).join('');
   for (const b of pipeGrid.querySelectorAll('[data-jump-stage]')) {
     b.addEventListener('click', () => switchStage(b.dataset.jumpStage));
+  }
+  if (state.stage === 'overview') {
+    sheetsPage?.look().then((text) => {
+      const title = pipeGrid.querySelector('[data-jump-stage="sheets"] strong');
+      if (title && text && state.project?.id === proj.id) title.textContent = text;
+    });
   }
 }
 
@@ -5892,6 +6172,8 @@ function getActiveWorkbenchGen() {
   if (!cand) return null;
   const slots = cand.slots || {};
   const vmap = slots[state.wbView] || {};
+  const picked = state.wbPicked && getGen(state.wbPicked.id);
+  if (picked && (picked.view || 'front') === state.wbView && layerIdOf(picked) === state.wbLayer && vmap[state.wbLayer] === state.wbPicked.slot) return picked;
   if (vmap[state.wbLayer]) {
     const g = getGen(vmap[state.wbLayer]);
     if (g) return g;
@@ -5906,8 +6188,7 @@ function openCandidateWorkbench(candId, { genId = null, view = null, layer = nul
   if (!cand) return;
   state.stage = 'explore';
   state.activeCandidateId = cand.id;
-  state.wbZoom = 1;
-  state.wbPan = { x: 0, y: 0 };
+  state.wbPicked = null;
 
   if (view && layer) {
     state.wbView = view;
@@ -5925,10 +6206,12 @@ function openCandidateWorkbench(candId, { genId = null, view = null, layer = nul
       }
       if (matched) break;
     }
-    if (!matched) {
-      state.wbView = 'front';
-      const g = getCandidateDisplayGen(cand, { view: 'front' });
-      state.wbLayer = g?.layer || 'studio_grey';
+    const g = getGen(genId);
+    if (!matched && g) {
+      // A picture the roll has since replaced: show the one that was clicked, until a newer one takes its place.
+      state.wbView = g.view || 'front';
+      state.wbLayer = layerIdOf(g);
+      state.wbPicked = { id: genId, slot: cand.slots?.[state.wbView]?.[state.wbLayer] };
     }
   } else {
     state.wbView = 'front';
@@ -5937,6 +6220,7 @@ function openCandidateWorkbench(candId, { genId = null, view = null, layer = nul
   }
 
   syncStudioUrl({ push: true });
+  resetWorkbenchStageToActiveView();
   updateStageLayout();
   renderWorkbench();
 }
@@ -5957,33 +6241,114 @@ function stepWorkbenchCandidate(dir) {
   if (next) openCandidateWorkbench(next.id);
 }
 
-function applyWorkbenchTransform() {
-  const stageEl = $('#wbZoomStage');
-  const resetBtn = $('#wbResetZoomBtn');
-  if (stageEl) {
-    stageEl.style.transform = `translate(${state.wbPan.x}px, ${state.wbPan.y}px) scale(${state.wbZoom})`;
+function formatWorkbenchFidelityBadge(gen) {
+  if (!gen) return '—';
+  const tier = (gen.quality_tier || 'draft').toLowerCase();
+  const dims = `${gen.width}×${gen.height}`;
+  if (tier === 'confirm') return `Confirm · ${dims} (2× from 16.6 MP)`;
+  if (tier === 'master') return `Master · ${dims} (2× from 47.6 MP)`;
+  if (tier === 'sketch') return `Sketch · ${dims}`;
+  return `Draft · ${dims} (4.2 MP)`;
+}
+
+function resetWorkbenchStageToActiveView() {
+  state.wbStageIntent = 'tweak';
+  state.wbStageLayer = state.wbLayer;
+  state.wbStageView = state.wbView;
+  state.wbStageUseParentRef = true;
+  state.wbStageUseFaceCrop = false;
+}
+
+function setWorkbenchStageTarget({ intent, targetLayer = null, targetView = null, scroll = false } = {}) {
+  state.wbStageIntent = intent;
+  if (intent === 'layer') {
+    state.wbStageLayer = targetLayer || state.wbLayer;
+    state.wbStageView = state.wbView || 'front';
+    state.wbStageUseParentRef = true;
+    state.wbStageUseFaceCrop = !['back', 'back_west', 'back_east'].includes(state.wbStageView);
+  } else if (intent === 'angle') {
+    state.wbStageView = targetView || state.wbView || 'west';
+    state.wbStageLayer = state.wbLayer || 'studio_grey';
+    state.wbStageUseParentRef = true;
+    state.wbStageUseFaceCrop = !['back', 'back_west', 'back_east', 'above', 'below'].includes(state.wbStageView);
+  } else if (intent === 'confirm' || intent === 'master') {
+    state.wbStageView = state.wbView || 'front';
+    state.wbStageLayer = state.wbLayer || 'studio_grey';
+    // Default high-res re-renders to pure setup (no low-res draft PNG reference degradation!)
+    state.wbStageUseParentRef = false;
+    state.wbStageUseFaceCrop = false;
+  } else {
+    state.wbStageIntent = 'tweak';
+    state.wbStageView = state.wbView || 'front';
+    state.wbStageLayer = state.wbLayer || 'studio_grey';
+    state.wbStageUseParentRef = true;
+    state.wbStageUseFaceCrop = false;
   }
-  if (resetBtn) {
-    resetBtn.textContent = `${state.wbZoom.toFixed(1)}×`;
+  renderWorkbench();
+  if (scroll) {
+    requestAnimationFrame(() => {
+      $('#wbStageCard')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    });
   }
 }
 
-function applyWorkbenchCropPreset(crop) {
-  const presets = {
-    full: { z: 1, x: 0, y: 0 },
-    face: { z: 3.1, x: 0, y: 220 },
-    eyes: { z: 5.0, x: 0, y: 380 },
-    hands: { z: 2.6, x: 0, y: 20 },
-    feet: { z: 3.0, x: 0, y: -260 },
+async function refreshWorkbenchStagePreview() {
+  const pre = $('#wbStageCompiledPre');
+  const proj = state.project;
+  const cand = getActiveWorkbenchCandidate();
+  const activeGen = getActiveWorkbenchGen();
+  if (!pre || !proj || !cand) return;
+
+  const seq = ++state.wbPreviewSeq;
+  pre.textContent = 'Compiling exact prompt & reference bindings…';
+
+  const intent = state.wbStageIntent || 'tweak';
+  const targetView = state.wbStageView || state.wbView || 'front';
+  const targetLayer = state.wbStageLayer || state.wbLayer || 'studio_grey';
+  const layerToCov = {
+    clothed: 'clothed_turnaround',
+    studio_grey: 'minimal_neutral_cover',
+    bare: 'unobstructed_anatomy',
+    bald_sculpt: 'unobstructed_anatomy',
   };
-  const p = presets[crop] || presets.full;
-  state.wbZoom = p.z;
-  state.wbPan = { x: p.x, y: p.y };
-  applyWorkbenchTransform();
-}
+  const peelNotes = {
+    bald_sculpt: 'Completely smooth bald hairless scalp with both ears fully visible; remove all scalp hair while preserving exact face, skull shape, body proportions, and skin.',
+    bare: 'Remove all clothing completely to show unobstructed natural bare anatomy while keeping exact face, hair, body proportions, skin, and upright standing pose.',
+    studio_grey: 'Dress in minimal fitted matte neutral grey studio underwear (fitted grey tank and briefs) while keeping exact face, hair, body proportions, and upright standing pose.',
+  };
+  const cropRel = (targetLayer === 'bald_sculpt' && cand.bald_face_crop_relpath)
+    ? cand.bald_face_crop_relpath
+    : cand.face_crop_relpath;
+  const editedText = ($('#wbPromptSnapshot')?.value || '').trim();
+  const backNote = ($('#wbBackProfileInput')?.value || cand.back_profile_note || proj.dna?.back_profile || '').trim();
 
-function setupWorkbenchPanZoom() {
-  // Zoom & pan handled by shared P1 wbComparator
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(proj.id)}/compile-prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stage: intent === 'tweak' ? 'explore' : 'confirm',
+        framing: activeGen?.framing || 'full_body',
+        view_id: targetView,
+        pose_preset: activeGen?.pose_preset || proj.active_pose,
+        coverage_mode: layerToCov[targetLayer] || activeGen?.coverage_mode || 'minimal_neutral_cover',
+        layer: targetLayer,
+        parent_id: state.wbStageUseParentRef && activeGen ? activeGen.id : null,
+        face_crop_relpath: state.wbStageUseFaceCrop ? cropRel : null,
+        include_face_crop: Boolean(state.wbStageUseFaceCrop && cropRel),
+        back_profile_note: backNote,
+        custom_positive: editedText || undefined,
+        retry_note: intent === 'layer' ? (peelNotes[targetLayer] || '') : '',
+        use_pose_guide: Boolean(activeGen?.guide_used),
+        include_studio_wear: targetLayer === 'studio_grey',
+      }),
+    });
+    if (seq !== state.wbPreviewSeq) return;
+    pre.textContent = res.positive || '(Empty prompt)';
+  } catch (err) {
+    if (seq !== state.wbPreviewSeq) return;
+    pre.textContent = `Could not compile preview: ${err.message}`;
+  }
 }
 
 function renderWorkbench() {
@@ -6022,28 +6387,66 @@ function renderWorkbench() {
     }
   }
 
+  const activePromoKey = `${state.wbView}:${state.wbLayer}`;
+  const pendingPromo = cand.pending_promotions?.[activePromoKey] || null;
+  const promoPrevGen = pendingPromo?.prev_id ? getGen(pendingPromo.prev_id) : null;
+  const parentSourceGen = (!promoPrevGen && activeGen?.parent_id && activeGen.parent_id !== activeGen.id)
+    ? getGen(activeGen.parent_id)
+    : null;
+
+  const promoBanner = $('#wbPromoReviewBanner');
+  if (promoBanner) {
+    if (pendingPromo && activeGen && promoPrevGen) {
+      promoBanner.hidden = false;
+      const prevTier = promoPrevGen.quality_tier || 'draft';
+      const newTier = activeGen.quality_tier || pendingPromo.tier || 'confirm';
+      $('#wbPromoReviewTitle').textContent = `⚠ Review High-Res Promotion (${prevTier} → ${newTier})`;
+      $('#wbPromoReviewDetail').textContent = `Compare ${activeGen.width}×${activeGen.height} against previous ${promoPrevGen.width}×${promoPrevGen.height} (hold Space to blink) before keeping or locking.`;
+    } else {
+      promoBanner.hidden = true;
+    }
+  }
+
   const baseSel = $('#wbBaselineSelect');
   const otherSlots = allRenderedSlots.filter((s) => !activeGen || s.g.id !== activeGen.id);
+  const extraBaselines = [];
+  if (promoPrevGen) {
+    extraBaselines.push({
+      key: 'prev_promo',
+      g: promoPrevGen,
+      label: `Previous ${promoPrevGen.quality_tier || 'draft'} (${promoPrevGen.width}×${promoPrevGen.height})`,
+    });
+  } else if (parentSourceGen && !otherSlots.some((s) => s.g.id === parentSourceGen.id)) {
+    extraBaselines.push({
+      key: 'source_parent',
+      g: parentSourceGen,
+      label: `Source (${parentSourceGen.quality_tier || 'draft'} · ${parentSourceGen.width}×${parentSourceGen.height})`,
+    });
+  }
+  const allCompareChoices = [...extraBaselines, ...otherSlots];
   if (baseSel) {
     baseSel.innerHTML = [
       '<option value="none">Single Layer View</option>',
-      ...(otherSlots.length ? ['<option value="auto">Auto (Previous Peel Layer)</option>'] : []),
-      ...otherSlots.map((s) => `<option value="${escapeHtml(s.key)}">vs. ${escapeHtml(s.label)}</option>`),
+      ...(allCompareChoices.length ? [`<option value="auto">Auto (${promoPrevGen ? 'Previous Version' : 'Previous Peel Layer'})</option>`] : []),
+      ...allCompareChoices.map((s) => `<option value="${escapeHtml(s.key)}">vs. ${escapeHtml(s.label)}</option>`),
     ].join('');
-    if (state.wbBaselineKey !== 'none' && state.wbBaselineKey !== 'auto' && !otherSlots.some((s) => s.key === state.wbBaselineKey)) {
-      state.wbBaselineKey = otherSlots.length ? 'auto' : 'none';
+    if (state.wbBaselineKey !== 'none' && state.wbBaselineKey !== 'auto' && !allCompareChoices.some((s) => s.key === state.wbBaselineKey)) {
+      state.wbBaselineKey = allCompareChoices.length ? 'auto' : 'none';
     }
-    if (!otherSlots.length) state.wbBaselineKey = 'none';
+    if (!allCompareChoices.length) state.wbBaselineKey = 'none';
     baseSel.value = state.wbBaselineKey;
   }
 
   let baselineSlot = null;
-  if (activeGen && state.wbBaselineKey !== 'none' && otherSlots.length) {
+  if (activeGen && state.wbBaselineKey !== 'none' && allCompareChoices.length) {
     if (state.wbBaselineKey !== 'auto') {
-      baselineSlot = otherSlots.find((s) => s.key === state.wbBaselineKey) || null;
+      baselineSlot = allCompareChoices.find((s) => s.key === state.wbBaselineKey) || null;
     }
     if (!baselineSlot) {
-      baselineSlot = otherSlots.find((s) => s.v === state.wbView) || otherSlots[0] || null;
+      baselineSlot = (promoPrevGen ? extraBaselines[0] : null)
+        || otherSlots.find((s) => s.v === state.wbView)
+        || allCompareChoices[0]
+        || null;
     }
   }
 
@@ -6070,24 +6473,109 @@ function renderWorkbench() {
       : null;
     wbComparator.setPair(itemA, itemB);
   }
-  $('#wbCurrentResBadge').textContent = activeGen
-    ? `${activeGen.width}×${activeGen.height} (${activeGen.quality_tier || 'draft'})`
-    : '—';
+  $('#wbCurrentResBadge').textContent = formatWorkbenchFidelityBadge(activeGen);
+
+  // Prominent Reference Provenance (Topbar Pill + Unified "THIS IMAGE'S RECIPE" Card)
+  const sent = activeGen ? picturesSent(activeGen) : null;
+  const refBadge = $('#wbRefBadge');
+  const provCard = $('#wbProvenanceCard');
+  const provCount = $('#wbProvenanceCount');
+  const sentLine = $('#wbSentLine');
+  if (refBadge) {
+    if (!activeGen) {
+      refBadge.hidden = true;
+    } else if (sent && sent.length > 0) {
+      refBadge.hidden = false;
+      refBadge.className = 'mini-badge accent wb-ref-pill';
+      refBadge.textContent = sent.length === 1 ? `📎 1 Ref: ${sent[0].name}` : `📎 ${sent.length} Refs`;
+      refBadge.dataset.tip = `Drawn with ${sent.map((s) => s.detail).join(' and ')}`;
+    } else if (sent) {
+      refBadge.hidden = false;
+      refBadge.className = 'mini-badge wb-ref-pill';
+      refBadge.textContent = 'Prompt + Seed only';
+      refBadge.dataset.tip = 'No reference picture was sent along with the prompt';
+    } else {
+      refBadge.hidden = false;
+      refBadge.className = 'mini-badge wb-ref-pill';
+      refBadge.textContent = 'Refs unknown';
+      refBadge.dataset.tip = 'Reference history was not recorded for this picture';
+    }
+  }
+  if (provCard && provCount && sentLine) {
+    if (!activeGen) {
+      provCard.hidden = true;
+    } else {
+      provCard.hidden = false;
+      const hasRefs = Boolean(sent && sent.length > 0);
+      provCard.classList.toggle('is-has-refs', hasRefs);
+      if (hasRefs) {
+        provCount.className = 'mini-badge accent';
+        provCount.textContent = sent.length === 1 ? '1 Reference' : `${sent.length} References`;
+        sentLine.innerHTML = sent.map((s) => {
+          const title = s.name === s.roleLabel ? s.name : `${s.name} · ${s.roleLabel}`;
+          const sub = [s.sizeText, s.addedBy].filter(Boolean).join(' · ');
+          const thumbHtml = s.thumbUrl
+            ? `<img src="${s.thumbUrl}" alt="${escapeHtml(s.name)}" class="wb-ref-chip-thumb ${s.sensitive ? 'sfw-blur' : ''}">`
+            : '';
+          if (s.id) {
+            return `
+              <button type="button" class="wb-ref-chip" data-open-sent="${escapeHtml(s.id)}" data-tip="Inspect this reference picture">
+                ${thumbHtml}
+                <span class="wb-ref-chip-meta">
+                  <span class="wb-ref-chip-title">${escapeHtml(title)}</span>
+                  <span class="wb-ref-chip-sub">${escapeHtml(sub)}</span>
+                </span>
+                <span class="wb-ref-chip-open">Inspect ↗</span>
+              </button>
+            `;
+          }
+          return `
+            <div class="wb-ref-chip wb-ref-chip-static">
+              ${thumbHtml}
+              <span class="wb-ref-chip-meta">
+                <span class="wb-ref-chip-title">${escapeHtml(title)}</span>
+                <span class="wb-ref-chip-sub">${escapeHtml(sub)}</span>
+              </span>
+            </div>
+          `;
+        }).join('');
+      } else if (sent) {
+        provCount.className = 'mini-badge';
+        provCount.textContent = 'Prompt & Seed only';
+        sentLine.innerHTML = '<span class="muted-xs">Generated directly from prompt and seed — no reference images were attached.</span>';
+      } else {
+        provCount.className = 'mini-badge';
+        provCount.textContent = 'Not recorded';
+        sentLine.innerHTML = '<span class="muted-xs">Reference provenance was not recorded for this picture.</span>';
+      }
+    }
+  }
 
   // Active view badge
   $('#wbActiveViewLabel').textContent = WB_ANGLES.find((x) => x.id === state.wbView)?.label || state.wbView;
 
-  // 1. Layers Grid
+  // 1. Layers Grid: solid = instant view switch; dashed = stages render below (never offer blind "Dressed + Peel"!)
   const layerBox = $('#wbLayerBtns');
   const viewSlots = cand.slots?.[state.wbView] || {};
-  layerBox.innerHTML = WB_LAYERS.map((lyr) => {
+  const visibleLayers = WB_LAYERS.filter((lyr) => Boolean(viewSlots[lyr.id] && getGen(viewSlots[lyr.id])) || lyr.stageable);
+  layerBox.innerHTML = visibleLayers.map((lyr) => {
     const gid = viewSlots[lyr.id];
     const isReady = Boolean(gid && getGen(gid));
-    const isActive = state.wbLayer === lyr.id;
+    const isViewing = isReady && state.wbLayer === lyr.id;
+    const isStaged = !isReady && state.wbStageIntent === 'layer' && state.wbStageLayer === lyr.id;
+    const subText = isReady
+      ? (isViewing ? '● Viewing' : 'Switch View')
+      : (isStaged ? '◆ Staged below' : 'Prepare…');
+    const tipText = isReady
+      ? `Switch viewer to rendered ${lyr.label}`
+      : `Stage ${lyr.label} render below so you can inspect references & variables before running`;
     return `
-      <button type="button" class="wb-slot-btn ${isReady ? 'is-ready' : ''} ${isActive ? 'is-active' : ''}" data-wb-layer="${lyr.id}">
+      <button type="button"
+        class="wb-slot-btn ${isReady ? 'is-ready' : 'is-stageable'} ${isViewing ? 'is-active' : ''} ${isStaged ? 'is-staged' : ''}"
+        data-wb-layer="${lyr.id}"
+        data-tip="${escapeHtml(tipText)}">
         <span>${escapeHtml(lyr.label)}</span>
-        <span class="wb-slot-sub">${isReady ? (isActive ? '● Active' : '✓ View') : '+ Peel'}</span>
+        <span class="wb-slot-sub">${escapeHtml(subText)}</span>
       </button>
     `;
   }).join('');
@@ -6096,24 +6584,35 @@ function renderWorkbench() {
       const lyr = b.dataset.wbLayer;
       if (viewSlots[lyr] && getGen(viewSlots[lyr])) {
         state.wbLayer = lyr;
+        resetWorkbenchStageToActiveView();
         renderWorkbench();
       } else {
-        runWorkbenchPeel(lyr);
+        setWorkbenchStageTarget({ intent: 'layer', targetLayer: lyr, scroll: true });
       }
     });
   }
 
-  // 2. Key Angles Grid
+  // 2. Camera Angles Grid: solid = instant view switch; dashed = stages angle render below
   const angleBox = $('#wbAngleBtns');
   angleBox.innerHTML = WB_ANGLES.map((ang) => {
     const aSlots = cand.slots?.[ang.id] || {};
     const count = Object.keys(aSlots).filter((k) => getGen(aSlots[k])).length;
     const isReady = count > 0;
-    const isActive = state.wbView === ang.id;
+    const isViewing = isReady && state.wbView === ang.id;
+    const isStaged = !isReady && state.wbStageIntent === 'angle' && state.wbStageView === ang.id;
+    const subText = isReady
+      ? (isViewing ? '● Viewing' : `Switch View (${count})`)
+      : (isStaged ? '◆ Staged below' : 'Prepare…');
+    const tipText = isReady
+      ? `Switch viewer to ${ang.label}`
+      : `Stage ${ang.label} render below so you can verify active angle traits & references before running`;
     return `
-      <button type="button" class="wb-slot-btn ${isReady ? 'is-ready' : ''} ${isActive ? 'is-active' : ''}" data-wb-angle="${ang.id}">
+      <button type="button"
+        class="wb-slot-btn ${isReady ? 'is-ready' : 'is-stageable'} ${isViewing ? 'is-active' : ''} ${isStaged ? 'is-staged' : ''}"
+        data-wb-angle="${ang.id}"
+        data-tip="${escapeHtml(tipText)}">
         <span>${escapeHtml(ang.label)}</span>
-        <span class="wb-slot-sub">${isReady ? (isActive ? '● Active' : `✓ ${count}`) : '+ Render'}</span>
+        <span class="wb-slot-sub">${escapeHtml(subText)}</span>
       </button>
     `;
   }).join('');
@@ -6127,43 +6626,32 @@ function renderWorkbench() {
         if (!availableLayers.includes(state.wbLayer)) {
           state.wbLayer = availableLayers[0];
         }
+        resetWorkbenchStageToActiveView();
         renderWorkbench();
       } else {
-        runWorkbenchAngle(ang);
+        setWorkbenchStageTarget({ intent: 'angle', targetView: ang, scroll: true });
       }
     });
   }
 
-  // Back & Profile note
-  const bpInput = $('#wbBackProfileInput');
-  if (bpInput && document.activeElement !== bpInput) {
-    bpInput.value = cand.back_profile_note || proj.dna?.back_profile || '';
-  }
-
-  // Face Crop card
-  const fcCard = $('#wbFaceCropCard');
-  const fcImg = $('#wbFaceCropImg');
-  const cropRel = (state.wbLayer === 'bald_sculpt' && cand.bald_face_crop_relpath)
-    ? cand.bald_face_crop_relpath
-    : cand.face_crop_relpath;
-  if (fcCard && fcImg) {
-    if (cropRel) {
-      fcImg.src = fileUrl(proj.id, cropRel);
-      fcCard.hidden = false;
+  // Active image prompt & setup summary (inside THIS IMAGE'S RECIPE)
+  const setupEl = $('#wbSetupSummary');
+  if (setupEl) {
+    if (activeGen) {
+      const fLbl = activeGen.framing === 'portrait' ? 'Portrait' : 'Full Body';
+      const lLbl = WB_LAYERS.find((x) => x.id === state.wbLayer)?.label || state.wbLayer;
+      setupEl.textContent = `${fLbl} · ${lLbl} · Seed ${activeGen.seed} · ${formatWorkbenchFidelityBadge(activeGen)}`;
     } else {
-      fcCard.hidden = true;
+      setupEl.textContent = '';
     }
-  }
-
-  // Prompt snapshot & exact compiled prompt
-  const pSnap = $('#wbPromptSnapshot');
-  if (pSnap && document.activeElement !== pSnap) {
-    pSnap.value = cand.prompt_snapshot || activeGen?.prompt || proj.positive_template || '';
   }
   const compiledPre = $('#wbCompiledPre');
   if (compiledPre) {
-    compiledPre.textContent = activeGen?.compiled_prompt || '(No compiled prompt recorded)';
+    compiledPre.textContent = activeGen?.compiled_prompt || activeGen?.prompt || '(No compiled prompt recorded)';
   }
+
+  // 3. Feed-Forward "STAGE NEXT RENDER" Card
+  renderWorkbenchStageComposer(proj, cand, activeGen);
 
   // Filmstrip of all rendered slots on this candidate
   const strip = $('#wbFilmstrip');
@@ -6184,6 +6672,7 @@ function renderWorkbench() {
       tile.addEventListener('click', () => {
         state.wbView = v;
         state.wbLayer = l;
+        resetWorkbenchStageToActiveView();
         renderWorkbench();
       });
       strip.appendChild(tile);
@@ -6191,7 +6680,261 @@ function renderWorkbench() {
   }
 }
 
-async function runWorkbenchPeel(targetLayer) {
+function renderWorkbenchStageComposer(proj, cand, activeGen) {
+  const intent = state.wbStageIntent || 'tweak';
+  const targetView = (intent === 'angle' ? state.wbStageView : state.wbView) || 'front';
+  const targetLayer = (intent === 'layer' ? state.wbStageLayer : state.wbLayer) || 'studio_grey';
+  const viewLbl = WB_ANGLES.find((x) => x.id === targetView)?.label || targetView;
+  const layerLbl = WB_LAYERS.find((x) => x.id === targetLayer)?.label || targetLayer;
+
+  for (const b of $$('#wbStageIntentSeg button[data-wb-intent]')) {
+    b.classList.toggle('active', b.dataset.wbIntent === intent);
+  }
+
+  const badgeEl = $('#wbStageTargetBadge');
+  const explainEl = $('#wbStageExplain');
+  const run1Btn = $('#wbReroll1Btn');
+  const run4Btn = $('#wbReroll4Btn');
+  const keepSeedWrap = $('#wbKeepSeedWrap');
+
+  if (intent === 'layer') {
+    if (badgeEl) badgeEl.textContent = `Layer → ${layerLbl}`;
+    if (explainEl) {
+      explainEl.textContent = targetLayer === 'bald_sculpt'
+        ? `Strips scalp hair to inspect true cranial & ear proportions on ${viewLbl}, keeping face and body locked.`
+        : (targetLayer === 'bare'
+          ? `Removes studio clothing on ${viewLbl} while keeping face, hair, pose, and body proportions locked.`
+          : `Renders ${layerLbl} on ${viewLbl} while preserving face, hair, and standing pose.`);
+    }
+    if (run1Btn) run1Btn.textContent = `Render ${layerLbl}`;
+    if (run4Btn) run4Btn.hidden = true;
+    if (keepSeedWrap) keepSeedWrap.hidden = true;
+  } else if (intent === 'angle') {
+    if (badgeEl) badgeEl.textContent = `Angle → ${viewLbl}`;
+    if (explainEl) {
+      explainEl.textContent = `Renders ${viewLbl} (${layerLbl}) using angle-scoped traits — frontal-only traits drop out automatically on rear views.`;
+    }
+    if (run1Btn) run1Btn.textContent = `Render ${viewLbl}`;
+    if (run4Btn) run4Btn.hidden = true;
+    if (keepSeedWrap) keepSeedWrap.hidden = true;
+  } else if (intent === 'confirm' || intent === 'master') {
+    const tierTitle = intent === 'master' ? 'Master (47.6 MP → 2816×4224)' : 'Confirm (16.6 MP → 1664×2496)';
+    if (badgeEl) badgeEl.textContent = `High-Res → ${intent.toUpperCase()}`;
+    if (explainEl) {
+      explainEl.textContent = state.wbStageUseParentRef
+        ? `${tierTitle}: guides the larger pixel grid with this image so pose & likeness stay locked across the resolution jump.`
+        : `${tierTitle}: re-runs pure prompt + seed + original user references with zero low-res draft image attached (note: larger latent grids sample a fresh composition).`;
+    }
+    if (run1Btn) run1Btn.textContent = `Render ${intent === 'master' ? 'Master 47.6 MP' : 'Confirm 16.6 MP'}`;
+    if (run4Btn) run4Btn.hidden = true;
+    if (keepSeedWrap) keepSeedWrap.hidden = true;
+  } else {
+    if (badgeEl) badgeEl.textContent = `Tweak · ${layerLbl}`;
+    if (explainEl) {
+      explainEl.textContent = 'Edit the prompt or toggle references below to roll a tweaked variation without overwriting this candidate.';
+    }
+    if (run1Btn) run1Btn.textContent = 'Roll Tweak 1×';
+    if (run4Btn) {
+      run4Btn.hidden = false;
+      run4Btn.textContent = 'Roll 4×';
+    }
+    if (keepSeedWrap) keepSeedWrap.hidden = false;
+  }
+
+  // 1. Interactive Feed-Forward Reference Checklist
+  const refsBox = $('#wbStageRefs');
+  const refsCountEl = $('#wbStageRefsCount');
+  if (refsBox) {
+    const rows = [];
+    let activeRefCount = 0;
+
+    if (activeGen) {
+      const parentChecked = Boolean(state.wbStageUseParentRef);
+      if (parentChecked) activeRefCount += 1;
+      const parentThumb = fileUrl(proj.id, activeGen.image_relpath);
+      const parentSens = isSensitiveGen(activeGen);
+      const parentWhy = (intent === 'confirm' || intent === 'master')
+        ? (parentChecked ? 'Locks pose across resolution jump' : 'Unchecked — pure setup (no low-res draft ref)')
+        : (parentChecked ? 'Preserves this person & pose while applying change' : 'Unchecked — roll fresh from prompt & seed');
+      rows.push(`
+        <label class="wb-ref-chip is-toggle-row ${parentChecked ? '' : 'is-unchecked'}">
+          <input type="checkbox" data-wb-toggle-parent ${parentChecked ? 'checked' : ''}>
+          <img src="${parentThumb}" alt="Current image" class="wb-ref-chip-thumb ${parentSens ? 'sfw-blur' : ''}">
+          <span class="wb-ref-chip-meta">
+            <span class="wb-ref-chip-title">${escapeHtml(cand.label || `Seed ${cand.seed}`)} · ${escapeHtml(WB_LAYERS.find((x) => x.id === state.wbLayer)?.short || state.wbLayer)}</span>
+            <span class="wb-ref-chip-sub">${escapeHtml(parentWhy)}</span>
+          </span>
+        </label>
+      `);
+    }
+
+    const isRearOrPitch = ['back', 'back_west', 'back_east', 'above', 'below'].includes(targetView);
+    const cropRel = (targetLayer === 'bald_sculpt' && cand.bald_face_crop_relpath)
+      ? cand.bald_face_crop_relpath
+      : cand.face_crop_relpath;
+    if ((intent === 'layer' || intent === 'angle') && cropRel && !isRearOrPitch) {
+      const cropChecked = Boolean(state.wbStageUseFaceCrop && state.wbStageUseParentRef);
+      if (cropChecked) activeRefCount += 1;
+      const candHasBare = Object.values(cand.slots || {}).some((lm) => Boolean(lm?.bare || lm?.bald_sculpt));
+      rows.push(`
+        <label class="wb-ref-chip is-toggle-row ${cropChecked ? '' : 'is-unchecked'}">
+          <input type="checkbox" data-wb-toggle-crop ${cropChecked ? 'checked' : ''} ${state.wbStageUseParentRef ? '' : 'disabled'}>
+          <img src="${fileUrl(proj.id, cropRel)}" alt="Face crop" class="wb-ref-chip-thumb ${candHasBare ? 'sfw-blur' : ''}">
+          <span class="wb-ref-chip-meta">
+            <span class="wb-ref-chip-title">1:1 Face Crop</span>
+            <span class="wb-ref-chip-sub">Keeps cranial &amp; facial proportions consistent</span>
+          </span>
+        </label>
+      `);
+    }
+
+    // User-uploaded enabled references
+    const userRefs = (proj.references || []).filter((r) => r.enabled && !state.hiddenRefIds.has(r.id));
+    for (const ref of userRefs) {
+      activeRefCount += 1;
+      rows.push(`
+        <div class="wb-ref-chip wb-ref-chip-static">
+          <img src="${fileUrl(proj.id, 'refs/' + ref.filename)}" alt="${escapeHtml(ref.label)}" class="wb-ref-chip-thumb">
+          <span class="wb-ref-chip-meta">
+            <span class="wb-ref-chip-title">${escapeHtml(ref.label || ref.filename)} · ${escapeHtml(ref.role)}</span>
+            <span class="wb-ref-chip-sub">User reference · enabled in References drawer</span>
+          </span>
+        </div>
+      `);
+    }
+
+    if (!rows.length) {
+      refsBox.innerHTML = '<span class="muted-xs">No reference images — will render from prompt and seed only.</span>';
+    } else {
+      refsBox.innerHTML = rows.join('');
+    }
+    if (refsCountEl) {
+      refsCountEl.textContent = activeRefCount === 0 ? 'Prompt + Seed only' : `${activeRefCount} active`;
+    }
+
+    refsBox.querySelector('[data-wb-toggle-parent]')?.addEventListener('change', (e) => {
+      state.wbStageUseParentRef = e.target.checked;
+      if (!state.wbStageUseParentRef) state.wbStageUseFaceCrop = false;
+      renderWorkbench();
+      if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
+    });
+    refsBox.querySelector('[data-wb-toggle-crop]')?.addEventListener('change', (e) => {
+      state.wbStageUseFaceCrop = e.target.checked;
+      renderWorkbench();
+      if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
+    });
+  }
+
+  // 2. Scoped Variables for (targetView × targetLayer)
+  const traitsBox = $('#wbStageTraits');
+  const bpWrap = $('#wbBackProfileWrap');
+  const bpInput = $('#wbBackProfileInput');
+  const isSideOrRear = ['west', 'east', 'front_west', 'front_east', 'back_west', 'back_east', 'back'].includes(targetView);
+  if (bpWrap) bpWrap.hidden = !isSideOrRear;
+  if (bpInput && document.activeElement !== bpInput) {
+    bpInput.value = cand.back_profile_note || proj.dna?.back_profile || '';
+  }
+
+  if (traitsBox) {
+    const scoped = evaluateScopedTraits(proj, { viewId: targetView, layer: targetLayer });
+    if (!scoped.hasStructuredTraits) {
+      traitsBox.innerHTML = '<span class="muted-xs">Using freeform prompt text below (no structured character trait blocks filled).</span>';
+    } else {
+      const pills = [
+        ...scoped.included.map((t) => (
+          `<span class="wb-trait-pill is-inc" data-tip="Included for ${escapeHtml(viewLbl)} · ${escapeHtml(layerLbl)}: ${escapeHtml(t.value)}">✓ ${escapeHtml(t.label)}</span>`
+        )),
+        ...scoped.excluded.map((t) => (
+          `<span class="wb-trait-pill is-exc" data-tip="Auto-excluded (${escapeHtml(t.reason)}): ${escapeHtml(t.value)}">⊘ ${escapeHtml(t.label)}</span>`
+        )),
+      ];
+      traitsBox.innerHTML = pills.join('');
+    }
+  }
+
+  // 3. Editable Prompt (preserving unsaved draft across hot-reload / refresh!)
+  const pSnap = $('#wbPromptSnapshot');
+  if (pSnap && document.activeElement !== pSnap) {
+    const serverBase = (activeGen?.prompt || cand.prompt_snapshot || proj.positive_template || '').trim();
+    const savedDraft = loadDraftText(`wb:${proj.id}:${cand.id}`, serverBase);
+    pSnap.value = savedDraft !== null ? savedDraft : serverBase;
+  }
+
+  if ($('#wbStageCompiledDetails')?.open) {
+    refreshWorkbenchStagePreview();
+  }
+}
+
+async function executeWorkbenchStagedAction(count = 1) {
+  const cand = getActiveWorkbenchCandidate();
+  const g = getActiveWorkbenchGen();
+  if (!cand || !state.project) return;
+
+  const intent = state.wbStageIntent || 'tweak';
+  const editedPrompt = ($('#wbPromptSnapshot')?.value || g?.prompt || cand.prompt_snapshot || '').trim();
+  const backNote = ($('#wbBackProfileInput')?.value || cand.back_profile_note || state.project.dna?.back_profile || '').trim();
+
+  clearDraftText(`wb:${state.project.id}:${cand.id}`);
+
+  if (intent === 'layer') {
+    await runWorkbenchPeel(state.wbStageLayer || 'bare', {
+      customPositive: editedPrompt,
+      useParentRef: state.wbStageUseParentRef,
+      includeFaceCrop: state.wbStageUseFaceCrop,
+    });
+    return;
+  }
+  if (intent === 'angle') {
+    await runWorkbenchAngle(state.wbStageView || 'west', {
+      customPositive: editedPrompt,
+      useParentRef: state.wbStageUseParentRef,
+      includeFaceCrop: state.wbStageUseFaceCrop,
+      backProfileNote: backNote,
+    });
+    return;
+  }
+  if (intent === 'confirm' || intent === 'master') {
+    await runWorkbenchPromote(intent, {
+      customPositive: editedPrompt,
+      useParentRef: state.wbStageUseParentRef,
+      includeFaceCrop: state.wbStageUseFaceCrop,
+    });
+    return;
+  }
+
+  // Default: Tweak & Roll
+  const useRef = Boolean(state.wbStageUseParentRef && g);
+  const keepSeed = Boolean($('#wbRerollKeepSeed')?.checked);
+  const framing = g?.framing || 'full_body';
+  const covMode = g?.coverage_mode || undefined;
+  const includeStudioWear = g
+    ? g.coverage_mode === 'minimal_neutral_cover'
+    : state.project.default_studio_wear !== false;
+  closeCandidateWorkbench();
+  await runGeneration({
+    stage: 'explore',
+    framing,
+    views: ['front'],
+    count,
+    quality_tier: state.quality || 'draft',
+    seed: keepSeed ? (g?.seed ?? cand.seed) : undefined,
+    seed_locked: keepSeed,
+    seed_mode: keepSeed ? (count === 1 ? 'same' : 'increment') : 'random',
+    pose_preset: g?.pose_preset || state.project.active_pose,
+    coverage_mode: useRef ? covMode : undefined,
+    use_pose_guide: Boolean(g?.guide_used),
+    parent_id: useRef && g ? g.id : undefined,
+    custom_positive: editedPrompt || undefined,
+    include_studio_wear: includeStudioWear,
+    dual_grey_and_nude: !useRef && framing === 'full_body' && Boolean($('#dualGreyNudeToggle')?.checked),
+  });
+}
+
+async function runWorkbenchPeel(targetLayer, {
+  customPositive = undefined,
+  useParentRef = true,
+  includeFaceCrop = true,
+} = {}) {
   const cand = getActiveWorkbenchCandidate();
   if (!cand || !state.project) return;
   try {
@@ -6202,11 +6945,15 @@ async function runWorkbenchPeel(targetLayer) {
         target_layer: targetLayer,
         view: state.wbView || 'front',
         quality_tier: state.quality || 'draft',
+        custom_positive: customPositive || undefined,
+        use_parent_ref: Boolean(useParentRef),
+        include_face_crop: Boolean(includeFaceCrop),
       }),
     });
     const lbl = WB_LAYERS.find((x) => x.id === targetLayer)?.label || targetLayer;
-    toast(`Queued ${lbl} peel (with locked Face Crop)…`, 'ok');
+    toast(`Queued ${lbl} render…`, 'ok');
     state.wbLayer = targetLayer;
+    resetWorkbenchStageToActiveView();
     if (res.job) watchJob(res.job, { framing: 'full_body' });
     refreshJobsQueue({ quiet: true });
   } catch (err) {
@@ -6214,10 +6961,15 @@ async function runWorkbenchPeel(targetLayer) {
   }
 }
 
-async function runWorkbenchAngle(viewId) {
+async function runWorkbenchAngle(viewId, {
+  customPositive = undefined,
+  useParentRef = true,
+  includeFaceCrop = true,
+  backProfileNote = undefined,
+} = {}) {
   const cand = getActiveWorkbenchCandidate();
   if (!cand || !state.project) return;
-  const note = $('#wbBackProfileInput')?.value?.trim() || '';
+  const note = backProfileNote !== undefined ? backProfileNote : ($('#wbBackProfileInput')?.value?.trim() || '');
   try {
     const res = await api(`/api/projects/${encodeURIComponent(state.project.id)}/candidates/${encodeURIComponent(cand.id)}/angle`, {
       method: 'POST',
@@ -6226,12 +6978,16 @@ async function runWorkbenchAngle(viewId) {
         view: viewId,
         layer: state.wbLayer,
         quality_tier: state.quality || 'draft',
+        custom_positive: customPositive || undefined,
+        use_parent_ref: Boolean(useParentRef),
+        include_face_crop: Boolean(includeFaceCrop),
         back_profile_note: note,
       }),
     });
     const lbl = WB_ANGLES.find((x) => x.id === viewId)?.label || viewId;
-    toast(`Queued ${lbl} angle preview…`, 'ok');
+    toast(`Queued ${lbl} angle render…`, 'ok');
     state.wbView = viewId;
+    resetWorkbenchStageToActiveView();
     if (res.job) watchJob(res.job, { framing: 'full_body' });
     refreshJobsQueue({ quiet: true });
   } catch (err) {
@@ -6239,8 +6995,13 @@ async function runWorkbenchAngle(viewId) {
   }
 }
 
-async function runWorkbenchPromote(tier) {
+async function runWorkbenchPromote(tier, {
+  customPositive = undefined,
+  useParentRef = false,
+  includeFaceCrop = false,
+} = {}) {
   const cand = getActiveWorkbenchCandidate();
+  const activeGen = getActiveWorkbenchGen();
   if (!cand || !state.project) return;
   try {
     const res = await api(`/api/projects/${encodeURIComponent(state.project.id)}/candidates/${encodeURIComponent(cand.id)}/promote`, {
@@ -6250,10 +7011,14 @@ async function runWorkbenchPromote(tier) {
         quality_tier: tier,
         view: state.wbView || 'front',
         layer: state.wbLayer,
+        custom_positive: customPositive || undefined,
+        use_parent_ref: Boolean(useParentRef),
+        include_face_crop: Boolean(includeFaceCrop),
       }),
     });
-    toast(`Queued ${tier.toUpperCase()} high-res promotion…`, 'ok');
-    if (res.job) watchJob(res.job, { framing: 'full_body' });
+    toast(`Queued ${tier.toUpperCase()} high-res render (${useParentRef ? 'image-guided' : 'pure setup'})…`, 'ok');
+    resetWorkbenchStageToActiveView();
+    if (res.job) watchJob(res.job, { framing: activeGen?.framing || 'full_body' });
     refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
@@ -6278,6 +7043,33 @@ async function toggleWorkbenchShortlist() {
   }
 }
 
+async function reviewWorkbenchPromotion(decision) {
+  const cand = getActiveWorkbenchCandidate();
+  if (!cand || !state.project) return;
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(state.project.id)}/candidates/${encodeURIComponent(cand.id)}/review-promotion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        view: state.wbView || 'front',
+        layer: state.wbLayer || 'bare',
+        decision,
+      }),
+    });
+    state.project = res.project;
+    state.wbBaselineKey = 'auto';
+    renderAll();
+    toast(
+      decision === 'accept'
+        ? 'Confirmed high-res version.'
+        : 'Reverted to previous lower-res version.',
+      'ok'
+    );
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
 async function lockWorkbenchCandidate() {
   const cand = getActiveWorkbenchCandidate();
   if (!cand || !state.project) return;
@@ -6285,11 +7077,24 @@ async function lockWorkbenchCandidate() {
     switchStage('overview');
     return;
   }
+  if (cand.pending_promotions?.['front:bare']) {
+    state.wbView = 'front';
+    state.wbLayer = 'bare';
+    state.wbBaselineKey = 'auto';
+    renderWorkbench();
+    toast('Review and confirm (or revert) the new high-res Bare render before locking identity.', 'info');
+    return;
+  }
+  const hasBare = Boolean(cand.slots?.front?.bare && getGen(cand.slots.front.bare));
+  if (!hasBare) {
+    toast('Generate and validate the Bare (Sculpt Source) front render before locking identity.', 'info');
+    return;
+  }
   try {
     const res = await api(`/api/projects/${encodeURIComponent(state.project.id)}/candidates/${encodeURIComponent(cand.id)}/lock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ layer: state.wbLayer }),
+      body: JSON.stringify({ layer: 'bare' }),
     });
     state.project = res.project;
     await refreshProjectsList();
@@ -6347,21 +7152,34 @@ function startHotReloadWatcher() {
       const res = await fetch('/api/dev/version', { cache: 'no-store' });
       if (!res.ok) return;
       const cur = await res.json();
-      if (serverWasDown) {
-        window.location.reload();
-        return;
-      }
-      if (!prev) {
+      if (!prev && !serverWasDown) {
         prev = cur;
         return;
       }
-      if (cur.boot_id !== prev.boot_id || cur.html !== prev.html || cur.js !== prev.js) {
-        if (state.activeJobId) {
+      if (serverWasDown || cur.boot_id !== prev?.boot_id || cur.html !== prev?.html || cur.js !== prev?.js) {
+        serverWasDown = false;
+        if (state.project) {
+          const posEl = $('#positiveInput');
+          if (posEl) {
+            const serverBase = (state.project.positive_template || '').trim() || buildAssembledVariablesText(state.project);
+            saveDraftText(`pos:${state.project.id}`, posEl.value, serverBase);
+          }
+          const cand = getActiveWorkbenchCandidate();
+          const g = getActiveWorkbenchGen();
+          const wbEl = $('#wbPromptSnapshot');
+          if (cand && wbEl) {
+            const wbBase = (g?.prompt || cand.prompt_snapshot || state.project.positive_template || '').trim();
+            saveDraftText(`wb:${state.project.id}:${cand.id}`, wbEl.value, wbBase);
+          }
+        }
+        await flushProjectSave();
+        if (state.activeJobId || hasFocusedTextEditor()) {
+          prev = cur;
           if (!state._notifiedPendingReload) {
             state._notifiedPendingReload = true;
-            toast('UI update ready — refresh tab anytime (active renders keep running in the background)', 'ok');
+            toast('Studio update ready — your prompt draft is saved; press ⌘R when ready', 'ok');
           }
-          return; // Don't force-reload mid-render
+          return; // Never yank focus mid-typing or interrupt an active render
         }
         window.location.reload();
         return;

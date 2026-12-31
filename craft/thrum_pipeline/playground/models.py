@@ -506,7 +506,7 @@ class GenerationRecord:
     pose_preset: str
     coverage_mode: str
     look_id: str | None
-    reference_ids: list[str]
+    reference_ids: list[str]  # only what the user attached; everything that was sent is in drawn_with
     guide_used: str | None
     image_relpath: str
     sha256: str
@@ -521,6 +521,7 @@ class GenerationRecord:
     layer: str | None = None  # clothed | studio_grey | bare | bald_sculpt
     face_crop_relpath: str | None = None
     provider_meta: dict[str, Any] = field(default_factory=dict)
+    drawn_with: list[dict[str, str]] | None = None  # every picture sent along with the prompt; None = not recorded
     created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
@@ -542,6 +543,7 @@ class CandidateRecord:
     back_profile_note: str = ""
     status: str = "active"  # active | shortlisted | locked | archived
     slots: dict[str, dict[str, str]] = field(default_factory=dict)  # view_id -> layer -> gen_id
+    pending_promotions: dict[str, dict[str, str]] = field(default_factory=dict)  # "view:layer" -> {new_id, prev_id, tier}
     face_crop_relpath: str | None = None
     bald_face_crop_relpath: str | None = None
     created_at: str = field(default_factory=utc_now_iso)
@@ -556,6 +558,7 @@ class CandidateRecord:
             "back_profile_note": self.back_profile_note,
             "status": self.status,
             "slots": {v: dict(layers) for v, layers in self.slots.items()},
+            "pending_promotions": {k: dict(v) for k, v in self.pending_promotions.items()},
             "face_crop_relpath": self.face_crop_relpath,
             "bald_face_crop_relpath": self.bald_face_crop_relpath,
             "created_at": self.created_at,
@@ -566,6 +569,12 @@ class CandidateRecord:
         valid = {k: v for k, v in (data or {}).items() if k in cls.__dataclass_fields__}
         if "slots" in valid and isinstance(valid["slots"], dict):
             valid["slots"] = {str(v): dict(layers) for v, layers in valid["slots"].items() if isinstance(layers, dict)}
+        if "pending_promotions" in valid and isinstance(valid["pending_promotions"], dict):
+            valid["pending_promotions"] = {
+                str(k): {str(pk): str(pv) for pk, pv in val.items()}
+                for k, val in valid["pending_promotions"].items()
+                if isinstance(val, dict)
+            }
         return cls(**valid)
 
 

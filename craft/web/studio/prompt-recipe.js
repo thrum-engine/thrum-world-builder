@@ -27,20 +27,89 @@ const DEFAULT_BLOCK_ORDER = [
   'eyes',
   'nose_lips',
   'distinctive_marks',
+  'back_profile',
   'hair',
   'outfit',
 ];
 
-const BLOCK_META = {
-  identity: { label: 'Identity & Stature', dnaField: 'gender_presentation' },
-  ancestry_complexion: { label: 'Complexion', dnaField: 'ancestry_complexion' },
-  build: { label: 'Build', dnaField: 'build' },
-  face_structure: { label: 'Face', dnaField: 'face_structure' },
-  eyes: { label: 'Eyes & Brows', dnaField: 'eyes' },
-  nose_lips: { label: 'Nose & Lips', dnaField: 'nose_lips' },
-  distinctive_marks: { label: 'Marks', dnaField: 'distinctive_marks' },
-  hair: { label: 'Hair', dnaField: 'hair_style' },
-  outfit: { label: 'Wardrobe', dnaField: 'outfit' },
+const REAR_VIEWS = new Set(['back', 'back_west', 'back_east']);
+const SIDE_OR_REAR_VIEWS = new Set(['west', 'east', 'front_west', 'front_east', 'back_west', 'back_east', 'back']);
+
+export const BLOCK_META = {
+  identity: {
+    label: 'Identity & Stature',
+    dnaField: 'gender_presentation',
+    scopeBadge: '',
+    checkScope: () => ({ include: true }),
+  },
+  ancestry_complexion: {
+    label: 'Complexion',
+    dnaField: 'ancestry_complexion',
+    scopeBadge: '',
+    checkScope: () => ({ include: true }),
+  },
+  build: {
+    label: 'Build',
+    dnaField: 'build',
+    scopeBadge: '',
+    checkScope: () => ({ include: true }),
+  },
+  face_structure: {
+    label: 'Face',
+    dnaField: 'face_structure',
+    scopeBadge: 'Front/Side',
+    checkScope: (viewId) => (REAR_VIEWS.has(viewId)
+      ? { include: false, reason: 'rear view (face turned away)' }
+      : { include: true }),
+  },
+  eyes: {
+    label: 'Eyes & Brows',
+    dnaField: 'eyes',
+    scopeBadge: 'Front/Side',
+    checkScope: (viewId) => {
+      if (REAR_VIEWS.has(viewId)) return { include: false, reason: 'rear view (eyes not visible)' };
+      if (viewId === 'above') return { include: false, reason: 'overhead view (prevents upward eye-contact drift)' };
+      return { include: true };
+    },
+  },
+  nose_lips: {
+    label: 'Nose & Lips',
+    dnaField: 'nose_lips',
+    scopeBadge: 'Front/Side',
+    checkScope: (viewId) => (REAR_VIEWS.has(viewId)
+      ? { include: false, reason: 'rear view (face turned away)' }
+      : { include: true }),
+  },
+  distinctive_marks: {
+    label: 'Marks',
+    dnaField: 'distinctive_marks',
+    scopeBadge: '',
+    checkScope: () => ({ include: true }),
+  },
+  back_profile: {
+    label: 'Back & Profile',
+    dnaField: 'back_profile',
+    scopeBadge: 'Side/Rear',
+    checkScope: (viewId) => (SIDE_OR_REAR_VIEWS.has(viewId)
+      ? { include: true }
+      : { include: false, reason: 'front/pitch view (only active on profile & rear angles)' }),
+  },
+  hair: {
+    label: 'Hair',
+    dnaField: 'hair_style',
+    scopeBadge: 'Hair layers',
+    checkScope: (_viewId, layer) => (layer === 'bald_sculpt'
+      ? { include: false, reason: 'Bald Sculpt layer removes scalp hair' }
+      : { include: true }),
+  },
+  outfit: {
+    label: 'Wardrobe',
+    dnaField: 'outfit',
+    scopeBadge: 'Look/Clothed',
+    checkScope: (_viewId, layer) => (layer && layer !== 'clothed'
+      ? { include: false, reason: `${layer.replace('_', ' ')} layer replaces outfit` }
+      : { include: true }),
+  },
 };
 
 function recipePrefsKey(charId) {
@@ -104,16 +173,62 @@ export function extractTraitBlocks(proj) {
   return values;
 }
 
-export function assembleOrderedTraitProse(proj, prefs = null) {
-  if (!proj) return '';
+export function evaluateScopedTraits(proj, {
+  viewId = 'front',
+  layer = null,
+  prefs = null,
+} = {}) {
+  if (!proj) {
+    return { included: [], excluded: [], muted: [], prose: '', hasStructuredTraits: false };
+  }
   const p = prefs || loadRecipePrefs(proj.id);
   const vals = extractTraitBlocks(proj);
-  const parts = [];
+  const included = [];
+  const excluded = [];
+  const muted = [];
+  let filledCount = 0;
+
   for (const key of p.order) {
-    if (p.disabled.includes(key)) continue;
-    if (vals[key]) parts.push(vals[key]);
+    const val = vals[key];
+    if (!val) continue;
+    filledCount += 1;
+    const meta = BLOCK_META[key] || { label: key, dnaField: key, scopeBadge: '' };
+    if (p.disabled.includes(key)) {
+      muted.push({ key, label: meta.label, dnaField: meta.dnaField, value: val, reason: 'muted by you' });
+      continue;
+    }
+    const verdict = meta.checkScope ? meta.checkScope(viewId || 'front', layer) : { include: true };
+    if (!verdict.include) {
+      excluded.push({
+        key,
+        label: meta.label,
+        dnaField: meta.dnaField,
+        scopeBadge: meta.scopeBadge || '',
+        value: val,
+        reason: verdict.reason || 'not visible at this angle/layer',
+      });
+    } else {
+      included.push({
+        key,
+        label: meta.label,
+        dnaField: meta.dnaField,
+        scopeBadge: meta.scopeBadge || '',
+        value: val,
+      });
+    }
   }
-  return parts.join(', ');
+
+  return {
+    included,
+    excluded,
+    muted,
+    prose: included.map((item) => item.value).join(', '),
+    hasStructuredTraits: filledCount > 0,
+  };
+}
+
+export function assembleOrderedTraitProse(proj, prefs = null, { viewId = 'front', layer = null } = {}) {
+  return evaluateScopedTraits(proj, { viewId, layer, prefs }).prose;
 }
 
 export function detectPoisonBuzzwords(text) {
@@ -262,20 +377,29 @@ export function mountPromptRecipeBar({
       statusNote.textContent = `Freeform text overrides ${filledKeys.length} saved traits · Switch to Trait Recipe to re-enable blocks`;
     }
 
-    // Render reorderable trait chips + locked invariant pills
+    // Render reorderable trait chips + angle/layer scope cues + locked invariant pills
     const chipHtml = [];
     prefs.order.forEach((key) => {
       const val = vals[key];
       if (!val) return;
       const isOff = prefs.disabled.includes(key);
       const meta = BLOCK_META[key];
+      const frontScope = meta.checkScope ? meta.checkScope('front', null) : { include: true };
+      const isAngleScopedOutOnFront = !frontScope.include;
       const activePos = filledKeys.indexOf(key);
+      const tipPrefix = activeMode === 'override'
+        ? 'Currently bypassed by Freeform Override'
+        : (isOff
+          ? 'Muted — click to include'
+          : (isAngleScopedOutOnFront
+            ? `Scoped (${meta.scopeBadge}) — omitted on Front 0°, auto-included on profile & rear angles`
+            : `Active (${meta.scopeBadge || 'All views'}) — click to mute, or use arrows to reorder`));
       chipHtml.push(`
-        <div class="recipe-chip ${isOff ? 'is-off' : ''} ${activeMode === 'override' ? 'is-bypassed' : ''}"
+        <div class="recipe-chip ${isOff ? 'is-off' : ''} ${isAngleScopedOutOnFront ? 'is-scoped-standby' : ''} ${activeMode === 'override' ? 'is-bypassed' : ''}"
           data-trait-key="${key}"
-          data-tip="${activeMode === 'override' ? 'Currently bypassed by Freeform Override' : (isOff ? 'Muted — click to include in prompt' : 'Active — click to mute, or use arrows to reorder')}: ${escapeHtml(val)}">
+          data-tip="${escapeHtml(tipPrefix)}: ${escapeHtml(val)}">
           ${activePos > 0 ? `<button type="button" class="recipe-chip-move" data-move-key="${key}" data-dir="-1" aria-label="Move ${escapeHtml(meta.label)} earlier">◀</button>` : ''}
-          <span class="recipe-chip-k" data-toggle-key="${key}">${escapeHtml(meta.label)}</span>
+          <span class="recipe-chip-k" data-toggle-key="${key}">${escapeHtml(meta.label)}${meta.scopeBadge ? ` <small class="muted-xs">(${escapeHtml(meta.scopeBadge)})</small>` : ''}</span>
           <span class="recipe-chip-v" data-edit-field="${meta.dnaField}">${escapeHtml(val)}</span>
           ${activePos < filledKeys.length - 1 ? `<button type="button" class="recipe-chip-move" data-move-key="${key}" data-dir="1" aria-label="Move ${escapeHtml(meta.label)} later">▶</button>` : ''}
         </div>

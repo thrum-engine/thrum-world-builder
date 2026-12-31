@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import cv2
@@ -45,7 +46,13 @@ from .models import (
     infer_generation_layer,
     utc_now_iso,
 )
-from .prompt_engine import AVAILABLE_TOKENS, ReferenceBinding, compile_prompt
+from .prompt_engine import (
+    AVAILABLE_TOKENS,
+    ReferenceBinding,
+    compile_prompt,
+    effective_dna_with_look,
+    scope_dna_traits,
+)
 from .providers import (
     PROVIDERS,
     GenerationJobInput,
@@ -54,6 +61,7 @@ from .providers import (
     list_providers_info,
     update_provider_config,
 )
+from .gpu_guard import GpuGuard
 from .runpod_client import (
     BOOTSTRAP_STATE,
     TUNNEL_MANAGER,
@@ -63,19 +71,25 @@ from .runpod_client import (
     fetch_pod_logs,
     get_h3_gpu_telemetry,
     get_runpod_overview,
+    has_runpod_key,
     list_global_volumes,
     list_h3_gpu_catalog,
+    list_machines,
     list_runpod_pods,
     pod_lifecycle_action,
+    probe_pod_work,
     reset_h3_vram,
     start_h3_bootstrap,
     update_pod_lease,
 )
 from .reference_audit import audit_project_turnaround, audit_view_image
+from .sheet_routes import add_sheet_routes
+from .sheet_studio import Sheets
 from .storage import (
     PlaygroundStore,
     list_available_guides,
     load_custom_provider_configs,
+    pictures_sent,
     resolve_guide_mask_path,
     resolve_guide_path,
 )
@@ -149,6 +163,11 @@ class CompilePromptRequest(BaseModel):
     look_id: str | None = None
     pose_preset: str | None = None
     coverage_mode: str | None = None
+    layer: str | None = None
+    parent_id: str | None = None
+    face_crop_relpath: str | None = None
+    include_face_crop: bool = True
+    back_profile_note: str | None = None
     custom_positive: str | None = None
     custom_negative: str | None = None
     retry_note: str = ""
@@ -182,6 +201,8 @@ class GenerateRequest(BaseModel):
     layer: str | None = None  # clothed | studio_grey | bare | bald_sculpt
     back_profile_note: str | None = None
     face_crop_relpath: str | None = None
+    include_face_crop: bool = True
+    reference_ids_override: list[str] | None = None
     extra_params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -197,6 +218,9 @@ class CandidatePeelRequest(BaseModel):
     quality_tier: str = "draft"
     provider_id: str | None = None
     pose_preset: str | None = None
+    custom_positive: str | None = None
+    use_parent_ref: bool = True
+    include_face_crop: bool = True
     retry_note: str = ""
 
 
@@ -205,6 +229,9 @@ class CandidateAngleRequest(BaseModel):
     layer: str | None = None
     quality_tier: str = "draft"
     provider_id: str | None = None
+    custom_positive: str | None = None
+    use_parent_ref: bool = True
+    include_face_crop: bool = True
     back_profile_note: str | None = None
     retry_note: str = ""
 
@@ -214,11 +241,20 @@ class CandidatePromoteRequest(BaseModel):
     view: str = "front"
     layer: str | None = None
     provider_id: str | None = None
+    custom_positive: str | None = None
+    use_parent_ref: bool = True
+    include_face_crop: bool = False
     retry_note: str = ""
 
 
 class CandidateLockRequest(BaseModel):
     layer: str | None = None
+
+
+class CandidatePromotionReviewRequest(BaseModel):
+    view: str = "front"
+    layer: str = "bare"
+    decision: str = Field(..., pattern="^(accept|reject)$")
 
 
 class GenerationPatchRequest(BaseModel):
@@ -509,7 +545,7 @@ def resolve_reference_bindings(
 # ---------- App Factory ----------
 
 
-def create_app(store: PlaygroundStore | None = None) -> FastAPI:
+def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = None) -> FastAPI:
     pg_store = store or PlaygroundStore()
     app = FastAPI(title="Thrum Character Creation Playground", version="1.0.0")
     app.add_middleware(
@@ -530,96 +566,33 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     job_cancel_flags: set[str] = set()
     diagnostics: deque[dict[str, Any]] = deque(maxlen=40)
     queue_persist_path = pg_store.root / "_render_queue.json"
-    gpu_guard_path = pg_store.root / "_gpu_guard.json"
 
-    def _load_gpu_guard() -> dict[str, Any]:
-        defaults: dict[str, Any] = {
-            "idle_timeout_min": 15,  # 0 = disabled
-            "idle_action": "terminate",  # terminate | stop
-            "hard_cutoff_min": 120,  # default server-side stopAt when launching
-        }
-        if gpu_guard_path.is_file():
-            try:
-                raw = json.loads(gpu_guard_path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    defaults.update({k: raw[k] for k in defaults if k in raw})
-            except Exception:
-                pass
-        return defaults
-
-    gpu_guard_cfg: dict[str, Any] = _load_gpu_guard()
-    gpu_last_activity_mono: list[float] = [time.monotonic()]
-    gpu_last_activity_iso: list[str] = [utc_now_iso()]
-
-    def _touch_gpu_activity() -> None:
+    def _pods_in_use() -> list[str]:
+        """The pods the Playground itself is using: the one that renders its jobs, and one that is being set up."""
+        boot = BOOTSTRAP_STATE.snapshot()
+        used = [boot.get("pod_id")] if boot.get("active") else []
         with jobs_lock:
-            gpu_last_activity_mono[0] = time.monotonic()
-            gpu_last_activity_iso[0] = utc_now_iso()
+            if any(st.get("status") in ("running", "queued") for st in jobs.values()):
+                used.append(TUNNEL_MANAGER.pod_id)
+        return [p for p in used if p]
 
-    def _has_active_gpu_work() -> bool:
-        with jobs_lock:
-            return any(st.get("status") in ("running", "queued") for st in jobs.values())
+    gpu_guard = GpuGuard(
+        pg_store.root / "_gpu_guard.json",
+        machines=list_machines,
+        probe=probe_pod_work,
+        end=pod_lifecycle_action,
+        note=lambda severity, summary, code: _record_diag("gpu", severity, summary, code=code),
+        in_use=_pods_in_use,
+    )
 
     def _auto_shutoff_snapshot() -> dict[str, Any]:
-        with jobs_lock:
-            cfg = dict(gpu_guard_cfg)
-            last_m = gpu_last_activity_mono[0]
-            last_iso = gpu_last_activity_iso[0]
-            busy = any(st.get("status") in ("running", "queued") for st in jobs.values())
-        idle_s = 0 if busy else int(max(0.0, time.monotonic() - last_m))
-        idle_min_cfg = int(cfg.get("idle_timeout_min") or 0)
-        idle_rem_s = max(0, idle_min_cfg * 60 - idle_s) if idle_min_cfg > 0 else None
-        return {
-            "idle_timeout_min": idle_min_cfg,
-            "idle_action": cfg.get("idle_action", "terminate"),
-            "hard_cutoff_min": int(cfg.get("hard_cutoff_min") or 120),
-            "idle_seconds": idle_s,
-            "idle_remaining_s": idle_rem_s,
-            "idle_remaining_min": round(idle_rem_s / 60.0, 1) if idle_rem_s is not None else None,
-            "busy": busy,
-            "last_activity_at": last_iso,
-        }
-
-    def _idle_gpu_watchdog() -> None:
-        """Shut down idle RunPod GPUs automatically after configured inactivity window."""
-        while True:
-            time.sleep(20)
-            if os.getenv("THRUM_OFFLINE") == "1":
-                continue
-            try:
-                snap = _auto_shutoff_snapshot()
-                if snap["idle_timeout_min"] <= 0 or snap["busy"]:
-                    continue
-                if BOOTSTRAP_STATE.snapshot().get("active"):
-                    _touch_gpu_activity()
-                    continue
-                if snap["idle_remaining_s"] is None or snap["idle_remaining_s"] > 0:
-                    continue
-                # Idle threshold reached — check if any RunPod pod is actually running
-                pods_info = list_runpod_pods()
-                running = [p for p in (pods_info.get("pods") or []) if p.get("status") == "RUNNING"]
-                if not running:
-                    continue
-                act = "stop" if snap["idle_action"] == "stop" else "terminate"
-                for p in running:
-                    try:
-                        pod_lifecycle_action(p["id"], act)
-                        verb = "Paused" if act == "stop" else "Shut down"
-                        _record_diag(
-                            "gpu",
-                            "warn",
-                            f"Idle auto-shutoff ({snap['idle_timeout_min']}m unused): {verb} {p.get('gpu', 'GPU')} ({p['name']})",
-                            code="idle_auto_shutoff",
-                        )
-                    except Exception as exc:
-                        _record_diag("gpu", "error", f"Idle auto-shutoff failed for {p['id']}: {exc}", code="idle_shutoff_failed")
-                TUNNEL_MANAGER.disconnect()
-                _touch_gpu_activity()
-            except Exception:
-                pass
+        snap = gpu_guard.snapshot(TUNNEL_MANAGER.pod_id)
+        snap["busy"] = snap["busy"] or bool(_pods_in_use())
+        return snap
 
     if os.getenv("THRUM_OFFLINE") != "1":
-        threading.Thread(target=_idle_gpu_watchdog, name="thrum-gpu-watchdog", daemon=True).start()
+        ready = lambda: os.getenv("THRUM_OFFLINE") != "1" and has_runpod_key()
+        threading.Thread(target=gpu_guard.run, args=(ready,), name="thrum-gpu-guard", daemon=True).start()
 
     def _persist_queue_locked() -> None:
         """Persist unfinished queued/running generation jobs so hot-reloads never drop renders."""
@@ -693,8 +666,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             if persist_spec is not None:
                 job_specs[job_id] = persist_spec
             pending_queue.append(job_id)
-            gpu_last_activity_mono[0] = time.monotonic()
-            gpu_last_activity_iso[0] = utc_now_iso()
+            if TUNNEL_MANAGER.pod_id:
+                gpu_guard.touch(TUNNEL_MANAGER.pod_id)
             _persist_queue_locked()
             snap = _snapshot_job_locked(job_id)
             queue_cv.notify()
@@ -715,19 +688,6 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             out["queue_position"] = None
         out["cancellable"] = st.get("status") in ("queued", "running")
         return out
-
-    def _interrupt_comfy_if_h3(provider_id: str) -> None:
-        if provider_id != "minimax_h3":
-            return
-        ep = _resolve_h3_endpoint()
-        if not ep:
-            return
-        try:
-            import requests
-
-            requests.post(f"{ep.rstrip('/')}/interrupt", timeout=3)
-        except Exception:
-            pass
 
     def _record_diag(
         source: str,
@@ -1196,11 +1156,18 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
     @app.post("/api/projects/{char_id}/compile-prompt")
     def compile_prompt_preview(char_id: str, body: CompilePromptRequest):
         proj = pg_store.load(char_id)
+        if body.back_profile_note is not None and body.back_profile_note.strip():
+            proj.dna.back_profile = body.back_profile_note.strip()
         pid = body.provider_id or proj.active_provider
         prov = PROVIDERS.get(pid)
         if not prov:
             raise HTTPException(status_code=400, detail=f"Unknown provider '{pid}'")
         caps = prov.capabilities()
+        face_crop_path: Path | None = None
+        if body.include_face_crop and body.face_crop_relpath:
+            fp = pg_store.resolve_asset_path(char_id, body.face_crop_relpath)
+            if fp.is_file():
+                face_crop_path = fp
         bindings, _, guide_used = resolve_reference_bindings(
             pg_store,
             proj,
@@ -1210,6 +1177,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             pose_preset=body.pose_preset or ("portrait_bust" if body.framing == "portrait" else proj.active_pose),
             guide_style=proj.guide_style,
             use_pose_guide=(body.stage == "turnaround" or body.use_pose_guide) and body.framing != "portrait",
+            parent_id=body.parent_id,
+            face_crop_path=face_crop_path,
         )
         compiled = compile_prompt(
             proj,
@@ -1220,6 +1189,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             look_id=body.look_id,
             pose_preset=body.pose_preset,
             coverage_mode=body.coverage_mode,
+            layer=body.layer,
             custom_positive=body.custom_positive,
             custom_negative=body.custom_negative,
             retry_note=body.retry_note,
@@ -1227,11 +1197,21 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             supports_native_negative=caps.supports_negative_prompt,
             include_studio_wear=body.include_studio_wear,
         )
+        use_look = None
+        if body.stage == "wardrobe":
+            use_look = next((lk for lk in proj.looks if lk.id == (body.look_id or proj.active_look_id)), None)
+        scoped = scope_dna_traits(
+            effective_dna_with_look(proj.dna, use_look),
+            view_id=body.view_id,
+            layer=body.layer,
+            coverage_mode=body.coverage_mode,
+        )
         return {
             "positive": compiled.positive,
             "negative": compiled.negative,
             "provider_style": compiled.provider_style,
             "variables": compiled.variables,
+            "scoped_traits": scoped,
             "reference_bindings": compiled.reference_bindings,
             "guide_used": guide_used,
             "warnings": compiled.warnings,
@@ -1330,8 +1310,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             else:
                 vid = requested_views[0]
                 if body.dual_grey_and_nude and body.framing == "full_body" and body.stage in ("explore", "confirm"):
-                    # Group All Grey first, THEN All Bare with identical matched seeds & pair_id!
-                    # Avoids swapping Qwen3-VL in/out of VRAM on every image (saves ~15s per image).
+                    # Group All Bare first (canonical source), THEN All Studio Grey derived FROM each Bare render!
+                    # Bare is always created first so Studio Grey uses Bare as <Picture 1> and keeps the exact same face, hair, and build.
                     pair_seeds = [
                         (int(base_seed) + i if seed_locked else random.randint(100000, 999999999))
                         for i in range(body.count)
@@ -1339,9 +1319,9 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     pair_ids = [f"pair-{secrets.token_hex(4)}" for _ in range(body.count)]
                     tasks = []
                     for i in range(body.count):
-                        tasks.append((vid, i, "minimal_neutral_cover", pair_seeds[i], pair_ids[i]))
-                    for i in range(body.count):
                         tasks.append((vid, i, "unobstructed_anatomy", pair_seeds[i], pair_ids[i]))
+                    for i in range(body.count):
+                        tasks.append((vid, i, "minimal_neutral_cover", pair_seeds[i], pair_ids[i]))
                 else:
                     tasks = [(vid, i, None, None, body.pair_id) for i in range(body.count)]
 
@@ -1444,23 +1424,29 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     if body.back_profile_note is not None and body.back_profile_note.strip():
                         cur_proj.dna.back_profile = body.back_profile_note.strip()
 
+                    if body.reference_ids_override is not None:
+                        allowed = set(body.reference_ids_override)
+                        for r in cur_proj.references:
+                            r.enabled = r.id in allowed
+
                     face_crop_path: Path | None = None
-                    if body.face_crop_relpath:
-                        fp = pg_store.resolve_asset_path(char_id, body.face_crop_relpath)
-                        if fp.is_file():
-                            face_crop_path = fp
-                    elif body.candidate_id:
-                        cand_ref = next((c for c in cur_proj.candidates if c.id == body.candidate_id), None)
-                        if cand_ref:
-                            chosen_crop = (
-                                cand_ref.bald_face_crop_relpath
-                                if body.layer == "bald_sculpt" and cand_ref.bald_face_crop_relpath
-                                else cand_ref.face_crop_relpath
-                            )
-                            if chosen_crop:
-                                fp = pg_store.resolve_asset_path(char_id, chosen_crop)
-                                if fp.is_file():
-                                    face_crop_path = fp
+                    if body.include_face_crop:
+                        if body.face_crop_relpath:
+                            fp = pg_store.resolve_asset_path(char_id, body.face_crop_relpath)
+                            if fp.is_file():
+                                face_crop_path = fp
+                        elif body.candidate_id:
+                            cand_ref = next((c for c in cur_proj.candidates if c.id == body.candidate_id), None)
+                            if cand_ref:
+                                chosen_crop = (
+                                    cand_ref.bald_face_crop_relpath
+                                    if body.layer == "bald_sculpt" and cand_ref.bald_face_crop_relpath
+                                    else cand_ref.face_crop_relpath
+                                )
+                                if chosen_crop:
+                                    fp = pg_store.resolve_asset_path(char_id, chosen_crop)
+                                    if fp.is_file():
+                                        face_crop_path = fp
                     if item_seed is not None:
                         run_seed = int(item_seed)
                     elif seed_locked:
@@ -1483,6 +1469,25 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     )
                     guide_style = body.guide_style or cur_proj.guide_style
 
+                    # When generating the Studio Grey half of a Bare+Grey pair, anchor it directly to its Bare twin
+                    # so Studio Grey always keeps the exact same face, hair, pose, and build as Bare.
+                    effective_parent_id = body.parent_id
+                    if task_cov_override == "minimal_neutral_cover" and item_pair_id:
+                        bare_twin = next(
+                            (
+                                g
+                                for g in reversed(cur_proj.generations)
+                                if g.pair_id == item_pair_id and g.coverage_mode == "unobstructed_anatomy"
+                            ),
+                            None,
+                        )
+                        if bare_twin is not None:
+                            effective_parent_id = bare_twin.id
+                            if face_crop_path is None and body.include_face_crop and bare_twin.face_crop_relpath:
+                                fp = pg_store.resolve_asset_path(char_id, bare_twin.face_crop_relpath)
+                                if fp.is_file():
+                                    face_crop_path = fp
+
                     bindings, ref_paths, guide_used = resolve_reference_bindings(
                         pg_store,
                         cur_proj,
@@ -1492,7 +1497,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         pose_preset=pose_preset,
                         guide_style=guide_style,
                         use_pose_guide=(body.stage == "turnaround" or body.use_pose_guide) and body.framing != "portrait",
-                        parent_id=body.parent_id,
+                        parent_id=effective_parent_id,
                         face_crop_path=face_crop_path,
                     )
 
@@ -1505,6 +1510,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         look_id=body.look_id,
                         pose_preset=pose_preset,
                         coverage_mode=coverage_mode,
+                        layer=body.layer,
                         custom_positive=body.custom_positive,
                         custom_negative=body.custom_negative,
                         retry_note=body.retry_note,
@@ -1530,7 +1536,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                             reference_paths=ref_paths,
                             reference_roles=[b.role for b in bindings],
                             dna_summary=cur_proj.dna.to_dict(),
-                            extra_params=body.extra_params,
+                            extra_params={**body.extra_params, "stop": lambda _jid=job_id: _jid in job_cancel_flags},
                             progress_cb=lambda msg, _jid=job_id: _update_job(_jid, progress_detail=msg),
                         ),
                         prov_cfg,
@@ -1598,13 +1604,14 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                         coverage_mode=coverage_mode,
                         look_id=body.look_id or cur_proj.active_look_id,
                         reference_ids=[r.id for r in cur_proj.references if r.enabled],
+                        drawn_with=pictures_sent({"reference_bindings": compiled.reference_bindings}),
                         guide_used=guide_used,
                         image_relpath=relpath,
                         sha256=digest,
                         duration_s=out.duration_s,
                         pinned_turnaround=(body.stage == "turnaround" and not body.candidate_id),
                         qc=qc_info,
-                        parent_id=body.parent_id,
+                        parent_id=effective_parent_id,
                         pair_id=item_pair_id,
                         candidate_id=body.candidate_id,
                         layer=body.layer,
@@ -1657,11 +1664,31 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                             rec.candidate_id = target_cand.id
                             slot_view = view_id or "front"
                             slot_layer = rec.layer or "studio_grey"
-                            target_cand.slots.setdefault(slot_view, {})[slot_layer] = rec.id
+                            v_slots = target_cand.slots.setdefault(slot_view, {})
+                            prev_slot_gid = v_slots.get(slot_layer)
+                            v_slots[slot_layer] = rec.id
+                            promo_key = f"{slot_view}:{slot_layer}"
+                            if (
+                                body.stage == "confirm"
+                                and body.quality_tier in ("confirm", "master")
+                                and prev_slot_gid
+                                and prev_slot_gid != rec.id
+                            ):
+                                # Stepping up resolution can materially alter face, pose, or build:
+                                # keep the previous version on record so the user can review and accept or revert.
+                                existing_pending = target_cand.pending_promotions.get(promo_key)
+                                base_prev_gid = existing_pending.get("prev_id") if existing_pending else prev_slot_gid
+                                target_cand.pending_promotions[promo_key] = {
+                                    "new_id": rec.id,
+                                    "prev_id": base_prev_gid or prev_slot_gid,
+                                    "tier": body.quality_tier,
+                                }
                             if extracted_face_crop:
                                 if slot_layer == "bald_sculpt":
                                     target_cand.bald_face_crop_relpath = extracted_face_crop
-                                elif not target_cand.face_crop_relpath or body.quality_tier in ("confirm", "master"):
+                                elif not target_cand.face_crop_relpath or (
+                                    body.quality_tier in ("confirm", "master") and promo_key not in target_cand.pending_promotions
+                                ):
                                     target_cand.face_crop_relpath = extracted_face_crop
 
                         pg_store.save(fresh_proj)
@@ -1741,8 +1768,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     st["status"] = "error"
                     st["progress_detail"] = f"Finished with {len(st['errors'])} error(s)"
                 job_specs.pop(job_id, None)
-                gpu_last_activity_mono[0] = time.monotonic()
-                gpu_last_activity_iso[0] = utc_now_iso()
+                if TUNNEL_MANAGER.pod_id:
+                    gpu_guard.touch(TUNNEL_MANAGER.pod_id)
                 _persist_queue_locked()
 
         return _enqueue_job(
@@ -1791,6 +1818,8 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             include_studio_wear=(target_cov == "minimal_neutral_cover"),
             custom_positive=rec.prompt or proj.positive_template,
             custom_negative=rec.negative_prompt or proj.negative_prompt,
+            parent_id=rec.id,
+            face_crop_relpath=rec.face_crop_relpath,
             pair_id=pid,
         )
         snap = _submit_generation_job(char_id, req)
@@ -1904,14 +1933,14 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
         anchor_order = {
             "bald_sculpt": ("bare", "studio_grey", "clothed"),
             "bare": ("studio_grey", "clothed", "bald_sculpt"),
-            "studio_grey": ("clothed", "bare", "bald_sculpt"),
-            "clothed": ("studio_grey", "bare", "bald_sculpt"),
+            "studio_grey": ("bare", "clothed", "bald_sculpt"),
+            "clothed": ("bare", "studio_grey", "bald_sculpt"),
         }[body.target_layer]
         anchor = _find_candidate_anchor(proj, cand, preferred_view=body.view, preferred_layers=anchor_order)
         if not anchor:
             raise HTTPException(status_code=400, detail="Candidate has no anchor generation to peel from")
 
-        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor) if body.include_face_crop else None
         layer_to_cov = {
             "clothed": "clothed_turnaround",
             "studio_grey": "minimal_neutral_cover",
@@ -1939,14 +1968,15 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             coverage_mode=layer_to_cov[body.target_layer],
             use_pose_guide=False,
             include_studio_wear=(body.target_layer == "studio_grey"),
-            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
+            custom_positive=(body.custom_positive if body.custom_positive is not None else (anchor.prompt or cand.prompt_snapshot or proj.positive_template)),
             custom_negative=proj.negative_prompt,
             retry_note=note,
-            parent_id=anchor.id,
+            parent_id=anchor.id if body.use_parent_ref else None,
             candidate_id=cand.id,
             layer=body.target_layer,
             back_profile_note=cand.back_profile_note or proj.dna.back_profile,
             face_crop_relpath=crop_rel,
+            include_face_crop=body.include_face_crop,
         )
         snap = _submit_generation_job(char_id, req)
         return {"job": snap, "candidate_id": cand.id, "target_layer": body.target_layer}
@@ -1987,7 +2017,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
         if not anchor:
             raise HTTPException(status_code=400, detail="Candidate has no Front anchor generation")
 
-        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor) if body.include_face_crop else None
         layer_to_cov = {
             "clothed": "clothed_turnaround",
             "studio_grey": "minimal_neutral_cover",
@@ -2009,14 +2039,15 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             coverage_mode=layer_to_cov.get(target_layer, "minimal_neutral_cover"),
             use_pose_guide=False,
             include_studio_wear=(target_layer == "studio_grey"),
-            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
+            custom_positive=(body.custom_positive if body.custom_positive is not None else (anchor.prompt or cand.prompt_snapshot or proj.positive_template)),
             custom_negative=proj.negative_prompt,
             retry_note=body.retry_note,
-            parent_id=anchor.id,
+            parent_id=anchor.id if body.use_parent_ref else None,
             candidate_id=cand.id,
             layer=target_layer,
             back_profile_note=cand.back_profile_note or proj.dna.back_profile,
             face_crop_relpath=crop_rel,
+            include_face_crop=body.include_face_crop,
         )
         snap = _submit_generation_job(char_id, req)
         return {"job": snap, "candidate_id": cand.id, "view": body.view, "layer": target_layer}
@@ -2036,11 +2067,11 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
         anchor = _find_candidate_anchor(proj, cand, preferred_view=body.view, preferred_layers=(target_layer, "bare", "studio_grey", "clothed", "bald_sculpt"))
         if not anchor:
             raise HTTPException(status_code=400, detail="Candidate has no generation to promote")
-        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor)
+        crop_rel = _ensure_candidate_face_crop(proj, cand, anchor) if body.include_face_crop else None
         req = GenerateRequest(
             stage="confirm",
-            framing="full_body",
-            views=[body.view or "front"],
+            framing=anchor.framing or "full_body",
+            views=[body.view or anchor.view or "front"],
             count=1,
             quality_tier=body.quality_tier,
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
@@ -2049,19 +2080,63 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             seed_mode="same",
             pose_preset=anchor.pose_preset or proj.active_pose,
             coverage_mode=anchor.coverage_mode,
-            use_pose_guide=False,
+            use_pose_guide=bool(anchor.guide_used),
             include_studio_wear=(target_layer == "studio_grey"),
-            custom_positive=cand.prompt_snapshot or anchor.prompt or proj.positive_template,
-            custom_negative=proj.negative_prompt,
+            custom_positive=(body.custom_positive if body.custom_positive is not None else (anchor.prompt or cand.prompt_snapshot or proj.positive_template)),
+            custom_negative=anchor.negative_prompt or proj.negative_prompt,
             retry_note=body.retry_note,
-            parent_id=anchor.id,
+            parent_id=anchor.id if body.use_parent_ref else anchor.parent_id,
             candidate_id=cand.id,
             layer=target_layer,
             back_profile_note=cand.back_profile_note or proj.dna.back_profile,
             face_crop_relpath=crop_rel,
+            include_face_crop=body.include_face_crop,
+            reference_ids_override=list(anchor.reference_ids) if not body.use_parent_ref and anchor.reference_ids is not None else None,
         )
         snap = _submit_generation_job(char_id, req)
         return {"job": snap, "candidate_id": cand.id, "quality_tier": body.quality_tier}
+
+    @app.post("/api/projects/{char_id}/candidates/{cand_id}/review-promotion")
+    def review_candidate_promotion(char_id: str, cand_id: str, body: CandidatePromotionReviewRequest):
+        """Accept a stepped-up high-res promotion or revert the slot back to the previous lower-res image."""
+        with project_write_lock:
+            proj = pg_store.load(char_id)
+            proj.ensure_candidates()
+            cand = next((c for c in proj.candidates if c.id == cand_id), None)
+            if not cand:
+                raise HTTPException(status_code=404, detail="Candidate not found")
+
+            promo_key = f"{body.view}:{body.layer}"
+            pending = cand.pending_promotions.get(promo_key)
+            if not pending:
+                raise HTTPException(status_code=404, detail="No pending high-res promotion to review on this layer")
+
+            gen_by_id = {g.id: g for g in proj.generations}
+            new_id = pending.get("new_id", "")
+            prev_id = pending.get("prev_id", "")
+            v_slots = cand.slots.setdefault(body.view, {})
+
+            if body.decision == "accept":
+                if new_id in gen_by_id:
+                    v_slots[body.layer] = new_id
+                    new_rec = gen_by_id[new_id]
+                    if body.view == "front" and body.layer == "bare":
+                        crop_rel = _ensure_candidate_face_crop(proj, cand, new_rec)
+                        if crop_rel:
+                            cand.face_crop_relpath = crop_rel
+                        if proj.locked_candidate_id == cand.id:
+                            proj.hero_front_id = new_id
+                            new_rec.starred = True
+                            if crop_rel and not cand.bald_face_crop_relpath:
+                                proj.sculpt_face_crop_relpath = crop_rel
+                cand.pending_promotions.pop(promo_key, None)
+            else:
+                if prev_id in gen_by_id:
+                    v_slots[body.layer] = prev_id
+                cand.pending_promotions.pop(promo_key, None)
+
+            pg_store.save(proj)
+            return {"decision": body.decision, "slot": promo_key, "project": proj.to_dict()}
 
     @app.post("/api/projects/{char_id}/candidates/{cand_id}/lock")
     def lock_candidate_identity(char_id: str, cand_id: str, body: CandidateLockRequest | None = None):
@@ -2073,6 +2148,21 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             if not cand:
                 raise HTTPException(status_code=404, detail="Candidate not found")
 
+            if cand.pending_promotions.get("front:bare"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Review and confirm (or revert) the new high-res Bare render before locking identity.",
+                )
+
+            bare_front_gid = (cand.slots.get("front") or {}).get("bare")
+            gen_by_id = {g.id: g for g in proj.generations}
+            bare_front = gen_by_id.get(bare_front_gid or "")
+            if not bare_front or infer_generation_layer(bare_front) != "bare":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Generate and validate a Bare front render for this candidate before locking identity. Bare is required as the canonical reference for sheets, normals, depth, and skin.",
+                )
+
             for other in proj.candidates:
                 if other.status == "locked" and other.id != cand_id:
                     other.status = "shortlisted"
@@ -2083,21 +2173,14 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
             if cand.back_profile_note:
                 proj.dna.back_profile = cand.back_profile_note
 
-            pref_layer = (body.layer if body else None) or None
-            pref_order = (
-                (pref_layer, "bare", "bald_sculpt", "studio_grey", "clothed")
-                if pref_layer
-                else ("bare", "bald_sculpt", "studio_grey", "clothed")
-            )
-            hero = _find_candidate_anchor(proj, cand, preferred_view="front", preferred_layers=pref_order)
-            if hero:
-                proj.hero_front_id = hero.id
-                hero.starred = True
-                crop_rel = _ensure_candidate_face_crop(proj, cand, hero)
-                if cand.bald_face_crop_relpath:
-                    proj.sculpt_face_crop_relpath = cand.bald_face_crop_relpath
-                elif crop_rel:
-                    proj.sculpt_face_crop_relpath = crop_rel
+            hero = bare_front
+            proj.hero_front_id = hero.id
+            hero.starred = True
+            crop_rel = _ensure_candidate_face_crop(proj, cand, hero)
+            if cand.bald_face_crop_relpath:
+                proj.sculpt_face_crop_relpath = cand.bald_face_crop_relpath
+            elif crop_rel:
+                proj.sculpt_face_crop_relpath = crop_rel
 
             # Auto-seed Signature Look #1 if the candidate has a clothed front render
             clothed_gid = (cand.slots.get("front") or {}).get("clothed")
@@ -2229,7 +2312,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     @app.delete("/api/jobs/{job_id}")
     def cancel_job(job_id: str):
-        prov_to_interrupt = None
+        """A job that waits is dropped. One that runs is told to stop, and its provider then ends its own picture on the card, never somebody else's."""
         with queue_cv:
             st = jobs.get(job_id)
             if not st:
@@ -2251,10 +2334,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                     if it["status"] == "queued":
                         it["status"] = "cancelled"
                 st["progress_detail"] = "Cancelling…"
-                prov_to_interrupt = st.get("provider")
             snap = _snapshot_job_locked(job_id)
-        if prov_to_interrupt:
-            _interrupt_comfy_if_h3(prov_to_interrupt)
         return {"job": snap}
 
     @app.post("/api/jobs/clear")
@@ -2428,6 +2508,39 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
         snap = _enqueue_job(job_id, job_state, _worker)
         return {"job": snap}
 
+    # ---------- Character sheets ----------
+
+    card_seen: dict[str, Any] = {}
+
+    def _card_in_use() -> tuple[str, float]:
+        """The rented machine the studio draws on, and what it costs an hour."""
+        pod_id = TUNNEL_MANAGER.pod_id or ""
+        if not pod_id or os.getenv("THRUM_OFFLINE") == "1":
+            return "", 0.0
+        if card_seen.get("id") != pod_id or time.monotonic() - card_seen.get("at", 0) > 60:
+            try:
+                pod = next((p for p in list_runpod_pods().get("pods") or [] if p.get("id") == pod_id), None)
+            except Exception:
+                return pod_id, 0.0
+            card_seen.update(id=pod_id, at=time.monotonic(), found=(pod_id, float(pod.get("cost_per_hr") or 0)) if pod and pod.get("status") == "RUNNING" else ("", 0.0))
+        return card_seen["found"]
+
+    add_sheet_routes(
+        app,
+        SimpleNamespace(
+            store=pg_store,
+            jobs=jobs,
+            lock=jobs_lock,
+            enqueue=_enqueue_job,
+            cancelled=lambda job_id: job_id in job_cancel_flags,
+            diag=_record_diag,
+            pod=_card_in_use,
+            free_card=lambda: reset_h3_vram(_resolve_h3_endpoint(), interrupt=False),
+            card_draws=lambda: any((t := get_h3_gpu_telemetry(_resolve_h3_endpoint())).get(k) for k in ("queue_running", "queue_pending")),
+        ),
+        sheets,
+    )
+
     # ---------- Pre-Sculpt Reference Audit & Gated Handoff ----------
 
     @app.get("/api/projects/{char_id}/audit")
@@ -2504,22 +2617,18 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
 
     @app.put("/api/runpod/auto-shutoff")
     def put_auto_shutoff(body: dict[str, Any]):
-        with jobs_lock:
-            if "idle_timeout_min" in body:
-                v = int(body["idle_timeout_min"] or 0)
-                gpu_guard_cfg["idle_timeout_min"] = 0 if v <= 0 else max(3, min(180, v))
-            if "idle_action" in body and body["idle_action"] in ("terminate", "stop"):
-                gpu_guard_cfg["idle_action"] = body["idle_action"]
-            if "hard_cutoff_min" in body and body["hard_cutoff_min"] is not None:
-                gpu_guard_cfg["hard_cutoff_min"] = max(15, min(360, int(body["hard_cutoff_min"])))
-            gpu_last_activity_mono[0] = time.monotonic()
-            gpu_last_activity_iso[0] = utc_now_iso()
-            atomic_write_json(gpu_guard_path, gpu_guard_cfg)
+        try:
+            gpu_guard.update(body)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"That setting makes no sense: {exc}")
         return _auto_shutoff_snapshot()
 
     @app.post("/api/runpod/keep-alive")
-    def keep_alive_gpu():
-        _touch_gpu_activity()
+    def keep_alive_gpu(pod_id: str | None = None):
+        """Start the idle time of one pod again: `pod_id`, or else the one the Playground is connected to. Never of all, or one
+        program that calls this now and then would keep everybody's forgotten machines running."""
+        if pod_id or TUNNEL_MANAGER.pod_id:
+            gpu_guard.touch(pod_id or TUNNEL_MANAGER.pod_id)
         return _auto_shutoff_snapshot()
 
     @app.get("/api/diagnostics")
@@ -2664,6 +2773,7 @@ def create_app(store: PlaygroundStore | None = None) -> FastAPI:
                 p for p in pods
                 if "start" in (p.get("actions") or []) and (int(p.get("gpu_memory_gb") or 0) >= min_vram)
             ]
+            stopped_pods.sort(key=lambda p: float(p.get("cost_per_hr") or 99))  # the cheapest that is large enough, not whichever is listed first
             target_pod = None
             action_taken = "launched"
             fallback_note = ""

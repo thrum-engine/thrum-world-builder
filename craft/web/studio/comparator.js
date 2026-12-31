@@ -119,7 +119,7 @@ export function createComparator(mountEl, {
         </div>
         <div class="empty-inline" data-p1-empty hidden>Select a render to inspect or compare.</div>
         <div class="p1-foot-hud">
-          <span class="canvas-hud" data-p1-meta>Hold Space to peek baseline · Pinch or scroll to zoom</span>
+          <span class="canvas-hud" data-p1-meta>Hold Space to peek baseline · Two-finger swipe to pan · Pinch to zoom</span>
           <div style="display:flex;gap:6px;" data-p1-winner-mount></div>
         </div>
       </div>
@@ -295,7 +295,7 @@ export function createComparator(mountEl, {
       const only = st.itemB || st.itemA;
       hudEl.className = 'p1-hud-pill is-b';
       hudEl.textContent = only?.label || 'Active Take';
-      metaEl.textContent = only?.sub || 'Single view · Scroll or pinch to zoom · Double-click to inspect 1:1';
+      metaEl.textContent = only?.sub || 'Two-finger swipe or drag to pan · Pinch (or ⌘/⌥ + scroll) to zoom · Double-click 2.5×';
       return;
     }
 
@@ -501,26 +501,75 @@ export function createComparator(mountEl, {
     });
   }
 
-  // Pointer-anchored zoom & pan
-  stageEl.addEventListener('wheel', (e) => {
-    e.preventDefault();
+  function syncCropButtons() {
+    for (const b of root.querySelectorAll('[data-p1-crop]')) {
+      b.classList.toggle('active', Boolean(st.activeCrop) && b.dataset.p1Crop === st.activeCrop);
+    }
+  }
+
+  function zoomAt(targetZoom, clientX, clientY) {
     const rect = stageEl.getBoundingClientRect();
-    const cx = e.clientX - (rect.left + rect.width / 2);
-    const cy = e.clientY - (rect.top + rect.height / 2);
+    const cx = clientX - (rect.left + rect.width / 2);
+    const cy = clientY - (rect.top + rect.height / 2);
     const prevZ = st.zoom;
-    const factor = Math.exp(-e.deltaY * (e.ctrlKey || e.metaKey ? 0.01 : 0.0025));
-    const nextZ = Math.min(8, Math.max(1, prevZ * factor));
+    const nextZ = Math.min(8, Math.max(1, targetZoom));
     if (nextZ <= 1.01) {
       st.zoom = 1;
       st.panX = 0;
       st.panY = 0;
+      st.activeCrop = 'full';
     } else {
       const ratio = nextZ / prevZ;
       st.panX = cx - ratio * (cx - st.panX);
       st.panY = cy - ratio * (cy - st.panY);
       st.zoom = nextZ;
+      st.activeCrop = null;
     }
+    syncCropButtons();
     applyTransform();
+  }
+
+  // Mac trackpad gestures (two-finger pan + pinch-to-zoom) & physical mouse wheel support
+  stageEl.addEventListener('wheel', (e) => {
+    const isPinchOrModZoom = e.ctrlKey || e.metaKey || e.altKey;
+    const isLineOrPageMouseWheel = e.deltaMode !== 0;
+    if (isPinchOrModZoom) {
+      e.preventDefault();
+      const clampedDy = Math.max(-60, Math.min(60, e.deltaY));
+      zoomAt(st.zoom * Math.exp(-clampedDy * 0.012), e.clientX, e.clientY);
+      return;
+    }
+    if (isLineOrPageMouseWheel) {
+      e.preventDefault();
+      zoomAt(st.zoom * (e.deltaY < 0 ? 1.14 : 1 / 1.14), e.clientX, e.clientY);
+      return;
+    }
+    // Pixel-mode two-finger trackpad scroll: pan naturally in X & Y when zoomed in
+    e.preventDefault();
+    if (st.zoom > 1.01) {
+      st.panX -= e.deltaX;
+      st.panY -= e.deltaY;
+      st.activeCrop = null;
+      syncCropButtons();
+      applyTransform();
+    }
+  }, { passive: false });
+
+  // Safari native trackpad pinch gestures
+  let gestureLastScale = 1.0;
+  stageEl.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    gestureLastScale = e.scale || 1.0;
+  }, { passive: false });
+  stageEl.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    const s = e.scale || 1.0;
+    const factor = Math.max(0.72, Math.min(1.38, s / Math.max(0.01, gestureLastScale)));
+    gestureLastScale = s;
+    zoomAt(st.zoom * factor, e.clientX, e.clientY);
+  }, { passive: false });
+  stageEl.addEventListener('gestureend', (e) => {
+    e.preventDefault();
   }, { passive: false });
 
   let panning = false;
@@ -549,6 +598,10 @@ export function createComparator(mountEl, {
     if (!panning) return;
     st.panX = origPanX + (e.clientX - startX);
     st.panY = origPanY + (e.clientY - startY);
+    if (st.activeCrop) {
+      st.activeCrop = null;
+      syncCropButtons();
+    }
     applyTransform();
   });
   const endStagePointer = () => {
@@ -560,8 +613,10 @@ export function createComparator(mountEl, {
   };
   stageEl.addEventListener('pointerup', endStagePointer);
   stageEl.addEventListener('pointercancel', endStagePointer);
-  stageEl.addEventListener('dblclick', () => {
-    setCrop(st.zoom > 1.2 ? 'full' : 'face');
+  stageEl.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    if (st.zoom > 1.15) setCrop('full');
+    else zoomAt(2.5, e.clientX, e.clientY);
   });
 
   // Curtain wipe drag

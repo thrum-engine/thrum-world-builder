@@ -198,49 +198,165 @@ def _clean_h3_text(text: str, *, view_id: str = "front") -> str:
     return cleaned.strip(" ,;.")
 
 
-def _h3_natural_subject_prose(user_prompt: str, eff_dna: CharacterDNA, *, view_id: str = "front") -> str:
-    """Turn freeform prompt and/or DNA fields into natural photographic prose with zero CGI key-value labels."""
-    def _strip_end(s: str) -> str:
-        return _clean_h3_text(s, view_id=view_id).strip(" ,;.")
+_REAR_VIEWS = frozenset({"back", "back_west", "back_east"})
+_SIDE_OR_REAR_VIEWS = frozenset({"west", "east", "front_west", "front_east", "back_west", "back_east", "back"})
 
-    up = _strip_end(user_prompt)
+
+def scope_dna_traits(
+    eff_dna: CharacterDNA,
+    *,
+    view_id: str = "front",
+    layer: str | None = None,
+    coverage_mode: str | None = None,
+) -> dict[str, Any]:
+    """Evaluate each structured CharacterDNA trait against target (view_id × layer) instead of flattening blindly."""
+    eff_layer = layer
+    if not eff_layer and coverage_mode:
+        if coverage_mode == "minimal_neutral_cover":
+            eff_layer = "studio_grey"
+        elif coverage_mode in ("unobstructed_anatomy", "feathered_blue_pigment"):
+            eff_layer = "bald_sculpt"
+
+    def _clean_val(raw: str) -> str:
+        return _H3_POISON_RE.sub("", (raw or "")).strip(" ,;.")
+
+    age = _clean_val(eff_dna.age)
+    gp = _clean_val(eff_dna.gender_presentation)
+    id_bits: list[str] = []
+    if age and gp:
+        id_bits.append(f"a {age}-year-old {gp}")
+    elif gp:
+        id_bits.append(f"a {gp}")
+    elif age:
+        id_bits.append(f"a {age}-year-old adult")
+    if eff_dna.height_cm and (eff_dna.build.strip() or gp or age):
+        id_bits.append(f"{eff_dna.height_cm} cm tall")
+
+    hair_bits = [p for p in (_clean_val(eff_dna.hair_color), _clean_val(eff_dna.hair_style)) if p and p.lower() != "none"]
+    hair_val = (" ".join(hair_bits) + " hair") if hair_bits else ""
+    if eff_dna.facial_hair.strip() and eff_dna.facial_hair.strip().lower() != "none":
+        fh = _clean_val(eff_dna.facial_hair)
+        hair_val = f"{hair_val}, {fh}".strip(", ") if hair_val else fh
+
+    outfit_bits = [p for p in (_clean_val(eff_dna.outfit), _clean_val(eff_dna.footwear)) if p and p.lower() != "none"]
+    if eff_dna.accessories.strip() and eff_dna.accessories.strip().lower() not in ("none", "none, no jewelry or glasses"):
+        outfit_bits.append(_clean_val(eff_dna.accessories))
+    outfit_val = ", ".join(outfit_bits)
+
+    blocks = [
+        ("identity", "Identity & Stature", ", ".join(id_bits), True, ""),
+        ("ancestry_complexion", "Complexion", _clean_val(eff_dna.ancestry_complexion), True, ""),
+        ("build", "Build", _clean_val(eff_dna.build), True, ""),
+        (
+            "face_structure",
+            "Face",
+            _clean_val(eff_dna.face_structure),
+            view_id not in _REAR_VIEWS,
+            "rear view — face turned away",
+        ),
+        (
+            "eyes",
+            "Eyes & Brows",
+            _clean_val(eff_dna.eyes),
+            view_id not in _REAR_VIEWS and view_id != "above",
+            "rear/overhead view — eyes not facing lens",
+        ),
+        (
+            "nose_lips",
+            "Nose & Lips",
+            _clean_val(eff_dna.nose_lips),
+            view_id not in _REAR_VIEWS,
+            "rear view — face turned away",
+        ),
+        ("distinctive_marks", "Marks", _clean_val(eff_dna.distinctive_marks), True, ""),
+        (
+            "back_profile",
+            "Back & Profile",
+            _clean_val(eff_dna.back_profile),
+            view_id in _SIDE_OR_REAR_VIEWS,
+            "front/pitch view — side & rear silhouette hidden",
+        ),
+        (
+            "hair",
+            "Hair",
+            hair_val,
+            eff_layer != "bald_sculpt",
+            "bald sculpt layer — scalp hair removed",
+        ),
+        (
+            "outfit",
+            "Wardrobe",
+            outfit_val,
+            (not eff_layer) or eff_layer == "clothed",
+            f"{(eff_layer or 'anatomical').replace('_', ' ')} layer replaces wardrobe",
+        ),
+    ]
+
+    included: list[dict[str, str]] = []
+    excluded: list[dict[str, str]] = []
+    filled_count = 0
+    for key, label, val, is_inc, reason in blocks:
+        if not val:
+            continue
+        filled_count += 1
+        if is_inc:
+            included.append({"key": key, "label": label, "value": val})
+        else:
+            excluded.append({"key": key, "label": label, "value": val, "reason": reason})
+
+    prose_parts = [item["value"] for item in included if item["key"] != "outfit"]
+    if not prose_parts and filled_count == 0:
+        prose_parts = ["an adult subject"]
+    return {
+        "included": included,
+        "excluded": excluded,
+        "has_structured_traits": filled_count > 0,
+        "prose": _clean_h3_text(", ".join(prose_parts), view_id=view_id),
+    }
+
+
+def _matches_default_front_trait_assembly(user_prompt: str, eff_dna: CharacterDNA) -> bool:
+    """Detect whether custom_positive is simply the unaltered front-view Trait Recipe assembly."""
+    up = (user_prompt or "").strip(" ,;.").lower()
+    if not up:
+        return True
+    front_scoped = scope_dna_traits(eff_dna, view_id="front", layer=None)
+    if not front_scoped["has_structured_traits"]:
+        return False
+    # Compare normalized alphanumeric tokens so minor formatting ("a 26-year-old" vs "26-year-old") still matches
+    norm = lambda s: re.sub(r"\b(?:a|an)\b|\W+", "", s.lower())
+    front_with_outfit = ", ".join(item["value"] for item in front_scoped["included"])
+    return norm(up) in {norm(front_scoped["prose"]), norm(front_with_outfit)}
+
+
+def _h3_natural_subject_prose(
+    user_prompt: str,
+    eff_dna: CharacterDNA,
+    *,
+    view_id: str = "front",
+    layer: str | None = None,
+    coverage_mode: str | None = None,
+) -> str:
+    """Turn freeform prompt and/or angle-and-layer-scoped DNA fields into natural photographic prose."""
+    scoped = scope_dna_traits(eff_dna, view_id=view_id, layer=layer, coverage_mode=coverage_mode)
+    if _matches_default_front_trait_assembly(user_prompt, eff_dna) and scoped["has_structured_traits"]:
+        return scoped["prose"]
+
+    up = _clean_h3_text(user_prompt, view_id=view_id).strip(" ,;.")
+    if layer == "bald_sculpt" and up:
+        up = re.sub(
+            r"(?:^|[,.]\s*)[^,.]*\b(?:hair|haircut|bob|braids?|ponytail|bangs|fringe|curls?|wavy locks)\b[^,.]*",
+            "",
+            up,
+            flags=re.I,
+        ).strip(" ,;.")
+    if view_id in _SIDE_OR_REAR_VIEWS and eff_dna.back_profile.strip():
+        bp = _clean_h3_text(eff_dna.back_profile, view_id=view_id).strip(" ,;.")
+        if bp and bp.lower() not in up.lower():
+            up = f"{up}, {bp}".strip(" ,;.") if up else bp
     if up:
         return up
-
-    parts: list[str] = []
-    age = _strip_end(eff_dna.age)
-    gp = _strip_end(eff_dna.gender_presentation)
-    if age and gp:
-        parts.append(f"a {age}-year-old {gp}")
-    elif gp:
-        parts.append(f"a {gp}")
-    elif age:
-        parts.append(f"a {age}-year-old adult")
-    else:
-        parts.append("an adult subject")
-
-    if eff_dna.height_cm and (eff_dna.build.strip() or gp or age):
-        parts.append(f"{eff_dna.height_cm} cm tall")
-
-    for raw in (
-        eff_dna.ancestry_complexion,
-        eff_dna.build,
-        eff_dna.face_structure,
-        eff_dna.eyes,
-        eff_dna.nose_lips,
-        eff_dna.distinctive_marks,
-    ):
-        val = _strip_end(raw)
-        if val:
-            parts.append(val)
-
-    hair_bits = [p for p in (_strip_end(eff_dna.hair_color), _strip_end(eff_dna.hair_style)) if p and p.lower() != "none"]
-    if hair_bits:
-        parts.append(" ".join(hair_bits) + " hair")
-    if eff_dna.facial_hair.strip() and eff_dna.facial_hair.strip().lower() != "none":
-        parts.append(_strip_end(eff_dna.facial_hair))
-
-    return _clean_h3_text(", ".join(parts), view_id=view_id)
+    return scoped["prose"]
 
 
 def _h3_casting_optics_and_lighting(eff_dna: CharacterDNA, *, framing: str, style_preset: str = "photoreal") -> str:
@@ -457,6 +573,7 @@ def compile_prompt(
     look_id: str | None = None,
     pose_preset: str | None = None,
     coverage_mode: str | None = None,
+    layer: str | None = None,
     custom_positive: str | None = None,
     custom_negative: str | None = None,
     retry_note: str = "",
@@ -544,20 +661,15 @@ def compile_prompt(
                     bracket_note = (
                         f" Take the camera exactly halfway between the two anchor angles ({view_spec.brackets[0]} and {view_spec.brackets[1]})."
                     )
-                # Avoid duplicating the character description when user_prompt already describes the person
-                h3_character_brief = (
-                    _clean_h3_text(user_prompt, view_id=view_id)
-                    if user_prompt
-                    else _h3_natural_subject_prose("", eff_dna, view_id=view_id)
+                # Route traits cleanly by (view_id × layer) instead of dumping frontal traits onto rear/bald shots
+                target_layer = layer or ("bald_sculpt" if is_hairless_sculpt else "clothed")
+                h3_character_brief = _h3_natural_subject_prose(
+                    user_prompt,
+                    eff_dna,
+                    view_id=view_id,
+                    layer=target_layer,
+                    coverage_mode=effective_cov,
                 )
-                if is_hairless_sculpt and h3_character_brief:
-                    # Strip hair-style clauses so Qwen3-VL never fights hair text vs bald sculpt prep
-                    h3_character_brief = re.sub(
-                        r"(?:^|[,.]\s*)[^,.]*\b(?:hair|haircut|bob|braids?|ponytail|bangs|fringe|curls?|wavy locks)\b[^,.]*",
-                        "",
-                        h3_character_brief,
-                        flags=re.I,
-                    ).strip(" ,.")
                 if h3_character_brief and h3_character_brief[-1] not in ".!?":
                     h3_character_brief += "."
                 is_strict_profile = view_id in ("west", "east")
@@ -612,7 +724,11 @@ def compile_prompt(
                 else:
                     frozen_orbit_note = ""
                 rear_profile_note = ""
-                if view_id in ("front_west", "front_east", "back", "west", "east", "back_west", "back_east") and getattr(eff_dna, "back_profile", "").strip():
+                if (
+                    view_id in ("front_west", "front_east", "back", "west", "east", "back_west", "back_east")
+                    and getattr(eff_dna, "back_profile", "").strip()
+                    and eff_dna.back_profile.strip().lower() not in h3_character_brief.lower()
+                ):
                     rear_profile_note = f" Back and profile anatomy: {_clean_h3_text(eff_dna.back_profile, view_id=view_id).strip(' .')}."
                 body_text = _join_nonempty(
                     header,
@@ -697,7 +813,13 @@ def compile_prompt(
                     )
 
         if is_h3:
-            subject_prose = _h3_natural_subject_prose(user_prompt, eff_dna, view_id=view_id)
+            subject_prose = _h3_natural_subject_prose(
+                user_prompt,
+                eff_dna,
+                view_id=view_id,
+                layer=layer,
+                coverage_mode=coverage_mode,
+            )
             has_ref_subject = any(b.role != "pose_guide" for b in bindings)
             subject_lead = (
                 f"Unretouched colour studio casting photograph of <Subject 1>, {subject_prose}."
@@ -705,39 +827,61 @@ def compile_prompt(
                 else f"Unretouched colour studio casting photograph of {subject_prose}."
             )
             outfit_line = ""
-            if variables["outfit"] and not user_prompt:
+            if layer == "bald_sculpt":
+                outfit_line = (
+                    "Completely smooth bald hairless scalp with both ears clearly visible, bare unobstructed natural skin "
+                    "across the entire body with bare feet, zero clothing or jewelry."
+                )
+            elif variables["outfit"] and not user_prompt and (not layer or layer == "clothed"):
                 outfit_line = f"Wearing {_clean_h3_text(variables['outfit'])}."
             elif studio_garment_clause:
                 outfit_line = studio_garment_clause
             has_pose_guide = any(b.role == "pose_guide" for b in bindings)
             if framing == "portrait":
                 pose_line = "Front-facing head-and-shoulders casting portrait, looking directly at the lens, head level and centered, calm natural expression."
+            elif view_id != "front":
+                angle_brief_h3 = re.sub(r"\bexact orthographic\b", "straight-on full-length", view_spec.h3_angle_brief, flags=re.I)
+                pose_line = f"Full-length head-to-toe studio photograph matching the {angle_brief_h3}. Pose: {variables['pose']}."
             elif has_pose_guide:
                 pose_line = f"Full-length head-to-toe photograph matching the standing stance in the pose guide: {variables['pose']}."
             else:
                 pose_line = f"Full-length head-to-toe studio casting photograph, {variables['pose']}, head level, calm neutral expression."
+            optics_clause = (
+                _h3_optics_and_lighting(eff_dna, framing=framing, view_id=view_id)
+                if view_id != "front"
+                else _h3_casting_optics_and_lighting(eff_dna, framing=framing, style_preset=style_preset)
+            )
             core = _join_nonempty(
                 subject_lead,
                 outfit_line,
                 pose_line,
-                _h3_casting_optics_and_lighting(eff_dna, framing=framing, style_preset=style_preset),
+                optics_clause,
                 sep="\n\n",
             )
             ref_prefix = _format_ref_bindings_h3(bindings, view_id, eff_dna)
         else:
+            scoped_info = scope_dna_traits(eff_dna, view_id=view_id, layer=layer, coverage_mode=coverage_mode)
+            angle_line = f"Camera angle: {view_spec.nano_angle_brief}" if view_id != "front" else ""
             frame_clause = (
                 "Front-facing head and tops of shoulders casting portrait, 105mm portrait lens, looking straight at camera, head level and centered, calm neutral expression."
                 if framing == "portrait"
-                else f"Full-length head-to-toe studio photograph, single figure with clean margin around head and feet. Pose: {variables['pose']}."
+                else _join_nonempty(
+                    f"Full-length head-to-toe studio photograph, single figure with clean margin around head and feet. Pose: {variables['pose']}.",
+                    angle_line,
+                )
             )
-            optional_traits = _join_nonempty(
-                var_clauses,
-                f"Hair: {variables['hair']}." if variables["hair"] and not user_prompt else "",
-                f"Wardrobe: {variables['outfit']}." if variables["outfit"] and not user_prompt else "",
-                studio_garment_clause,
-                sep="\n",
-            )
-            lead_prompt = user_prompt if user_prompt else "One fictional adult character."
+            if _matches_default_front_trait_assembly(user_prompt, eff_dna) and scoped_info["has_structured_traits"]:
+                lead_prompt = scoped_info["prose"]
+                optional_traits = studio_garment_clause
+            else:
+                lead_prompt = _h3_natural_subject_prose(user_prompt, eff_dna, view_id=view_id, layer=layer, coverage_mode=coverage_mode) if (view_id != "front" or layer == "bald_sculpt") else (user_prompt if user_prompt else "One fictional adult character.")
+                optional_traits = _join_nonempty(
+                    var_clauses if view_id == "front" else "",
+                    f"Hair: {variables['hair']}." if variables["hair"] and not user_prompt and layer != "bald_sculpt" else "",
+                    f"Wardrobe: {variables['outfit']}." if variables["outfit"] and not user_prompt and (not layer or layer == "clothed") else "",
+                    studio_garment_clause,
+                    sep="\n",
+                )
             if lead_prompt and lead_prompt[-1] not in ".!?":
                 lead_prompt += "."
             core = _join_nonempty(

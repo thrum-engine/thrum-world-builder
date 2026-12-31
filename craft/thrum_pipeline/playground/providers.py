@@ -80,6 +80,10 @@ class ProviderError(RuntimeError):
         }
 
 
+H3_WAIT_S = 2700  # a picture may wait this long behind others
+H3_SILENT_S = 90  # and the card may be out of reach this long
+
+
 def extract_h3_execution_error(status_obj: dict[str, Any] | None) -> tuple[str, str, str]:
     """Parse ComfyUI history status.messages for execution_error -> (node_type, exc_type, exc_msg)."""
     if not isinstance(status_obj, dict):
@@ -93,6 +97,16 @@ def extract_h3_execution_error(status_obj: dict[str, Any] | None) -> tuple[str, 
                 str(info.get("exception_message") or "").strip(),
             )
     return "", "", ""
+
+
+def h3_ahead(endpoint: str, prompt_id: str) -> int | None:
+    """How many pictures the card draws before this one: 0 when it is being drawn now, None when it is no longer in the queue."""
+    q = requests.get(f"{endpoint}/queue", timeout=(5, 15)).json()
+    if any(p[1] == prompt_id for p in q.get("queue_running") or []):
+        return 0
+    waiting = sorted(q.get("queue_pending") or [], key=lambda p: p[0])
+    place = next((i for i, p in enumerate(waiting) if p[1] == prompt_id), None)
+    return None if place is None else place + max(1, len(q.get("queue_running") or []))
 
 
 def classify_h3_exception(
@@ -504,7 +518,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         ep = self._endpoint(config)
         caps = self.capabilities()
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["confirm"])
-        w, h = preset["portrait"] if req.framing == "portrait" else preset["full_body"]
+        w, h = req.extra_params.get("size") or (preset["portrait"] if req.framing == "portrait" else preset["full_body"])
         # Ensure multiples of 64
         w = max(512, (int(w) // 64) * 64)
         h = max(512, (int(h) // 64) * 64)
@@ -538,8 +552,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                 raw = rp.read_bytes()
                 with Image.open(io.BytesIO(raw)) as im:
                     im = im.convert("RGB")
-                    if max(im.size) > 3072:
-                        im.thumbnail((3072, 3072), Image.Resampling.LANCZOS)
+                    if max(im.size) > int(req.extra_params.get("reference_most") or 3072):
+                        im.thumbnail((int(req.extra_params.get("reference_most") or 3072),) * 2, Image.Resampling.LANCZOS)
                     buf = io.BytesIO()
                     im.save(buf, format="PNG")
                     upload_bytes = buf.getvalue()
@@ -555,7 +569,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
 
             # 2. Keep models warm in VRAM so back-to-back renders run in ~8-10s (only trim cache if critically low < 0.8 GB)
             telem = get_h3_gpu_telemetry(ep)
-            if telem.get("reachable") and float(telem.get("vram_free_gb") or 99) < 0.8:
+            # H3 fills a 48 GB card by itself, so a sheet does not trim: that would only load the model again, 80 seconds each time.
+            if req.stage != "sheets" and telem.get("reachable") and float(telem.get("vram_free_gb") or 99) < 0.8:
                 _report("Trimming CUDA cache before render…")
                 try:
                     requests.post(
@@ -571,7 +586,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             loras_cfg = req.extra_params.get("loras")
             if loras_cfg is None:
                 loras_cfg = config.get("loras")
-            graph = self._build_api_graph(
+            own_graph = req.extra_params.get("graph")  # a sheet brings its own, see sheets/graph.py
+            graph = own_graph(uploaded_names) if callable(own_graph) else self._build_api_graph(
                 prompt_text=req.prompt,
                 uploaded_names=uploaded_names,
                 width=w,
@@ -603,23 +619,50 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             pr.raise_for_status()
             pid = pr.json()["prompt_id"]
 
-            # 4. Poll /history until finished (16.6 MP Draft takes ~45–90s at ~96% VRAM on 48 GB GPUs)
-            tier_timeout_s = {"draft": 180, "confirm": 300, "master": 600}.get(req.quality_tier, 300)
-            poll_start = time.monotonic()
-            deadline = poll_start + tier_timeout_s
+            # 4. Poll /history until finished. Only its own drawing counts against the time limit: others may draw on the same card, and H3 fills 48 GB whenever it works.
+            # An A40 needs 67 seconds for 4 MP, 122 for 17 MP and 351 for 48 MP, and up to 80 more to load the model.
+            by_size = 120 + 3 * (58 + 64 * (w * h / 16.6e6) ** 1.45)
+            tier_timeout_s = int(req.extra_params.get("timeout_s") or max(by_size, {"draft": 180, "confirm": 300, "master": 600}.get(req.quality_tier, 300)))
+            asked = time.monotonic()
+            began = silent = None  # when its drawing began; since when the card does not answer
             hist = None
             poll_i = 0
-            while time.monotonic() < deadline:
-                hr = requests.get(f"{ep}/history/{pid}", timeout=(10, 30))
-                if hr.ok:
-                    hist = hr.json().get(pid)
-                    if hist:
-                        break
+            stop = req.extra_params.get("stop")  # says when the owner no longer wants the picture
+
+            def end_this_one() -> None:  # by its number: other pictures may be waiting or drawn on the same card
+                requests.post(f"{ep}/queue", json={"delete": [pid]}, timeout=(5, 10))
+                requests.post(f"{ep}/interrupt", json={"prompt_id": pid}, timeout=(5, 10))
+
+            while began is None or time.monotonic() - began < tier_timeout_s:
+                if callable(stop) and stop():
+                    end_this_one()
+                    raise ProviderError("Stopped.", code="stopped", action="retry")
+                try:
+                    hr = requests.get(f"{ep}/history/{pid}", timeout=(10, 30))
+                    hist = hr.json().get(pid) if hr.ok else None
+                    ahead = h3_ahead(ep, pid) if began is None and not hist else 0
+                    silent = None
+                except (requests.RequestException, ValueError):  # the connection comes back by itself within seconds; the card goes on drawing
+                    silent = silent or time.monotonic()
+                    if time.monotonic() - silent > H3_SILENT_S:
+                        raise
+                    time.sleep(1.5)
+                    continue
+                if hist:
+                    break
+                if ahead:
+                    if time.monotonic() - asked > H3_WAIT_S:
+                        end_this_one()
+                        raise ProviderError(f"The GPU was busy with other pictures for {H3_WAIT_S // 60} minutes. This one was taken out of its queue.", code="gpu_busy", action="retry")
+                    _report(f"Waiting for {ahead} other picture{'' if ahead == 1 else 's'} on the GPU")
+                    time.sleep(1.5)
+                    continue
+                began = began or time.monotonic()
                 if poll_i % 3 == 0:
                     live_t = get_h3_gpu_telemetry(ep)
                     if live_t.get("reachable"):
                         vpct = float(live_t.get("vram_pct") or 0)
-                        elapsed_now = time.monotonic() - poll_start
+                        elapsed_now = time.monotonic() - began
                         if vpct >= 99.0 and elapsed_now >= 90:
                             _report(
                                 f"VRAM critical ({vpct}%) — may be stalled · "
@@ -636,7 +679,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             if not hist:
                 stall_t = get_h3_gpu_telemetry(ep)
                 try:
-                    reset_h3_vram(ep, interrupt=True)
+                    end_this_one()
+                    reset_h3_vram(ep, interrupt=False)
                 except Exception:
                     pass
                 vram_msg = (
@@ -713,7 +757,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             height=rh,
             model="minimax-h3-image-int8",
             seed=req.seed,
-            duration_s=round(time.monotonic() - t0, 2),
+            duration_s=round(time.monotonic() - t0 - (began - asked if began else 0), 2),  # the wait behind other pictures is not its cost
             provider_meta={
                 "endpoint": ep,
                 "prompt_id": pid,

@@ -826,7 +826,7 @@ class PlaygroundTests(unittest.TestCase):
         cp_m = compile_prompt(m_proj, stage="explore", framing="full_body", provider_id="minimax_h3")
         self.assertIn("neutral-grey fitted studio one-piece", cp_m.positive)
 
-        # Dual grey + nude batch generates grouped All Grey then All Bare with identical seeds & pair_id
+        # Dual batch generates Bare FIRST (canonical), THEN Studio Grey derived FROM each Bare render!
         self.client.put(f"/api/projects/{f_proj.id}", json={"active_provider": "mock_studio"})
         gen_r = self.client.post(
             f"/api/projects/{f_proj.id}/generate",
@@ -843,25 +843,36 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(job["total"], 4)
         loaded = self.client.get(f"/api/projects/{f_proj.id}").json()
         gens = loaded["generations"]
-        # Grouped order: Grey, Grey, Bare, Bare (minimizes VRAM encoder swaps!)
+        # Grouped order: Bare, Bare, Grey, Grey — each Grey is anchored to its Bare twin via parent_id & drawn_with!
         self.assertEqual(
             [g["coverage_mode"] for g in gens],
-            ["minimal_neutral_cover", "minimal_neutral_cover", "unobstructed_anatomy", "unobstructed_anatomy"],
+            ["unobstructed_anatomy", "unobstructed_anatomy", "minimal_neutral_cover", "minimal_neutral_cover"],
         )
-        # Pair 0 and Pair 1 share identical seeds & pair_ids between Grey and Bare halves
+        # Pair 0 and Pair 1 share identical seeds & pair_ids, and each Grey references its Bare twin
         self.assertEqual(gens[0]["seed"], gens[2]["seed"])
         self.assertEqual(gens[0]["pair_id"], gens[2]["pair_id"])
+        self.assertEqual(gens[2]["parent_id"], gens[0]["id"])
+        self.assertEqual(gens[2]["drawn_with"][0]["generation_id"], gens[0]["id"])
         self.assertIsNotNone(gens[0]["pair_id"])
         self.assertEqual(gens[1]["seed"], gens[3]["seed"])
         self.assertEqual(gens[1]["pair_id"], gens[3]["pair_id"])
+        self.assertEqual(gens[3]["parent_id"], gens[1]["id"])
+        self.assertEqual(gens[3]["drawn_with"][0]["generation_id"], gens[1]["id"])
 
-        # On-demand opposite-pair endpoint creates a matched bare layer for a single grey roll
+        # Locking a Grey-only candidate (no bare layer yet) is blocked until a bare render exists
         single_r = self.client.post(
             f"/api/projects/{f_proj.id}/generate",
             json={"stage": "explore", "framing": "full_body", "count": 1, "include_studio_wear": True},
         )
         j_single = self._wait_job(single_r.json()["job"]["id"])
         src_gid = j_single["generated_ids"][0]
+        loaded_grey = self.client.get(f"/api/projects/{f_proj.id}").json()
+        grey_cand = next(c for c in loaded_grey["candidates"] if c["root_generation_id"] == src_gid)
+        lk_fail = self.client.post(f"/api/projects/{f_proj.id}/candidates/{grey_cand['id']}/lock", json={})
+        self.assertEqual(lk_fail.status_code, 409)
+        self.assertIn("Bare", lk_fail.json()["detail"])
+
+        # On-demand opposite-pair endpoint creates a matched bare layer referencing its twin
         pair_r = self.client.post(f"/api/projects/{f_proj.id}/generations/{src_gid}/pair")
         self.assertEqual(pair_r.status_code, 200)
         self.assertEqual(pair_r.json()["target_coverage"], "unobstructed_anatomy")
@@ -872,8 +883,50 @@ class PlaygroundTests(unittest.TestCase):
         paired_rec = next(g for g in loaded2["generations"] if g["id"] == j_pair["generated_ids"][0])
         self.assertEqual(src_rec["seed"], paired_rec["seed"])
         self.assertEqual(src_rec["pair_id"], paired_rec["pair_id"])
+        self.assertEqual(paired_rec["parent_id"], src_gid)
         self.assertEqual(paired_rec["coverage_mode"], "unobstructed_anatomy")
 
+
+    def test_every_picture_names_the_references_it_was_drawn_with(self) -> None:
+        """Promoting a roll sends its picture along without anybody attaching it; the project has to say so."""
+        from thrum_pipeline.playground.storage import pictures_sent
+
+        proj = self.store.create("Test Refs", preset_id="blank_slate", dna_override={"frame": "female"})
+        self.client.put(f"/api/projects/{proj.id}", json={"active_provider": "mock_studio"})
+        url = f"/api/projects/{proj.id}"
+        job = self.client.post(f"{url}/generate", json={"stage": "explore", "framing": "full_body", "count": 1}).json()["job"]
+        first = self._wait_job(job["id"])["generated_ids"][0]
+        loaded = self.client.get(url).json()
+        self.assertEqual(next(g for g in loaded["generations"] if g["id"] == first)["drawn_with"], [])
+
+        cand = loaded["candidates"][0]["id"]
+        job = self.client.post(f"{url}/candidates/{cand}/promote", json={"quality_tier": "confirm", "view": "front", "layer": "studio_grey"}).json()["job"]
+        second = self._wait_job(job["id"])["generated_ids"][0]
+        rec = next(g for g in self.client.get(url).json()["generations"] if g["id"] == second)
+        self.assertEqual(rec["reference_ids"], [])
+        self.assertEqual((rec["drawn_with"][0]["label"], rec["drawn_with"][0]["generation_id"], rec["drawn_with"][0]["added_by"]), ("Selected Roll", first, "studio"))
+        self.assertNotIn(str(self.store.root), json.dumps(rec["drawn_with"]))
+
+        # A project written before `drawn_with` existed gets it from the receipts; without a receipt it stays unknown.
+        path = self.store.root / proj.id / "project.json"
+        old = json.loads(path.read_text())
+        for g in old["generations"]:
+            del g["drawn_with"]
+        path.write_text(json.dumps(old))
+        again = {g.id: g for g in PlaygroundStore(self.store.root).load(proj.id).generations}
+        self.assertEqual(again[first].drawn_with, [])
+        self.assertEqual(again[second].drawn_with, rec["drawn_with"])
+        (self.store.root / proj.id / again[second].image_relpath).with_suffix(".json").unlink()
+        self.assertIsNone(PlaygroundStore(self.store.root).load(proj.id).generations[-1].drawn_with)
+
+        self.assertIsNone(pictures_sent({}))
+        self.assertEqual(
+            pictures_sent({"references": ["/x/refs/hero.png", "/x/generations/turnaround/front_gen_129a4f91a443.png"]}),
+            [
+                {"role": "", "label": "hero", "generation_id": "", "added_by": "user"},
+                {"role": "", "label": "front_gen_129a4f91a443", "generation_id": "gen_129a4f91a443", "added_by": "studio"},
+            ],
+        )
 
     def test_render_queue_reorder_remove_and_cancel(self) -> None:
         import threading
@@ -1017,7 +1070,8 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(ang.status_code, 200)
         self.assertEqual(self._wait_job(ang.json()["job"]["id"])["status"], "done")
 
-        # 5. Promote front bare to Confirm fidelity
+        # 5. Promote front bare to Confirm fidelity -> enters pending review before lock
+        draft_bare_id = self.client.get(f"/api/projects/{cid}").json()["candidates"][0]["slots"]["front"]["bare"]
         prom = self.client.post(
             f"/api/projects/{cid}/candidates/{cand_id}/promote",
             json={"quality_tier": "confirm", "view": "front", "layer": "bare"},
@@ -1031,14 +1085,132 @@ class PlaygroundTests(unittest.TestCase):
         self.assertIn("bald_sculpt", cand2["slots"]["front"])
         self.assertIn("west", cand2["slots"])
         self.assertEqual(proj2["turnaround_slots"], {})
+        self.assertIn("front:bare", cand2["pending_promotions"])
+        self.assertEqual(cand2["pending_promotions"]["front:bare"]["prev_id"], draft_bare_id)
+        confirm_bare_id = cand2["slots"]["front"]["bare"]
+        self.assertNotEqual(confirm_bare_id, draft_bare_id)
 
-        # 6. Lock Identity for Agent Handoff
+        # Locking before reviewing the stepped-up high-res is blocked
+        lk_blocked = self.client.post(f"/api/projects/{cid}/candidates/{cand_id}/lock", json={"layer": "bare"})
+        self.assertEqual(lk_blocked.status_code, 409)
+        self.assertIn("Review", lk_blocked.json()["detail"])
+
+        # Rejecting reverts the slot back to the draft bare image
+        rej = self.client.post(
+            f"/api/projects/{cid}/candidates/{cand_id}/review-promotion",
+            json={"view": "front", "layer": "bare", "decision": "reject"},
+        )
+        self.assertEqual(rej.status_code, 200)
+        cand_reverted = rej.json()["project"]["candidates"][0]
+        self.assertEqual(cand_reverted["slots"]["front"]["bare"], draft_bare_id)
+        self.assertNotIn("front:bare", cand_reverted["pending_promotions"])
+
+        # Promote again and explicitly accept the high-res version
+        prom2 = self.client.post(
+            f"/api/projects/{cid}/candidates/{cand_id}/promote",
+            json={"quality_tier": "confirm", "view": "front", "layer": "bare"},
+        )
+        self.assertEqual(prom2.status_code, 200)
+        self.assertEqual(self._wait_job(prom2.json()["job"]["id"])["status"], "done")
+        acc = self.client.post(
+            f"/api/projects/{cid}/candidates/{cand_id}/review-promotion",
+            json={"view": "front", "layer": "bare", "decision": "accept"},
+        )
+        self.assertEqual(acc.status_code, 200)
+        cand_acc = acc.json()["project"]["candidates"][0]
+        self.assertNotIn("front:bare", cand_acc["pending_promotions"])
+        self.assertNotEqual(cand_acc["slots"]["front"]["bare"], draft_bare_id)
+
+        # 6. Lock Identity for Agent Handoff (now allowed after high-res review)
         lk = self.client.post(f"/api/projects/{cid}/candidates/{cand_id}/lock", json={"layer": "bare"})
         self.assertEqual(lk.status_code, 200)
         lk_proj = lk.json()["project"]
         self.assertEqual(lk_proj["locked_candidate_id"], cand_id)
-        self.assertTrue(lk_proj["hero_front_id"])
+        self.assertEqual(lk_proj["hero_front_id"], cand_acc["slots"]["front"]["bare"])
         self.assertTrue(lk_proj["sculpt_face_crop_relpath"])
+
+    def test_angle_and_layer_trait_scoping_and_pure_setup_highres_promote(self) -> None:
+        cr = self.client.post("/api/projects", json={"title": "Ciara Scoped"})
+        self.assertEqual(cr.status_code, 200)
+        cid = cr.json()["id"]
+
+        put_dna = self.client.put(
+            f"/api/projects/{cid}",
+            json={
+                "active_provider": "minimax_h3",
+                "dna": {
+                    "age": "28",
+                    "gender_presentation": "woman",
+                    "height_cm": 170,
+                    "ancestry_complexion": "fair freckled Irish skin",
+                    "build": "athletic swimmer build",
+                    "face_structure": "oval jawline with high cheekbones",
+                    "eyes": "emerald green almond eyes",
+                    "nose_lips": "aquiline nose and full lower lip",
+                    "back_profile": "defined shoulder blades and sculpted glutes",
+                    "hair_color": "copper auburn",
+                    "hair_style": "shoulder-length curls",
+                    "outfit": "navy wool coat",
+                },
+            },
+        )
+        self.assertEqual(put_dna.status_code, 200)
+
+        # Front 0° studio_grey: includes frontal face/eyes/nose/hair, excludes back_profile & outfit
+        cp_front = self.client.post(
+            f"/api/projects/{cid}/compile-prompt",
+            json={"stage": "confirm", "view_id": "front", "layer": "studio_grey", "include_studio_wear": True},
+        ).json()
+        inc_front = {t["key"] for t in cp_front["scoped_traits"]["included"]}
+        exc_front = {t["key"] for t in cp_front["scoped_traits"]["excluded"]}
+        self.assertIn("eyes", inc_front)
+        self.assertIn("nose_lips", inc_front)
+        self.assertIn("hair", inc_front)
+        self.assertIn("back_profile", exc_front)
+        self.assertIn("outfit", exc_front)
+        self.assertNotIn("sculpted glutes", cp_front["positive"])
+
+        # Back 180° bald_sculpt: excludes frontal eyes/nose/face and hair/outfit; includes back_profile & rear camera angle
+        cp_back_bald = self.client.post(
+            f"/api/projects/{cid}/compile-prompt",
+            json={"stage": "confirm", "view_id": "back", "layer": "bald_sculpt", "coverage_mode": "unobstructed_anatomy"},
+        ).json()
+        inc_back = {t["key"] for t in cp_back_bald["scoped_traits"]["included"]}
+        exc_back = {t["key"] for t in cp_back_bald["scoped_traits"]["excluded"]}
+        self.assertIn("back_profile", inc_back)
+        self.assertTrue({"face_structure", "eyes", "nose_lips", "hair", "outfit"}.issubset(exc_back))
+        self.assertNotIn("emerald green almond eyes", cp_back_bald["positive"])
+        self.assertNotIn("aquiline nose", cp_back_bald["positive"])
+        self.assertNotIn("copper auburn", cp_back_bald["positive"])
+        self.assertIn("defined shoulder blades and sculpted glutes", cp_back_bald["positive"])
+        self.assertIn("180 degrees away", cp_back_bald["positive"])
+
+        # Pure-setup high-res promote (default use_parent_ref=False) must NOT inject low-res draft image as reference
+        g1 = self.client.post(
+            f"/api/projects/{cid}/generate",
+            json={
+                "stage": "explore",
+                "framing": "full_body",
+                "views": ["front"],
+                "count": 1,
+                "quality_tier": "draft",
+                "provider_id": "mock_studio",
+                "include_studio_wear": True,
+            },
+        )
+        self.assertEqual(self._wait_job(g1.json()["job"]["id"])["status"], "done")
+        cand = self.client.get(f"/api/projects/{cid}").json()["candidates"][0]
+
+        prom_pure = self.client.post(
+            f"/api/projects/{cid}/candidates/{cand['id']}/promote",
+            json={"quality_tier": "confirm", "view": "front", "layer": "studio_grey", "use_parent_ref": False},
+        )
+        self.assertEqual(prom_pure.status_code, 200)
+        j_pure = self._wait_job(prom_pure.json()["job"]["id"])
+        self.assertEqual(j_pure["status"], "done")
+        proj_after = self.client.get(f"/api/projects/{cid}").json()
+        promoted_gen = next(g for g in proj_after["generations"] if g["id"] == j_pure["generated_ids"][0])
+        self.assertEqual(promoted_gen["drawn_with"], [])
 
 
 if __name__ == "__main__":

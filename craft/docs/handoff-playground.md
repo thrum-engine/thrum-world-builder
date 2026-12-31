@@ -1,6 +1,6 @@
 # Character Creation Playground — Resume Handoff
 
-**Status:** Working local studio on `main` (`http://127.0.0.1:5210`), tested offline (`tests/test_playground.py`, 6/6 passing) and verified in a live browser across all 5 stages plus read-only live RunPod v2 account/catalog reads. Ready for live generation trials and further UX/workflow polish.
+**Status:** Working local studio on `main` (`http://127.0.0.1:5210`), tested offline (`tests/test_playground.py`, `tests/test_sheet*.py`) and verified in a live browser across all stages plus read-only live RunPod v2 account/catalog reads. Ready for live generation trials and further UX/workflow polish.
 
 ---
 
@@ -11,7 +11,7 @@
 .venv/bin/python -m thrum_pipeline.playground
 
 # Run the offline unit & API test suite (zero paid API or RunPod spend)
-THRUM_OFFLINE=1 .venv/bin/python -m unittest tests/test_playground.py -v
+THRUM_OFFLINE=1 .venv/bin/python -m unittest tests.test_playground tests.test_sheet_studio tests.test_sheet_maps tests.test_sheets -v
 
 # Run viewer JS test suite
 npm test
@@ -36,6 +36,7 @@ npm test
 | `thrum_pipeline/playground/storage.py` | Atomic PNG + JSON provenance persistence, reference upload normalization, MakeHuman pose guide resolution (`mono_*`, `stick_*`, `guide_*`), holdout enforcement (`sanaa`/`lev`), and `export_sculpt_package()`. |
 | `thrum_pipeline/playground/server.py` | FastAPI backend, async job queue (`ThreadPoolExecutor`), silhouette IoU QC check against `guide_<view>_mask.png`, RunPod & perception map endpoints, and static asset serving. |
 | `web/playground.{html,css,js}` | 5-stage dark-studio UI (`1 Concept` → `2 High-Res` → `3 Looks` → `4 10-Pt Turnaround` → `5 3D Export`), unified top-right `MODEL` popover + `RunPod` balance/burn pill, context-aware left rail per stage, side-by-side 2-roll comparison, 1:1 High-Res zoom/pan loupe, 360° turntable + 2×5 contact sheet, and RunPod GPU Control Center drawer. |
+| `thrum_pipeline/playground/sheets/`, `sheet_studio.py`, `sheet_routes.py`, `web/studio/sheets.{js,css}` | Stage 3, **Sheets**: see section 3a. |
 | `tests/test_playground.py` | Offline unit & FastAPI integration tests covering holdout guards, prompt compilation, H3 ComfyUI graph building, blank-slate-to-10-pt flow, full 5-stage export, and RunPod summary math. |
 
 ---
@@ -66,6 +67,33 @@ These were iterated directly with the user — preserve them when extending the 
 
 ---
 
+## 3a. Sheets: every view of a character in one picture (since 30 December 2026)
+
+The ten-view turnaround of section 5 drew its pictures one by one, and they contradicted each other. A sheet is one MiniMax H3 pass with all its views, so light, freckles, build and hair agree. It replaces the turnaround for new characters.
+
+**How to run it, without an LLM:** open `http://127.0.0.1:5210/characters/<id>/sheets`, start a GPU, press *Make everything*. Or sheet by sheet: draft (about a cent), full size, *Accept*, *Make* normals and depth. Everything is kept under `workspace/playground/<id>/sheets/`.
+
+| Step | Where | What it decides |
+| --- | --- | --- |
+| Master | `sheet_studio.master_picture` | The locked roll's **bare** picture (always created first in Casting; Studio Grey is derived *from* Bare strictly for SFW previews). Every sheet uses the locked bare master as its canonical reference so face, hair, proportions, normals, depth and skin agree. |
+| Proportions | `sheets/figure.py` | The body model is fitted to the locked bare picture (outline, surface directions, face, hands), about a minute on the Mac. MiniMax copies the clay's build to the pixel, so an average mannequin would hand its shoulders and waist to the character. |
+| Clay | `sheets/clay.py` | The figure in the scanning stance as **unpainted bare clay** for Sheet 1 (`body`), seen from every side of the sheet. It gives place, direction and size without baking underwear into normals or depth. |
+| Even light | `sheets/light.py` | Takes a lamp or window out of the reference. Words do not: the light of a sheet follows its reference. |
+| Order | `sheets/sheets.py`, `graph.py` | Seven sheets in `SHEETS`: words, references, fields, sizes. Sheet 1 (`body`) is the bare sculpt & skin source (kept internal to `sheets/body/`, SFW-shielded in UI, defaulting to Normals once mapped); Sheet 2 (`hair`) masks its crop strictly to head+hair on white with a grey T-shirt on the clay; Sheets 3–7 are hands/feet/face/expressions/skin/hair close-ups. A draft of 4 MP proves cheaply that places, words and references work; full size (48 MP) is then drawn anew and in one go. |
+| Close-ups | `sheets/closeups.py` | Sheets 4 to 7 get their layout from pieces of the accepted sheets, each as large as it will be drawn. The words name only what changes: eyes shut, teeth bared, a smile, no freckles. |
+| Checks | `sheets/checks.py`, `cover.py` | Bare skin (no clothing baked into Sheet 1), in place, right way round, the same woman, no hair on Sheet 1, same skin and light, no lamp, build, height, sharp, no blown spots, no 16-pixel lines, white ground. |
+| Normals and depth | `sheets/maps.py`, `parts.py` | Sapiens2 1b per field from the bare Sheet 1, on the rented card or on the Mac (about 5 and 10 minutes for sheet 1). Checked against the mirrored picture, against each other and against the clay. |
+
+**Rules the studio enforces (`sheet_studio.py`), not to be loosened:** a candidate must have a validated **bare** front render before locking identity; full size only after a draft that passed; accepted only when every check passes, with no override; a later sheet needs the accepted earlier ones; a new master or a newly accepted sheet marks what was drawn from it as out of date; bare Sheet 1 images stay strictly inside local gitignored `workspace/playground/<id>/sheets/body/` for normals, depth and skin extraction and are never exported downstream as display art. Failed pictures are drawn again with the next seeds up to the number of tries; "Make everything" also stops at the dollar limit.
+
+**One card for several people:** a picture waits its turn for up to 45 minutes, and only its own drawing counts against the time limit (`providers.py`). *Stop* ends that one picture by its number and never clears the queue. Normals and depth wait until nothing is being drawn, because both at once do not fit on 48 GB.
+
+**Keep pictures, not seeds:** the same words, seed and size on another rented machine give another picture.
+
+**When a check is wrong:** set its limit from sheets that were looked at (`LIMITS` in `checks.py` and `maps.py`), and add the bad sheet to `tests/test_sheets.py` or `tests/test_sheet_maps.py`.
+
+---
+
 ## 4. What Is Verified vs. Next Steps on Resume
 
 **Verified so far:**
@@ -78,3 +106,92 @@ These were iterated directly with the user — preserve them when extending the 
 2. **Live RunPod MiniMax H3 end-to-end trial**: Launch or start an A40 pod from the RunPod drawer, verify remote `bootstrap_h3.py` progress/logs, SSH tunnel on `127.0.0.1:18188`, 6-step LCM Concept roll + Wave 1→2 10-point turnaround, and clean pod termination.
 3. **Separate Hairless vs. Clothed turnaround slots** (if needed): Currently `turnaround_slots` stores one active 10-view set per character; splitting `sculpt_slots` (hairless) and `lookbook_slots` (clothed) would let a user keep both 10-point sheets simultaneously without overwriting.
 4. **Direct 1-click trigger from Stage 5 (`3D Export`) to the sculpt solver**: Currently exports `workspace/sculpt-ready/<id>/` cleanly; wiring an optional button to invoke the GNM/MakeHuman sculpt pipeline directly from that exported folder is the natural next bridge.
+
+---
+
+## 5. Ten-view turnarounds: why sets failed, and the rule that replaces it
+
+Runner: `scripts/run_cohort_mannequin_turnarounds.py`. Mannequin: `scripts/build_turnaround_mannequin.py`. Gate: `thrum_pipeline/playground/turnaround_check.py`.
+
+Measured on the nine dev sets on 30 December 2026:
+
+1. **The front never took the mannequin's pose.** With `--front-source baseline`, H3 returns the baseline almost unchanged (outline within about 1 mm), while the rotated views follow the mannequin. The two stances differed by 10 to 37 mm (median outline gap), so `front_vs_back` and the limb heights could not pass.
+2. **The limb-height reading failed a perfect body.** One MediaPipe reading of a rigid mannequin wandered by up to 30 mm between views, which is the whole limit.
+
+What the code does now:
+
+- The mannequin takes the character's stance (`fit_mannequin_to_front`), and nobody is re-posed. Median gap after the fit: 1 to 3 mm. Files are in `refs/mannequin_posed/`; the old ones in `refs/mannequin/` are untouched, and `--fixed-pose` brings the old behaviour back.
+- `read_limb_heights` takes the median of twelve framings and removes the known bias of each view. **The limits did not change.**
+- `--underwear` runs an experiment in grey base underwear, in a project of its own (`cohort_<slug>_underwear`), never exported and never on a holdout. Final sets keep the nude formula, word for word.
+- The runner only reuses pods made for turnarounds. Before, it took any running pod and stopped it on exit.
+
+First GPU test (four characters, underwear, draft tier): `front_vs_back` and the elbows passed in 4 of 4, but no set passed everything. Three causes, all changed since:
+
+- The mannequin fit let the legs move out of the picture plane, which the front cannot show, so side views got a walking stride (Henrik 398 mm at the feet instead of 273). Legs are now held side by side.
+- The head tilt of the photo was not matched, so the front chin sat about 20 mm off the other views. The fit now matches the chin height.
+- Re-rolls were scored on the worst pair only, so a better view was thrown away while another pair was worse. They now go to the view furthest from its own mannequin (`mannequin_gap_mm`) and are scored on the total miss (`mirror_excess`).
+
+Second GPU test (six characters, underwear, draft tier): the pose gate passed for Henrik and Inti; Henrik also passed the full audit. Soraya missed by one wrist (36 mm, limit 30). Zuri, Tane and Akiko still failed on views that H3 drew away from their mannequin. Changed since:
+
+- When a re-roll swapped back to an earlier picture, the project's slot kept pointing at the other one, so the audit and the export saw a different set from the one that was checked. `_use` now does both.
+- After each round, `best_combination` picks the set that agrees best out of all candidates, instead of swapping one view at a time.
+- Inti's remaining audit failures are lighting (left/right balance, neck shadow), not pose.
+
+Third GPU test (Soraya, Tane, Zuri, Akiko; underwear, `confirm` tier, three re-roll rounds, 30 December 2026): no full pass, but every limb height passed and each set missed only on outlines. About $4 to $5 of balance a character, on an account other pods were also drawing on.
+
+| Set | Pair that fails | Median / p90 mm (limits 3 / 12) | After one scale and shift |
+| --- | --- | --- | --- |
+| Soraya | `front_west_vs_back_east` | 4.0 / 8.0 | 2.0 / 6.8 |
+| Zuri | `front_vs_back` | 4.0 / 8.0 | 2.6 / 7.1 |
+| Akiko | `front_vs_back` | 4.0 / 11.0 | 2.2 / 8.0 |
+| Tane | `front_vs_back` | 5.0 / 13.0 | 2.0 / 15.3 |
+| Tane | `front_west_vs_back_east` | 3.0 / 14.0 | 3.0 / 14.4 |
+
+- The mannequins mirror to 0.0 mm, so none of this comes from them. In these pairs the back view is 1 to 1.5% larger than the front once both are scaled crown to sole: the crown and soles are drawn slightly closer together. More re-rolls did not remove it.
+- Tane fails either way: his `back_east` feet are about 13 mm out, and no mix of his saved pictures passes.
+- The joint sculpt fit solves a scale and shift for every view (`sculpt/joint/fit.py`, `camera`), so it can absorb a size difference like this. Not yet tested on these sets.
+- Tane, Zuri, Akiko and Inti also fail the audit on lighting, starting with the front picture itself.
+
+**Size alignment (the owner's decision, 30 December 2026).** `compare_mirrored_outlines` first measures a pair as drawn. Only if that misses does it fit one size and one shift for the whole figure, then applies the same 3 / 12 mm limits. If the best fit needs more than 2% in size or 15 mm up or down, no alignment is applied and the pair fails as drawn. Reports keep the `drawn_*` figures beside the aligned ones, with `size_pct` and `lift_mm`. What it gives up: a view whose body is up to about 4 mm too wide on each side now passes; 5 mm still fails.
+
+Re-check of the saved sets with this rule: the pose and body checks pass for Soraya, Zuri, Akiko (`confirm`), Henrik and Inti (draft), and fail for Tane. The full audit passes for Soraya and Henrik; Zuri, Akiko and Inti fail on lighting only. All nine old nude sets still fail.
+
+### Lighting: where the audit failures came from (30 December 2026)
+
+Measured on saved pictures of every step (casting, baseline, framed baseline, all ten views) of the nine dev sets and six underwear sets:
+
+1. **The side light is copied, not relit.** A key light in the casting picture reaches the baseline and then every view, from the same side of the frame, even from behind (Idris +0.84 stops in the casting picture, +1.1 in front, back, above and below). The prompt asks for symmetrical light; the picture wins. Zuri is the exception: her side light first appears in the baseline.
+2. **Our own colour match deepened the shadows.** `_calibrate_png_bytes_to_hero_skin` took a constant off the lightness, which darkens shadows more than lit skin: up to 0.2 stops at the framed baseline, and it runs again on every view.
+
+Changed in `run_cohort_mannequin_turnarounds.py`; the prompts and the audit limits are untouched:
+
+- The colour match now multiplies the light, like exposure and white balance. Shadow depth stays as H3 drew it.
+- `_even_side_light` lights the framed baseline from both sides alike before it becomes `<Picture 1>` of the front. It blurs at 3% of body height, so detail and small skin marks stay. Larger uneven marks (vitiligo) can lose a little contrast.
+
+Fronts that pass the per-view audit, out of 14 framed baselines (Ciara not included): 5 before, 12 after. Both Akiko fronts still fail on the shadow under the chin (1.96 dressed, 2.04 nude, limit 1.95); H3 deepens it in the baseline, so she needs another baseline seed.
+
+**Not yet proven:** no view has been rendered from an evened front. Existing sets keep the old light until front and views are rendered again (`--force-all`). In the underwear sets, grey cloth on dark skin adds to `skin_shadow_depth` (Zuri: 1.43 with cloth, 0.91 on skin alone), so judge that figure on the nude set.
+
+### Nude prompts and Ciara (30 December 2026)
+
+- The nude and underwear prompts differ in the clothing words only; `test_nude_and_underwear_prompts_differ_in_clothing_only` holds them together. The posed mannequin, colour match, evened light, re-roll scoring and size alignment are shared code, so nude sets get them too.
+- `--sampler euler` is new. The default stays `lcm`, which made every set so far: Euler has only been compared on pictures made from words alone, not on turnarounds.
+- Ciara's set (`cohort_ciara`) misses by little: elbow heights 23.8 mm front to side (limit 20) and 26.0 mm on the right (limit 25), and `above` is 0.45 stops uneven (limit 0.42). No mix of her saved pictures passes everything; the one that passes on pose uses an `east` from before the colour match (10.8 ΔE off).
+- She was **not** rendered again. Her source picture (`gen-e505fe9b`) was prompted as an unclothed 18-year-old with sexualised body wording, while the manifest says 22. She needs a new source picture first: 22, plain wording, base underwear, arms in the scan pose. The dressed picture `gen-8bc18887` shows her face and build, but with raised hands.
+
+### Lighting fix proven on a full set (30 December 2026)
+
+Tane, underwear, `confirm`, same seeds and same base picture as before, all ten views rendered again from the evened front (`--force-all`, one re-roll round, $2.12 of balance):
+
+| View | Left/right before | After (limit 0.42) |
+| --- | --- | --- |
+| front | 0.55 | 0.09 |
+| back | 0.47 | 0.35 |
+| above | 0.68 | 0.32 |
+| below | 0.58 | 0.16 |
+
+No lighting check fails any more, and shadow depth fell in all ten views. H3 still adds a little side light of its own in `back` and `above`. The set fails on pose only: `front_vs_back` p90 14.0 mm, `front_east_vs_back_west` 6.0 / 17.0 mm, elbow and wrist heights. Underwear sets are tests only and never feed normals, depth or the sculpt: the cloth would be baked in.
+
+### Ciara's new source picture: candidates (30 December 2026)
+
+`scripts/make_source_picture.py` redraws a dressed picture of a character in base underwear, in the scan pose and even light. Six candidates (three seeds, LCM and Euler, about $1) are in `workspace/playground/cohort_ciara/source_candidates/` with `prompt.txt`, `report.json` and `choice.png`. All six hold the pose, and left/right light is 0.17 to 0.27 stops. The audit's `neck_shadow_depth` failure on them (4 stops) is hair beside the neck. Nothing uses them until the owner picks one; `CIARA_HERO_PATH` in the runner then has to point at it, and her baseline has to be made again.
