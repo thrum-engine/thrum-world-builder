@@ -36,6 +36,7 @@ import {
   matchBakedSculptCharacter,
 } from './studio/sculpt-bridge.js';
 import { createSheetsPage } from './studio/sheets.js';
+import { SHEETS, styleOf, lightLabel, rollLineHtml, showInWorkbench, lockedText } from './studio/sheet-casting.js';
 
 let themeController = null;
 let promptRecipeController = null;
@@ -656,6 +657,7 @@ async function init() {
         use_pose_guide: Boolean(usePoseGuide),
         include_studio_wear: Boolean($('#studioWearToggle')?.checked ?? true),
         dual_grey_and_nude: Boolean($('#dualGreyNudeToggle')?.checked),
+        style_preset: parentId ? styleOf(getGen(parentId)) : undefined,
         custom_positive: prompt,
         custom_negative: $('#negativeInput')?.value || '',
       });
@@ -1186,7 +1188,7 @@ function renderModelPopover() {
 }
 
 function formatPresetLabel(tierKey, qInfo, framing) {
-  const tierName = { sketch: 'Fast Sketch', draft: 'Draft', confirm: 'Confirm', master: 'Master' }[tierKey] || tierKey;
+  const tierName = { sketch: 'Fast Sketch', draft: 'Draft', sheets: 'For the Sheets', confirm: 'Confirm', master: 'Master' }[tierKey] || tierKey;
   const dims = qInfo?.[framing];
   if (Array.isArray(dims) && dims.length === 2) {
     const factor = Number(qInfo?.downscale_factor || 1);
@@ -1652,8 +1654,14 @@ function renderHeaderAndRail() {
     } else {
       parts.push('Portrait');
     }
-    parts.push(proj.style_preset === 'cinematic_photo' ? 'Candid' : '85mm f/8');
+    parts.push(lightLabel(proj.style_preset, '85mm f/8'));
     hSummary.textContent = `+ Harness: ${parts.join(' · ')}`;
+  }
+  const sheetsHint = $('#sheetsHint');
+  if (sheetsHint) {
+    sheetsHint.textContent = proj.style_preset !== SHEETS
+      ? 'This look has a lamp at one side. The character sheets want “For the Sheets”.'
+      : (state.quality === SHEETS ? 'Choose and lock one of these rolls. They are large enough for the character sheets.' : 'Find the words at Draft size, then roll at the size “For the Sheets” and lock one of those.');
   }
   const dnaOverrideBanner = $('#dnaOverrideBanner');
   if (dnaOverrideBanner) dnaOverrideBanner.hidden = !isPromptOverridingVars;
@@ -1937,13 +1945,13 @@ function renderExplore() {
         const layerTag = covLabel(nextItem.cov_override);
         const titleTxt = isCurrent
           ? `Generating ${sIdx + 1} of ${totalSlots}${layerTag ? ` (${layerTag})` : ''}…`
-          : `Queued (${sIdx + 1} of ${totalSlots}${isPairedSlot ? ' · Grey + Bare' : ''})`;
+          : `Queued (${sIdx + 1} of ${totalSlots}${isPairedSlot ? ' · Bare → SFW Grey' : ''})`;
         const liveSub = isCurrent && cleanDetail
           ? `${cleanDetail}\n${elapsedSec}s elapsed`
-          : `${frameTag} · ${provName}${isPairedSlot ? '\nGrey first, then Bare' : ''}`;
+          : `${frameTag} · ${provName}${isPairedSlot ? '\nBare first, then SFW Grey' : ''}`;
         const footStatus = isCurrent
-          ? (isHighVram ? 'VRAM CRITICAL' : (isPairedSlot ? `RENDERING ${(layerTag || 'GREY').toUpperCase()} (1/2)` : 'RENDERING ON GPU'))
-          : (isPairedSlot ? 'WAITING · GREY + BARE' : 'WAITING IN QUEUE');
+          ? (isHighVram ? 'VRAM CRITICAL' : (isPairedSlot ? `RENDERING ${(layerTag || 'BARE').toUpperCase()} (1/2)` : 'RENDERING ON GPU'))
+          : (isPairedSlot ? 'WAITING · BARE → GREY' : 'WAITING IN QUEUE');
 
         const sk = document.createElement('div');
         sk.className = `roll-card is-generating ${isCurrent ? 'is-active-render' : ''} ${isSlow ? 'is-stalled' : ''} ${isPortraitJob ? 'is-portrait' : ''}`;
@@ -2153,10 +2161,14 @@ function renderExplore() {
         : (g.framing === 'full_body'
           ? `<button class="tiny-btn" data-make-pair="${g.id}" title="Render matching ${isSensitiveGen(g) ? 'grey studio wear' : 'bare anatomy'} layer with the exact same seed">${isSensitiveGen(g) ? '+ Grey' : '+ Bare'}</button>`
           : ''));
+    const awaitingSfwGrey = Boolean(
+      state.sfwMode && !grp.hasPair && isSensitiveGen(g) && pendingPartner && pendingPartner.targetLabel === 'Grey'
+    );
     card.innerHTML = `
       <div class="roll-thumb-wrap" tabindex="0" role="button" data-inspect="${g.id}">
-        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${g.stage} roll" loading="lazy">
-        ${grp.hasPair ? '' : sfwBarsHtml(g)}
+        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${g.stage} roll" loading="lazy" class="${awaitingSfwGrey ? 'sfw-blur' : ''}">
+        ${grp.hasPair || awaitingSfwGrey ? '' : sfwBarsHtml(g)}
+        ${awaitingSfwGrey ? `<div class="roll-awaiting-sfw-pill">🛡 Bare ready · rendering SFW Grey…</div>` : ''}
         ${partnerBadgeHtml}
         ${bulkBadge}
         <div class="roll-hover-bar">
@@ -2178,6 +2190,7 @@ function renderExplore() {
           <span class="muted-xs mono">${g.duration_s ? `${Number(g.duration_s).toFixed(1)}s · ` : ''}${g.quality_tier}</span>
         </div>
         ${sentLineHtml(g)}
+        ${rollLineHtml([grp.nsfw, grp.sfw, g].find((x) => x?.sheet_check))}
       </div>
     `;
     card.querySelector('[data-card-cancel]')?.addEventListener('click', async (e) => {
@@ -2219,7 +2232,9 @@ function renderExplore() {
       const { rawPrompt, displayPrompt } = extractDisplayPrompt(anchor);
       const refKey = genRefKey(anchor);
       const refCount = refKey ? refKey.split(',').length : 0;
-      const parentId = anchor.parent_id || '';
+      // One layer of a pair is drawn from the other. That is no enlargement: the pair stays with the rolls it was drawn with.
+      const twin = [grp.sfw, grp.nsfw].find((x) => x && x.id === anchor.parent_id);
+      const parentId = (twin || anchor).parent_id || '';
       const bKey = makeBucketKey(displayPrompt, anchor.framing, anchor.quality_tier, refKey, parentId);
       if (!bucketMap.has(bKey)) {
         const b = {
@@ -4587,6 +4602,7 @@ function bindEvents() {
     if (g && framing === 'full_body') {
       patch.default_studio_wear = g.coverage_mode === 'minimal_neutral_cover';
     }
+    if (g) patch.style_preset = $('#wbStageStyle')?.value || styleOf(g);
     state.framing = framing;
     for (const x of $$('#framingSeg button')) {
       x.classList.toggle('active', x.dataset.framing === framing);
@@ -4596,6 +4612,9 @@ function bindEvents() {
     renderHeaderAndRail();
     $('#positiveInput')?.focus();
     toast(`Loaded ${cand.label || 'candidate'} prompt, seed & setup into Casting Composer`, 'ok');
+  });
+  $('#wbStageStyle')?.addEventListener('change', () => {
+    if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
   });
   $('#wbReroll1Btn')?.addEventListener('click', () => executeWorkbenchStagedAction(1));
   $('#wbReroll4Btn')?.addEventListener('click', () => executeWorkbenchStagedAction(4));
@@ -5735,7 +5754,7 @@ function renderPromptBreakdownChips(proj, isOverridden) {
   } else {
     chips.push({ key: 'Harness · Framing', val: '105mm Portrait Bust', harness: true });
   }
-  const styleLbl = proj.style_preset === 'cinematic_photo' ? 'Candid Natural' : '85mm f/8 Studio Light';
+  const styleLbl = lightLabel(proj.style_preset, '85mm f/8 Studio Light');
   chips.push({ key: 'Harness · Optics', val: styleLbl, harness: true });
 
   row.innerHTML = chips.map((c, idx) => `
@@ -6248,6 +6267,7 @@ function formatWorkbenchFidelityBadge(gen) {
   if (tier === 'confirm') return `Confirm · ${dims} (2× from 16.6 MP)`;
   if (tier === 'master') return `Master · ${dims} (2× from 47.6 MP)`;
   if (tier === 'sketch') return `Sketch · ${dims}`;
+  if (tier === SHEETS) return `For the Sheets · ${dims}`;
   return `Draft · ${dims} (4.2 MP)`;
 }
 
@@ -6341,6 +6361,7 @@ async function refreshWorkbenchStagePreview() {
         retry_note: intent === 'layer' ? (peelNotes[targetLayer] || '') : '',
         use_pose_guide: Boolean(activeGen?.guide_used),
         include_studio_wear: targetLayer === 'studio_grey',
+        style_preset: intent === 'tweak' ? ($('#wbStageStyle')?.value || undefined) : (activeGen ? styleOf(activeGen) : undefined),
       }),
     });
     if (seq !== state.wbPreviewSeq) return;
@@ -6551,6 +6572,8 @@ function renderWorkbench() {
     }
   }
 
+  showInWorkbench({ host: provCard, project: proj, cand, getGen, api, again: renderWorkbench });
+
   // Active view badge
   $('#wbActiveViewLabel').textContent = WB_ANGLES.find((x) => x.id === state.wbView)?.label || state.wbView;
 
@@ -6740,6 +6763,15 @@ function renderWorkbenchStageComposer(proj, cand, activeGen) {
     }
     if (keepSeedWrap) keepSeedWrap.hidden = false;
   }
+  // The look the roll was made in, and the choice of another one for the next
+  const styleWrap = $('#wbStageStyleWrap');
+  if (styleWrap) {
+    styleWrap.hidden = intent !== 'tweak';
+    if (styleWrap.dataset.of !== (activeGen?.id || '')) {
+      styleWrap.dataset.of = activeGen?.id || '';
+      $('#wbStageStyle').value = activeGen ? styleOf(activeGen) : (proj.style_preset || SHEETS);
+    }
+  }
 
   // 1. Interactive Feed-Forward Reference Checklist
   const refsBox = $('#wbStageRefs');
@@ -6926,6 +6958,7 @@ async function executeWorkbenchStagedAction(count = 1) {
     parent_id: useRef && g ? g.id : undefined,
     custom_positive: editedPrompt || undefined,
     include_studio_wear: includeStudioWear,
+    style_preset: $('#wbStageStyle')?.value || (g ? styleOf(g) : undefined),
     dual_grey_and_nude: !useRef && framing === 'full_body' && Boolean($('#dualGreyNudeToggle')?.checked),
   });
 }
@@ -7098,7 +7131,7 @@ async function lockWorkbenchCandidate() {
     });
     state.project = res.project;
     await refreshProjectsList();
-    toast('Identity locked! Ready for Looks or Agent Handoff.', 'ok');
+    toast(...lockedText(res.for_sheets));
     switchStage('overview');
   } catch (err) {
     toast(err.message, 'err');

@@ -1399,6 +1399,23 @@ input[type="number"], output, time {
 .roll-card.is-portrait .roll-skeleton-thumb { aspect-ratio: 1 / 1; }
 .roll-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
+.roll-awaiting-sfw-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 86%;
+  padding: 6px 10px;
+  border-radius: 99px;
+  background: rgba(16, 16, 15, 0.86);
+  color: #f4f4f2;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: var(--shadow-elev);
+}
 .roll-hover-bar {
   position: absolute;
   top: 7px;

@@ -810,6 +810,7 @@ class PlaygroundTests(unittest.TestCase):
 
         # Female blank-slate character defaults to grey studio two-piece on full body
         f_proj = self.store.create("Test Female", preset_id="blank_slate", dna_override={"frame": "female"})
+        f_proj.style_preset = "photoreal"  # the look for the character sheets has its own underwear, see test_sheet_casting.py
         cp_f = compile_prompt(f_proj, stage="explore", framing="full_body", provider_id="minimax_h3")
         self.assertIn("neutral-grey fitted studio two-piece", cp_f.positive)
 
@@ -823,6 +824,7 @@ class PlaygroundTests(unittest.TestCase):
 
         # Male character gets grey studio one-piece
         m_proj = self.store.create("Test Male", preset_id="blank_slate", dna_override={"frame": "male"})
+        m_proj.style_preset = "photoreal"
         cp_m = compile_prompt(m_proj, stage="explore", framing="full_body", provider_id="minimax_h3")
         self.assertIn("neutral-grey fitted studio one-piece", cp_m.positive)
 
@@ -843,21 +845,21 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(job["total"], 4)
         loaded = self.client.get(f"/api/projects/{f_proj.id}").json()
         gens = loaded["generations"]
-        # Grouped order: Bare, Bare, Grey, Grey — each Grey is anchored to its Bare twin via parent_id & drawn_with!
+        # Interleaved order: Bare #1, Grey #1, Bare #2, Grey #2 — each Grey is anchored to its Bare twin via parent_id & drawn_with!
         self.assertEqual(
             [g["coverage_mode"] for g in gens],
-            ["unobstructed_anatomy", "unobstructed_anatomy", "minimal_neutral_cover", "minimal_neutral_cover"],
+            ["unobstructed_anatomy", "minimal_neutral_cover", "unobstructed_anatomy", "minimal_neutral_cover"],
         )
         # Pair 0 and Pair 1 share identical seeds & pair_ids, and each Grey references its Bare twin
-        self.assertEqual(gens[0]["seed"], gens[2]["seed"])
-        self.assertEqual(gens[0]["pair_id"], gens[2]["pair_id"])
-        self.assertEqual(gens[2]["parent_id"], gens[0]["id"])
-        self.assertEqual(gens[2]["drawn_with"][0]["generation_id"], gens[0]["id"])
+        self.assertEqual(gens[0]["seed"], gens[1]["seed"])
+        self.assertEqual(gens[0]["pair_id"], gens[1]["pair_id"])
+        self.assertEqual(gens[1]["parent_id"], gens[0]["id"])
+        self.assertEqual(gens[1]["drawn_with"][0]["generation_id"], gens[0]["id"])
         self.assertIsNotNone(gens[0]["pair_id"])
-        self.assertEqual(gens[1]["seed"], gens[3]["seed"])
-        self.assertEqual(gens[1]["pair_id"], gens[3]["pair_id"])
-        self.assertEqual(gens[3]["parent_id"], gens[1]["id"])
-        self.assertEqual(gens[3]["drawn_with"][0]["generation_id"], gens[1]["id"])
+        self.assertEqual(gens[2]["seed"], gens[3]["seed"])
+        self.assertEqual(gens[2]["pair_id"], gens[3]["pair_id"])
+        self.assertEqual(gens[3]["parent_id"], gens[2]["id"])
+        self.assertEqual(gens[3]["drawn_with"][0]["generation_id"], gens[2]["id"])
 
         # Locking a Grey-only candidate (no bare layer yet) is blocked until a bare render exists
         single_r = self.client.post(

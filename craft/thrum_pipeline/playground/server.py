@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from ..contract import ROOT
 from ..receipts import atomic_write_json
+from . import sheet_casting
 from .models import (
     COVERAGE_MODES,
     ORBIT_RING_ORDER,
@@ -84,7 +85,7 @@ from .runpod_client import (
 )
 from .reference_audit import audit_project_turnaround, audit_view_image
 from .sheet_routes import add_sheet_routes
-from .sheet_studio import Sheets
+from .sheet_studio import Sheets, master_picture
 from .storage import (
     PlaygroundStore,
     list_available_guides,
@@ -173,6 +174,7 @@ class CompilePromptRequest(BaseModel):
     retry_note: str = ""
     use_pose_guide: bool = False
     include_studio_wear: bool | None = None
+    style_preset: str | None = None
 
 
 class GenerateRequest(BaseModel):
@@ -193,6 +195,7 @@ class GenerateRequest(BaseModel):
     include_studio_wear: bool | None = None
     dual_grey_and_nude: bool = False
     pair_id: str | None = None
+    style_preset: str | None = None  # the look an earlier roll was made in, to repeat it; otherwise the character's
     custom_positive: str | None = None
     custom_negative: str | None = None
     retry_note: str = ""
@@ -346,6 +349,20 @@ def evaluate_view_qc(photo_path: Path, view_id: str) -> dict[str, Any] | None:
             out["aligned_iou"] = aligned_iou
         return out
     except Exception:
+        return None
+
+
+def is_casting_roll(stage: str, view: str, provider: str) -> bool:
+    """A front picture from Casting. One of these is locked, and the character sheets take their light, stance and size from it."""
+    return stage in ("explore", "confirm") and view == "front" and provider != "mock_studio"
+
+
+def check_for_sheets(picture: Path, framing: str) -> dict[str, Any] | None:
+    """Can the character sheets be drawn from this roll? Nothing when it could not be read: a roll is never lost over it."""
+    try:
+        return sheet_casting.read(picture, full_body=framing == "full_body")
+    except Exception as exc:
+        print(f"[playground] the check for the sheets failed on {picture.name}: {type(exc).__name__}: {exc}", flush=True)
         return None
 
 
@@ -1196,6 +1213,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             reference_bindings=bindings,
             supports_native_negative=caps.supports_negative_prompt,
             include_studio_wear=body.include_studio_wear,
+            style_preset=body.style_preset,
         )
         use_look = None
         if body.stage == "wardrobe":
@@ -1310,8 +1328,9 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             else:
                 vid = requested_views[0]
                 if body.dual_grey_and_nude and body.framing == "full_body" and body.stage in ("explore", "confirm"):
-                    # Group All Bare first (canonical source), THEN All Studio Grey derived FROM each Bare render!
-                    # Bare is always created first so Studio Grey uses Bare as <Picture 1> and keeps the exact same face, hair, and build.
+                    # Interleave Bare #i -> Studio Grey #i per roll: Bare is always created first as the
+                    # canonical source, and its matched Studio Grey SFW image is derived immediately from it
+                    # (so SFW mode never waits for an entire 4x bare batch before showing its first Grey roll).
                     pair_seeds = [
                         (int(base_seed) + i if seed_locked else random.randint(100000, 999999999))
                         for i in range(body.count)
@@ -1320,7 +1339,6 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     tasks = []
                     for i in range(body.count):
                         tasks.append((vid, i, "unobstructed_anatomy", pair_seeds[i], pair_ids[i]))
-                    for i in range(body.count):
                         tasks.append((vid, i, "minimal_neutral_cover", pair_seeds[i], pair_ids[i]))
                 else:
                     tasks = [(vid, i, None, None, body.pair_id) for i in range(body.count)]
@@ -1468,6 +1486,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         )
                     )
                     guide_style = body.guide_style or cur_proj.guide_style
+                    style_preset = body.style_preset or cur_proj.style_preset
 
                     # When generating the Studio Grey half of a Bare+Grey pair, anchor it directly to its Bare twin
                     # so Studio Grey always keeps the exact same face, hair, pose, and build as Bare.
@@ -1521,6 +1540,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                             if task_cov_override == "unobstructed_anatomy"
                             else (True if task_cov_override == "minimal_neutral_cover" else body.include_studio_wear)
                         ),
+                        style_preset=style_preset,
                     )
 
                     out = provider.generate(
@@ -1580,6 +1600,10 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     if body.stage == "turnaround" and view_id in VIEW_BY_ID:
                         qc_info = evaluate_view_qc(pg_store.resolve_asset_path(char_id, relpath), view_id)
 
+                    sheet_check: dict[str, Any] | None = None
+                    if is_casting_roll(body.stage, view_id, pid):
+                        sheet_check = check_for_sheets(pg_store.resolve_asset_path(char_id, relpath), body.framing)
+
                     extracted_face_crop: str | None = None
                     if view_id == "front" and body.framing == "full_body":
                         extracted_face_crop = save_head_crop(pg_store, char_id, gen_id, out.png_bytes)
@@ -1617,6 +1641,8 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         layer=body.layer,
                         face_crop_relpath=extracted_face_crop,
                         provider_meta=out.provider_meta,
+                        style_preset=style_preset,
+                        sheet_check=sheet_check,
                     )
                     if not rec.layer:
                         rec.layer = infer_generation_layer(rec)
@@ -1821,9 +1847,27 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             parent_id=rec.id,
             face_crop_relpath=rec.face_crop_relpath,
             pair_id=pid,
+            style_preset=sheet_casting.style_of(rec),
         )
         snap = _submit_generation_job(char_id, req)
         return {"job": snap, "pair_id": pid, "target_coverage": target_cov}
+
+    @app.get("/api/projects/{char_id}/generations/{gen_id}/sheet-check")
+    def sheet_check_of(char_id: str, gen_id: str):
+        """The check of a roll that was drawn before there was one."""
+        rec = next((g for g in pg_store.load(char_id).generations if g.id == gen_id), None)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Generation not found")
+        if not is_casting_roll(rec.stage, rec.view, rec.provider):
+            return {"generation_id": gen_id, "check": None}
+        if rec.sheet_check is None:
+            found = check_for_sheets(pg_store.resolve_asset_path(char_id, rec.image_relpath), rec.framing)
+            with project_write_lock:
+                proj = pg_store.load(char_id)
+                rec = next((g for g in proj.generations if g.id == gen_id), rec)
+                rec.sheet_check = found
+                pg_store.save(proj)
+        return {"generation_id": gen_id, "check": rec.sheet_check}
 
     # ---------- Candidate Workbench API (In-Place Peel / Angle / Promote / Lock) ----------
 
@@ -1961,6 +2005,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             count=1,
             quality_tier=body.quality_tier or "draft",
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            style_preset=sheet_casting.style_of(anchor),
             seed=cand.seed,
             seed_locked=True,
             seed_mode="same",
@@ -2032,6 +2077,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             count=1,
             quality_tier=body.quality_tier or "draft",
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            style_preset=sheet_casting.style_of(anchor),
             seed=cand.seed + view_offset,
             seed_locked=True,
             seed_mode="same",
@@ -2075,6 +2121,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             count=1,
             quality_tier=body.quality_tier,
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
+            style_preset=sheet_casting.style_of(anchor),
             seed=anchor.seed,
             seed_locked=True,
             seed_mode="same",
@@ -2199,8 +2246,12 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                 if not proj.active_look_id:
                     proj.active_look_id = sig_look.id
 
+            found = master_picture(pg_store, proj)
+            if found and found[0].sheet_check is None and found[0].provider != "mock_studio":
+                found[0].sheet_check = check_for_sheets(found[1], "full_body")
             pg_store.save(proj)
-            return {"locked_candidate_id": cand.id, "hero_front_id": proj.hero_front_id, "project": proj.to_dict()}
+            for_sheets = {"generation_id": found[0].id, "check": found[0].sheet_check} if found else None
+            return {"locked_candidate_id": cand.id, "hero_front_id": proj.hero_front_id, "for_sheets": for_sheets, "project": proj.to_dict()}
 
     def _restore_persisted_queue() -> None:
         if os.getenv("THRUM_OFFLINE") == "1" or not queue_persist_path.is_file():
