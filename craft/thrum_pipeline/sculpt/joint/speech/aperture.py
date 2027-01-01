@@ -33,7 +33,7 @@ WITH_BORDER = WITH_CONTACT + 1 + 2 * BORDER
 # corner tracker can place the visible crease beyond these measurements.
 WITH_RAYS = WITH_BORDER + 2
 WIDTHS = (COLUMNS, WITH_CONTACT, WITH_BORDER, WITH_RAYS)
-VERSION = 6
+VERSION = 7
 
 
 @lru_cache(maxsize=1)
@@ -271,7 +271,7 @@ def ray_interval(points: np.ndarray, mm: np.ndarray) -> np.ndarray:
     return interval
 
 
-def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None) -> np.ndarray:
+def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, heights=None) -> np.ndarray:
     points, mm, down, right = projection(track)
     fps = float(track["fps"])
     boxes, parts = segmented["parts_box"], segmented["parts"]
@@ -297,7 +297,10 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None) ->
                 raise ValueError("Different frontal panel dimensions")
             if tongue is not None:
                 x = points[i, :, CENTRE, 0].mean()
-                tongue.append(lingual.below(image, parts[i], boxes[i], x, mm[i]))
+                height = lingual.blade(image, parts[i], boxes[i], x, mm[i])
+                tongue.append(height > 0)
+                if heights is not None:
+                    heights.append(height)
             changes.append(lip_pixels.observe(image, points[i], mm[i], observed[i], gap[i], centre[i]))
 
     tips = corners(clip, points, mm, marks, fps, strips=strips, boundary=sample)
@@ -335,10 +338,11 @@ def build(clip: Path, *, folder: Path = KEEP, parts: Path | None = None,
     if clean.stat().st_mtime_ns < clip.stat().st_mtime_ns:
         raise ValueError(f"Read the replacement film before measuring {clip.name}")
     tongue = [] if markers is not None else None
+    heights = [] if markers is not None else None
     with np.load(clean) as f:
         if segmented.is_file() and segmented.stat().st_mtime_ns >= clip.stat().st_mtime_ns:
             with np.load(segmented) as s:
-                rows = measure(clip, f, s, markers=markers, tongue=tongue)
+                rows = measure(clip, f, s, markers=markers, tongue=tongue, heights=heights)
         elif recover:
             from .. import face_reader, film_reader
 
@@ -346,12 +350,14 @@ def build(clip: Path, *, folder: Path = KEEP, parts: Path | None = None,
             pictures, _ = face_reader.frames([clip])
             labels = film_reader.mouth_parts(pictures, boxes, local=True)
             del pictures
-            rows = measure(clip, f, labels, markers=markers, tongue=tongue)
+            rows = measure(clip, f, labels, markers=markers, tongue=tongue, heights=heights)
         else:
             raise ValueError(f"No current mouth labels for {clip.name}")
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         tmp_path = Path(temp) / target.name
-        extra = {} if tongue is None else dict(tongue=np.asarray(tongue, bool))
+        extra = {} if tongue is None else dict(
+            tongue=np.asarray(tongue, bool), blade=np.asarray(heights, np.float32)
+        )
         np.savez_compressed(tmp_path, values=rows.astype(np.float32), version=VERSION, **extra)
         # Replace only a completed file. The reader never sees part of a track.
         tmp_path.replace(target)
@@ -424,23 +430,42 @@ def transfer(source: dict, target: dict, timing: tuple[np.ndarray, np.ndarray]) 
     if source.get("tongueLow"):
         windows = np.asarray(source["tongueLow"], float)
         result["tongueLow"] = carry(windows, first, other).round(4).tolist()
+        if source.get("tongueBlade"):
+            blade = np.asarray(source["tongueBlade"], float)
+            if (blade.ndim != 2 or blade.shape[1] != 2 or not np.isfinite(blade).all()
+                    or np.any((blade[:, 1] <= 0.) | (blade[:, 1] > 1.))):
+                raise ValueError("Invalid visible tongue profile")
+            times = carry(blade[:, 0], first, other).round(4)
+            if np.any(np.diff(times) <= 0.):
+                raise ValueError("Invalid clock for visible tongue profile")
+            result["tongueBlade"] = np.column_stack((times, blade[:, 1])).tolist()
     return result
 
 
-def observations(clip: Path, *, folder: Path = KEEP) -> tuple[np.ndarray | None, np.ndarray | None]:
+def observed(clip: Path, *, folder: Path = KEEP):
+    """Lip contours, intervals with a low blade and measured visible fractions."""
     clean, parts, target = files(clip, folder)
     if not target.is_file() or not clean.is_file() or not clip.is_file():
-        return None, None
+        return None, None, None
     if any(f.is_file() and f.stat().st_mtime_ns > target.stat().st_mtime_ns for f in (clip, clean, parts)):
-        return None, None
+        return None, None, None
     with np.load(target) as f:
-        if int(f["version"]) not in (1, 2, 4, 5, VERSION):
-            return None, None
+        if int(f["version"]) not in (1, 2, 4, 5, 6, VERSION):
+            return None, None, None
         values = f["values"]
         tongue = f.get("tongue")
         if tongue is not None and (tongue.dtype != bool or tongue.shape != (len(values),)):
             raise ValueError(f"{clip.name} has mismatched tongue observations")
-        return values, tongue
+        heights = f.get("blade")
+        if heights is not None:
+            if (tongue is None or heights.shape != tongue.shape or not np.isfinite(heights).all()
+                    or np.any((heights < 0.) | (heights > 1.)) or not np.array_equal(heights > 0., tongue)):
+                raise ValueError(f"{clip.name} has mismatched visible tongue heights")
+        return values, tongue, heights
+
+
+def observations(clip: Path, *, folder: Path = KEEP) -> tuple[np.ndarray | None, np.ndarray | None]:
+    return observed(clip, folder=folder)[:2]
 
 
 def load(clip: Path, *, folder: Path = KEEP) -> np.ndarray | None:

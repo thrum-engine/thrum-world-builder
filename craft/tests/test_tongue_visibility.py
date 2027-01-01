@@ -66,6 +66,40 @@ class VisibleTongue(unittest.TestCase):
         self.assertNotIn("tongueLow",aperture.transfer(source,{"film":"else"},timing))
         self.assertEqual(source["tongueLow"],[[.05,.15]])
 
+
+    def test_blade_fraction_tracks_the_visible_height_and_ignores_exposure(self):
+        for height in (5, 8, 11):
+            for high in (90, 177):
+                image, mask, *view = panel()
+                image[15:31] = [3, 5, 17]
+                image[31-height:31] = [high//2, high//2, high]
+                # One reflection and two mixed rows next to the teeth.
+                image[22:25, 20] = 238
+                image[[15, 30]] = 210
+                self.assertAlmostEqual(lingual.blade(image, mask, *view), height/16)
+                self.assertAlmostEqual(lingual.blade(image, mask.repeat(2, 0).repeat(2, 1),
+                                                    *view), height/16)
+
+    def test_profile_clock_excludes_unconfirmed_frames_and_retimes_once(self):
+        from thrum_pipeline.sculpt.joint.speech import aperture
+        values = np.zeros((8, aperture.COLUMNS))
+        at = np.arange(8)/20
+        heights = np.array([.5, 0., .4, .45, .55, 0., .3, 0.])
+        source = {"film": "line", **aperture.pack(values, at),
+                  **lingual.pack(at, heights>0, heights=heights)}
+        self.assertEqual(source["tongueBlade"], [[.1, .4], [.15, .45], [.2, .55]])
+        timing = (np.array([.1, .2, .6]), np.array([0., .1, .3]))
+        other = aperture.transfer(source, {"film": "line"}, timing)
+        self.assertEqual(other["tongueBlade"], [[.2, .4], [.3, .45], [.4, .55]])
+        self.assertEqual(other["tongueLow"], [[.2, .4]])
+        self.assertNotIn("tongueBlade", aperture.transfer(source, {"film": "else"}, timing))
+
+    def test_incomplete_profiles_cannot_drive_the_blade(self):
+        at = np.arange(3)/24
+        for wrong in ([.4, .5], [0., .4, .6], [.2, .3, np.nan], [1.01, .5, .5], [.5, .5, -.2]):
+            with self.assertRaises(ValueError):
+                lingual.pack(at, [1, 1, 1], heights=wrong)
+
     def test_old_recordings_can_supply_just_the_mouth(self):
         from pathlib import Path
         import tempfile
@@ -83,7 +117,13 @@ class VisibleTongue(unittest.TestCase):
             seen=np.arange(8)>5
             np.savez(target,values=values,version=aperture.VERSION,tongue=seen)
             np.testing.assert_array_equal(aperture.observations(clip,folder=Path(d))[1],seen)
+            valid = seen*.41
+            np.savez(target, values=values, version=aperture.VERSION, tongue=seen, blade=valid)
+            np.testing.assert_array_equal(aperture.observed(clip, folder=Path(d))[2], valid)
+            for broken in (valid[:-1], 1.-valid, valid*3):
+                np.savez(target, values=values, version=aperture.VERSION, tongue=seen, blade=broken)
+                with self.assertRaisesRegex(ValueError, "visible tongue"):
+                    aperture.observed(clip, folder=Path(d))
             np.savez(target,values=values,version=aperture.VERSION,tongue=seen[:-1])
             with self.assertRaisesRegex(ValueError, "tongue"):
                 aperture.observations(clip,folder=Path(d))
-

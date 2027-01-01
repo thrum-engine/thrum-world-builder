@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..film import linear
+from ..film import linear, scene
 from ..filmed import TONGUE
 
 
-def below(image, labels, box, centre, px):
-    """Is there a clear lower surface across the central incisor strip?
+def blade(image, labels, box, centre, px):
+    """Fraction of the open incisor strip occupied by lit blade, or zero.
 
     image is the unscaled BGR camera frame. The square parser crop has a
     different resolution. Sample in camera pixels to avoid counting the
@@ -22,7 +22,7 @@ def below(image, labels, box, centre, px):
     """
     left, top, size = box
     if not np.isfinite([*box, centre, px]).all() or size <= 0 or px <= 0:
-        return False
+        return 0.
     h, w = image.shape[:2]
     # The central 8 mm sits within the two inner incisors.
     x = np.arange(max(0, int(np.ceil(centre-4*px))), min(w, int(centre+4*px)+1))
@@ -30,11 +30,11 @@ def below(image, labels, box, centre, px):
     ix = np.floor((x-left+.5)*len(labels)/size).astype(int)
     iy = np.floor((y-top+.5)*len(labels)/size).astype(int)
     if len(x) < 3 or len(y) < 6:
-        return False
+        return 0.
     mask = labels[np.ix_(iy.clip(0, len(labels)-1), ix.clip(0, len(labels)-1))] == TONGUE
     mask[:, (ix<0)|(ix>=len(labels))] = False
     mask[(iy<0)|(iy>=len(labels))] = False
-    yes = 0
+    heights = []
     for column, use in zip(x, mask.T):
         indices = y[use]
         if len(indices) < 6 or indices[-1] - indices[0] + 1 != len(indices):
@@ -51,11 +51,26 @@ def below(image, labels, box, centre, px):
         spread = np.median(abs(upper-ur), axis=0)+np.median(abs(lower-lr), axis=0)
         if (lr[2]-ur[2] > max(2, spread[2]) and lr[2]-lr[1] > max(2, spread[1])
                 and lr[1] > ur[1] and lr[2] > lr[0] and 2*linear(ur[2]) < linear(lr[2])):
-            yes += 1
-    return 2*yes > len(x)
+            # Between the two plateaux, a camera pixel may see both
+            # surfaces. Integrate the fraction of the foreground in
+            # scene light. Normalise each column separately so exposure,
+            # lateral shading and magnification cancel. The two omitted
+            # edge pixels count as one in shadow and one on the blade.
+            red = scene(linear(band[:, 2]))
+            n = max(1, len(red)//4)
+            back = np.median(red[:n])
+            front = np.median(red[-n:])
+            if front > back:
+                cover = np.clip((red-back)/(front-back), 0., 1.)
+                heights.append((1.+cover.sum()) / len(indices))
+    return float(np.median(heights)) if 2*len(heights) > len(x) else 0.
 
 
-def pack(times, seen):
+def below(image, labels, box, centre, px):
+    return blade(image, labels, box, centre, px) > 0.
+
+
+def pack(times, seen, *, heights=None):
     """Keep only uninterrupted, corroborated runs on the exposure clock."""
     t, valid = np.asarray(times, float), np.asarray(seen, bool)
     if (t.ndim != 1 or len(t)<2 or t.shape != valid.shape or not np.isfinite(t).all()
@@ -63,7 +78,15 @@ def pack(times, seen):
         raise ValueError("Invalid tongue observations or clock")
     samples = np.flatnonzero(valid)
     jumps = np.flatnonzero((np.diff(samples)>1) | (np.diff(t[samples])>1.5*np.median(np.diff(t))))
-    windows = [[round(float(t[g[0]]),4), round(float(t[g[-1]]),4)]
-               for g in np.split(samples,jumps+1) if len(g)>=2]
-    return {"tongueLow": windows} if windows else {}
-
+    groups = [g for g in np.split(samples,jumps+1) if len(g)>=2]
+    result = {}
+    if groups:
+        result["tongueLow"] = [[round(float(t[g[0]]),4), round(float(t[g[-1]]),4)] for g in groups]
+    if heights is not None:
+        h = np.asarray(heights, float)
+        if (h.shape != t.shape or not np.isfinite(h).all() or np.any((h<0) | (h>1))
+                or not np.array_equal(h>0, valid)):
+            raise ValueError("Invalid visible tongue heights")
+        if groups:
+            result["tongueBlade"] = np.column_stack((t, h))[np.concatenate(groups)].round(4).tolist()
+    return result
