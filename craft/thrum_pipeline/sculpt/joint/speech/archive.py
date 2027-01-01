@@ -21,7 +21,7 @@ from . import capture
 from ..mocap.recording import digest
 
 
-def freeze(page: Path, choices: Path, dest: Path, *, with_measurements: bool = False):
+def freeze(page: Path, choices: Path, dest: Path, *, with_measurements: bool = False, cast: Path | None = None):
     from .learn import same_words
 
     if dest.exists():
@@ -86,6 +86,16 @@ def freeze(page: Path, choices: Path, dest: Path, *, with_measurements: bool = F
         (output/"speech.json").write_text(json.dumps(book, allow_nan=False, ensure_ascii=False))
         manifest = dict(format="multiview-1", character=actor, lines=entries, audio_sha256=audio,
                         recordings_sha256=digest(output/"speech.json"))
+        if cast is not None:
+            from . import master
+
+            manifest["master"] = capture.safe(cast.name)
+            pair = output / "master" / manifest["master"]
+            pair.mkdir(parents=True)
+            for field in ("head", "profile"):
+                name = field + ".png"
+                shutil.copyfile(cast/name, pair/name)
+            master.archived(output, manifest, (output/(r["film"]+".json") for r in refs.values()))
         (output/"takes.json").write_text(json.dumps(manifest, indent=2)+"\n")
         if with_measurements:
             from . import observations
@@ -97,7 +107,7 @@ def freeze(page: Path, choices: Path, dest: Path, *, with_measurements: bool = F
     return manifest
 
 
-def first(character: str, choices: Path, dest: Path, *, with_measurements: bool = False):
+def first(character: str, choices: Path, dest: Path, *, with_measurements: bool = False, cast: Path | None = None):
     """Import a reviewed first script without inventing guide voices.
 
     Every entry selects a film, its directions' calibration, and the words
@@ -137,7 +147,7 @@ def first(character: str, choices: Path, dest: Path, *, with_measurements: bool 
             page = fresh
         plan = stage/"selected.json"
         plan.write_text(json.dumps(plans[::-1]))
-        return freeze(page, plan, dest, with_measurements=with_measurements)
+        return freeze(page, plan, dest, with_measurements=with_measurements, cast=cast)
 
 
 if __name__ == "__main__":
@@ -146,12 +156,12 @@ if __name__ == "__main__":
     p.add_argument("--new", metavar="CHARACTER", help="Reviewed first script with camera audio and a transcript per take")
     p.add_argument("choices", type=Path)
     p.add_argument("destination", type=Path)
+    p.add_argument("--master", type=Path, help="Include the original head.png and profile.png matching every film")
     p.add_argument("--with-measurements", action="store_true",
                    help="Include the reviewed multiview solve. Require every film and label set.")
     args = p.parse_args()
     if (args.new is None) == (args.recordings is None):
         p.error("Supply existing recordings or --new CHARACTER")
     make, source = (first, args.new) if args.new is not None else (freeze, args.recordings)
-    data = make(source, args.choices, args.destination, with_measurements=args.with_measurements)
+    data = make(source, args.choices, args.destination, with_measurements=args.with_measurements, cast=args.master)
     print("Frozen", len(data["lines"]), "lines for", data["character"])
-

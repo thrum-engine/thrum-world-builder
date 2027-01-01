@@ -42,6 +42,10 @@ def files(person: str, folder: Path, manifest: dict):
             if digest(m) != other["movie_sha256"] or digest(s) != other["slate_sha256"]:
                 raise ValueError(f"Changed additional film for {key}")
             refs[key] = (m, s)
+    if "master" in manifest:
+        from . import master
+
+        master.archived(folder, manifest, (slate for _, slate in refs.values()))
     return refs
 
 
@@ -61,7 +65,7 @@ def pending(person: str, folder: Path, cache: Path) -> set[str] | None:
                 result.add(key)
         return result if movies else None
     except (OSError, KeyError, TypeError, ValueError):
-        if (folder / "observations").exists() or (isinstance(index, dict) and "measurements_sha256" in index):
+        if (folder / "observations").exists() or (isinstance(index, dict) and {"measurements_sha256", "master"} & index.keys()):
             # A broken recording must never request a fresh tracker run.
             raise
         return None
@@ -278,4 +282,3 @@ if __name__ == "__main__":
         prepare(args.person, args.measure, args.archive)
     else:
         rebuild(args.person, args.rest, args.archive, args.output, measured_only=args.measured_only, actor=args.actor)
-

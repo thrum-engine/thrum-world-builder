@@ -41,6 +41,33 @@ def verify(cast: Path, meta: dict) -> None:
             raise ValueError(f"The locked {name} differs from the film")
 
 
+def archived(folder: Path, manifest: dict, slates) -> Path | None:
+    """Resolve the private originals, independent of the current studio casting.
+
+    Existing libraries without an attached portrait pair still replay. An
+    archive that declares a pair must have both portraits and the same two
+    digests on every take, including alternate readings.
+    """
+    if "master" not in manifest:
+        return None
+    from .capture import safe
+
+    root = folder / "master"
+    pair = root / safe(manifest["master"])
+    if root.is_symlink() or pair.is_symlink() or not pair.is_dir():
+        raise ValueError("Missing or linked master portrait directory")
+    for field in ("head", "profile"):
+        path = pair / (field + ".png")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing or linked {field} portrait in speech archive")
+    rows = list(slates)
+    if not rows:
+        raise ValueError("No master performances in archive")
+    for path in rows:
+        verify(pair, json.loads(path.read_text()))
+    return pair
+
+
 def from_project(project: str, folder: Path) -> dict:
     cast = locked(project)
     result = prepare(cast, folder)

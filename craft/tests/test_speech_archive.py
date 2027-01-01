@@ -42,6 +42,59 @@ class Recordings(unittest.TestCase):
         self.data["voices"][who] = {"title": who}
         self.index.write_text(json.dumps(self.data))
 
+    def with_cast(self):
+        cast = self.home / "approved-v1"
+        cast.mkdir(exist_ok=True)
+        for name in ("head", "profile", "hair"):
+            (cast/(name+".png")).write_bytes(name.encode())
+        for option in self.options:
+            slate = self.home / option["calibration"]
+            info = json.loads(slate.read_text())
+            info["master"] = cast.name
+            info["views"] = [
+                dict(field=name, yaw=yaw, portrait_sha256=capture.digest(cast/(name+".png")))
+                for name, yaw in (("head",0), ("profile",-90))
+            ]
+            slate.write_text(json.dumps(info))
+        return cast
+
+    def test_exact_master_pair_survives_changes_outside_the_archive(self):
+        cast = self.with_cast()
+        manifest = archive.freeze(self.home, self.choice, self.book, cast=cast)
+        root = self.book / "master" / cast.name
+        self.assertEqual({a.name for a in root.iterdir()}, {"head.png","profile.png"})
+        (cast/"head.png").write_bytes(b"later portrait")
+        self.assertEqual((root/"head.png").read_bytes(), b"head")
+        self.assertIn(("call","one"), replay.files("a-b", self.book, manifest))
+        (root/"head.png").write_bytes(b"replaced archived head")
+        with self.assertRaisesRegex(ValueError, "locked head"):
+            replay.pending("a-b", self.book, self.home/"cache")
+        (root/"profile.png").unlink()
+        with self.assertRaisesRegex(ValueError, "profile"):
+            replay.files("a-b", self.book, manifest)
+
+    def test_another_master_on_a_second_voice_fails_atomically(self):
+        self.line("two", "Listen.")
+        cast = self.with_cast()
+        path = self.home/"two.json"
+        info = json.loads(path.read_text())
+        info["views"][1]["portrait_sha256"] = "0"*64
+        path.write_text(json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "locked profile"):
+            archive.freeze(self.home, self.choice, self.book, cast=cast)
+        self.assertFalse(self.book.exists())
+
+    def test_only_local_material_can_anchor_the_cast(self):
+        cast = self.with_cast()
+        manifest = archive.freeze(self.home, self.choice, self.book, cast=cast)
+        with self.assertRaises(ValueError):
+            replay.files("a-b", self.book, {**manifest, "master":"../../" + cast.name})
+        target = self.book/"master"/cast.name/"head.png"
+        target.unlink()
+        target.symlink_to(cast/"head.png")
+        with self.assertRaisesRegex(ValueError, "linked head"):
+            replay.files("a-b", self.book, manifest)
+
     def test_requested_measurements_fail_as_one_archive(self):
         def measurements(folder):
             package=folder/"observations"
