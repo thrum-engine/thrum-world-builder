@@ -210,10 +210,9 @@ knobs! {
     LOUD = 16;     // how strongly flesh feels its bones. 1 is natural, 2 shows everybody what moves
 }
 
-/// A breast as one bag. Its skin, each point with its place among the live ones: first its `own`, then the ring round them. The pieces between them, how much each point belongs to it, and what it holds at
-/// rest, in m³ seen from its middle.
+/// A breast as one bag. Its skin, each point with its place among the live ones: first its `own`, then the ring round them. The pieces between them, how much each point belongs to it, and an outer ring held at its posed goal.
 #[derive(Default)]
-struct Bag { skin: Vec<(u32, u32)>, own: usize, quad: Vec<[u32; 4]>, share: Vec<f32>, middle: V, holds: f32, x: Vec<V>, slope: Vec<V> }
+struct Bag { skin: Vec<(u32, u32)>, own: usize, quad: Vec<[u32; 4]>, share: Vec<f32>, x: Vec<V>, slope: Vec<V> }
 impl Bag {
     /// What it holds with its skin at `x`, and in `slope` how much more for each metre a point moves.
     fn measure(&mut self) -> f32 {
@@ -592,10 +591,8 @@ pub extern "C" fn ready() {
             b.quad.push(q.map(|i| *at.entry(i).or_insert_with(|| { b.skin.push((i, a.slot[i as usize])); b.skin.len() as u32 - 1 })));
         }
         b.share = b.skin.iter().map(|s| r.hang[s.0 as usize].0[3]).collect();
-        b.middle = b.skin.iter().fold(V::ZERO, |m, s| m + r.rest[s.0 as usize]) * (1. / b.skin.len().max(1) as f32);
-        b.x = b.skin.iter().map(|s| r.rest[s.0 as usize] - b.middle).collect();
+        b.x = vec![V::ZERO; b.skin.len()];
         b.slope = vec![V::ZERO; b.skin.len()];
-        b.holds = b.measure();
         b
     }).filter(|b| b.own > 0).collect();
     a.start = vec![0]; a.link.clear(); a.long.clear();
@@ -791,7 +788,7 @@ pub extern "C" fn live(dt: f32) {
         for w in 0..a.r.knobs[SWEEPS].max(1.) as usize {
             if w % 2 == 0 { for k in 0..m { a.relax(k) } } else { for k in (0..m).rev() { a.relax(k) } }
         }
-        a.fill();
+        a.fill(t);
         a.draw();
         for k in 0..m {
             let g = a.last[k] + (a.r.goal[a.live[k] as usize] - a.last[k]) * t;
@@ -899,23 +896,43 @@ impl All {
 
     /// Flesh can be moved but not squeezed together. A breast goes so far that its neighbours alone don't see to that: half of it went missing at the bottom of a hop. So what sinks in at one place comes out
     /// at another: one pressure for all of it, as high as it takes to hold what it held at rest, and every point gives way to it as far as it is soft.
-    fn fill(&mut self) {
+    fn fill(&mut self, time: f32) {
         if self.r.knobs[KEEP] <= 0. { return }
         for b in &mut self.bags {
-            for (x, s) in b.x.iter_mut().zip(&b.skin) { *x = self.r.rest[s.0 as usize] - b.middle + if s.1 == u32::MAX { V::ZERO } else { self.u[s.1 as usize].w(0.) } }
-            let more = b.measure() - b.holds;
+            // The ring is the boundary between the moving tissue and
+            // the rest of the posed thorax. Use the same ring for both
+            // surfaces. Then their difference is a closed volume, even
+            // if the boundary or the individual bone frames move.
+            let origin = self.r.goal[b.skin[0].0 as usize];
+            for (p, &(i, k)) in b.x.iter_mut().zip(&b.skin) {
+                let goal = self.r.goal[i as usize];
+                let start = if k == u32::MAX { goal } else { self.last[k as usize] };
+                *p = (start + (goal - start) * time - origin).w(0.);
+            }
+            let target = b.measure();
+            for e in 0..b.own {
+                let k = b.skin[e].1 as usize;
+                let ([x, y, z], u) = (self.axes[k], self.u[k].0);
+                b.x[e] += x * u[0] + y * u[1] + z * u[2];
+            }
+            let more = b.measure() - target;
             let mut sum = 0f32;
             for e in 0..b.own {
-                let (f, [x, y, z]) = (b.slope[e] * (1. / 6.), self.inv[b.skin[e].1 as usize]);
+                let k = b.skin[e].1 as usize;
+                // The gradient is in the posed frame, the inverse
+                // stiffness and the unknown displacements are local.
+                let ([a, b1, c], gradient) = (self.axes[k], b.slope[e] * (1. / 6.));
+                let f = V::at(a.dot(gradient), b1.dot(gradient), c.dot(gradient));
+                let [x, y, z] = self.inv[k];
                 let d = V::at(x.dot(f), y.dot(f), z.dot(f)) * b.share[e];
                 sum += d.dot(f);
                 b.x[e] = d;
             }
-            let press = -more / sum.max(1e-20);
+            let pressure = -more / sum.max(1e-20);
             for e in 0..b.own {
                 let (i, k) = (b.skin[e].0 as usize, b.skin[e].1 as usize);
-                let (u, n) = (self.u[k] + b.x[e] * press, self.r.face[i]);
-                self.u[k] = (u - n * (u.dot(n) - self.cap[k]).max(0.)).w(0.); // no further out than the arm that lies on it
+                let (u, n) = (self.u[k] + b.x[e] * pressure, self.r.face[i]);
+                self.u[k] = (u - n * (u.dot(n) - self.cap[k]).max(0.)).w(0.);
             }
         }
     }
