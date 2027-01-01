@@ -329,7 +329,7 @@ def closing(arches: Arches, rest: np.ndarray, jaw: Jaw, forward, side) -> np.nda
     return out
 
 
-def build(skin: Skin, dental: Dental, arches: Arches, ch: Character, teeth: np.ndarray | None, name: str, enamel=None, moods=None, lips=None, log=print, crowns: np.ndarray | None = None) -> dict:
+def build(skin: Skin, dental: Dental, arches: Arches, ch: Character, teeth: np.ndarray | None, name: str, enamel=None, moods=None, lips=None, log=print, crowns: np.ndarray | None = None, *, master=None) -> dict:
     """crowns: the numbers of this person's 28 teeth (`mouth_teeth`). They and a gum round them take the place of the model's own surface, which still says where palate and tongue lie."""
     t0 = time.monotonic()
     ad, x = skin.adapter, ch.x
@@ -546,23 +546,36 @@ def build(skin: Skin, dental: Dental, arches: Arches, ch: Character, teeth: np.n
         "measured": {"overbite_mm": round(over[0] * 1e3, 2), "overjet_mm": round(over[1] * 1e3, 2), "ground_away_mm": round(cut * 1e3, 2), "closes_deg": round(float(shut[0, 1]), 2), "map_below_teeth_mm": round(max(r.short for r in rows) * 1e3, 2), "lip_over_tooth_mm": round(float(np.median(rows[0].room(x[upper[10:19]]))) * 1e3, 2)},
     } | ({"fine": True} if crowns is not None else {})  # close enough points for a picture of the mouth alone: the page need not lay new ones between them
     folder = ROOT / "web/public/lab/mouth" / ch.name
-    if name == "fitted":
+    if master is not None:
+        portrait = master.finish(pack, about)
+    elif name == "fitted":
         from .mouth_binding import preserve
         preserve(folder, ch.name, log)
     pack.write(folder / name, about)
+    if master is not None:
+        from .mouth_binding import write
+        write(folder / "portrait.json", portrait)
+        log("Neutral master", about["registration"])
     # Build duration belongs in the run log. Identical dental assets must have identical indexes.
     log(ch.name, name, about["measured"], "body vertices", len(pick), round(time.monotonic() - t0, 1), "s")
     return about
 
 
 def main(argv: list[str]) -> None:
+    import argparse
     import torch
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("actors", nargs="+")
+    parser.add_argument("--master-library", type=Path, help="Register one fitted mouth to the archived master and films")
+    args = parser.parse_args(argv)
+    if args.master_library and len(args.actors) != 1:
+        parser.error("A master library belongs to one actor")
     torch.set_num_threads(2)
     skin = Skin()
     dental = Dental(skin.adapter)
     arches = Arches(dental)
-    for a in argv:
+    for a in args.actors:
         name, home = a.split("=")
         home, _, found = home.partition(":")
         ch = Character.load(skin, dental, name, ROOT / "workspace/joint" / home.removeprefix("workspace/joint/"))
@@ -585,6 +598,13 @@ def main(argv: list[str]) -> None:
             moods = {k: {**{n: v.get(n) for n in ("open", "upper", "lower", "apart")}, "lips": [p["lips"] for p in v["pictures"] if p["support"] < FAILED and p.get("lips")]}
                      for k, v in json.loads(seen.read_text()).items()}  # fmt: skip
             moods = {k: v for k, v in moods.items() if v["open"] is not None or v["lips"]}  # hidden lower teeth leave the jaw unknown, and the outline of the lips still counts
+        master = None
+        if args.master_library:
+            from .mouth_master import Master
+
+            if not lips or not found:
+                raise ValueError("A master fit needs a measured lip texture and teeth")
+            master = Master.load(ch, ROOT / args.master_library, lines.with_suffix(".json"))
         build(skin, dental, arches, ch, None, "average", moods=moods, lips=lips)  # as Google's model has them, to compare with
         if found:
             z = np.load(ROOT / found)
@@ -603,8 +623,13 @@ def main(argv: list[str]) -> None:
                 if recorded:
                     colours.update(recorded)
                     print("Recorded incisor reflectance", recorded)
+            crowns = np.array(cast["teeth"], float) if "teeth" in cast else None
+            if master is not None:
+                if crowns is None:
+                    raise ValueError("A master fit needs individually measured crowns")
+                teeth, crowns = master.seat(to / "average", teeth, crowns)
             build(skin, dental, arches, ch, teeth, "fitted", colours, moods, lips,
-                  crowns=np.array(cast["teeth"]) if "teeth" in cast else None)
+                  crowns=crowns, master=master)
         else:  # no pictures of this person's teeth yet: people's average, with the upper row mended
             build(skin, dental, arches, ch, None, "fitted")
 

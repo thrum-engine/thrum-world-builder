@@ -67,7 +67,7 @@ export class Red{
     this.seam(geometry)
     this.rolls=Array.from({length:2*N},()=>new T.Vector3())
     for(const l of [0,1])this.round(l,near[l])
-    this.uniforms={mouthMaps:{value:this.texture},mouthSection:{value:new Float32Array(4*SECTION)},mouthHues:{value:new Float32Array(12*SECTION)},mouthHollow:{value:0},mouthStrong:{value:new T.Vector2(1,1)},mouthMeets:{value:1},mouthPit:{value:new T.Vector2(1,1)},mouthEnds:{value:new T.Vector4()},mouthCrest:{value:new T.Vector2(...lips.crest.map(v=>1e3*v))},mouthRound:{value:this.rolls},mouthShut:{value:lips.gap0},mouthSeam:{value:Array.from({length:N},()=>new T.Vector4(...SEAM))},mouthSeamRgb:{value:new T.Vector3()},mouthInkRgb:{value:new T.Vector3()},mouthPigment:{value:new T.Vector4(0,0,0,0)},faceLines:drawn.uniform,mouthLined:{value:new T.Vector4(0,1,1.2,0)},mouthSlack:{value:new Float32Array(2*N).fill(1)},mouthToned:{value:0},mouthFade:{value:new T.Vector4(...FADE)},mouthSkin:{value:Array.from({length:2*N},()=>new T.Vector2(1,1))},mouthHue:{value:[new T.Vector3(),new T.Vector3()]},mouthFlush:{value:new T.Vector3()},mouthWide:{value:1e3*rest[0].reduce((s,q,i)=>i?s+q.distanceTo(rest[0][i-1]):0,0)/(N-1)}}
+    this.uniforms={mouthMaps:{value:this.texture},mouthSection:{value:new Float32Array(4*SECTION)},mouthHues:{value:new Float32Array(12*SECTION)},mouthHollow:{value:0},mouthStrong:{value:new T.Vector2(1,1)},mouthMeets:{value:1},mouthPit:{value:new T.Vector2(1,1)},mouthEnds:{value:new T.Vector4()},mouthCrest:{value:new T.Vector2(...lips.crest.map(v=>1e3*v))},mouthRound:{value:this.rolls},mouthShut:{value:lips.gap0},mouthSeam:{value:Array.from({length:N},()=>new T.Vector4(...SEAM))},mouthSeamRgb:{value:new T.Vector3()},mouthInkRgb:{value:new T.Vector3()},mouthPigment:{value:new T.Vector4(0,0,0,0)},faceLines:drawn.uniform,mouthLined:{value:new T.Vector4(0,1,1.2,0)},mouthSlack:{value:new Float32Array(2*N).fill(1)},mouthRegistered:{value:0},mouthToned:{value:0},mouthFade:{value:new T.Vector4(...FADE)},mouthSkin:{value:Array.from({length:2*N},()=>new T.Vector2(1,1))},mouthHue:{value:[new T.Vector3(),new T.Vector3()]},mouthFlush:{value:new T.Vector3()},mouthWide:{value:1e3*rest[0].reduce((s,q,i)=>i?s+q.distanceTo(rest[0][i-1]):0,0)/(N-1)}}
     this.exposed()
   }
 
@@ -149,6 +149,7 @@ export class Red{
   // This person's own creases, flattened by mouth_lips.py: along the lip from corner to corner, and from the line to a little past the edge of the red.
   lines(image,about,portrait){
     this.about=about;this.portrait=portrait;this.exposed(about)
+    this.uniforms.mouthRegistered.value=this.lips.data.about.registration?.master&&portrait?.red&&portrait?.shape?1:0
     if(portrait?.fade)this.uniforms.mouthFade.value.set(...portrait.fade)
     this.uniforms.mouthStrong.value.set(...(portrait?.lined??[1,1])) // how strongly the creases show on the upper and the lower lip: fitted to the sharpest portrait (section.js)
     if(!image||this.line.length<2)return
@@ -380,7 +381,7 @@ varying vec4 vLip,vClear;varying float vPit,vAcross,vHigh,vTurn;uniform vec4 mou
 uniform vec2 mouthCrest,mouthPit;float lipDeep(){return -lipAt().z*1000.-mix(mouthCrest.y,mouthCrest.x,lipAt().y)-2.4*smoothstep(13.6,15.4,abs(lipAt().x-16.))*(lipAt().x<16.?mouthPit.x:mouthPit.y);} // millimetres inside the last part of the lip one sees from the front; at closed corners the skin goes on round it for longer
 uniform vec2 mouthStrong;uniform float mouthSlack[${2*N}];float mouthLoose(){float c=clamp(lipAt().x,0.,${N-1}.);int i=int(min(c,${N-2}.));float t=c-float(i);return mix(mouthStrong.y,mouthStrong.x,clamp(lipAt().y,0.,1.))*mix(mix(mouthSlack[${N}+i],mouthSlack[${N+1}+i],t),mix(mouthSlack[i],mouthSlack[i+1],t),clamp(lipAt().y,0.,1.));}
 uniform vec4 mouthFade;uniform vec2 mouthSkin[${2*N}];vec2 mouthBeside(){float c=clamp(lipAt().x,0.,${N-1}.);int i=int(min(c,${N-2}.));float t=c-float(i);return mix(mix(mouthSkin[${N}+i],mouthSkin[${N+1}+i],t),mix(mouthSkin[i],mouthSkin[i+1],t),smoothstep(.35,.65,lipAt().y));}
-uniform float mouthToned;uniform vec3 mouthHue[2],mouthFlush;vec3 mouthTint_=vec3(1.);vec3 mouthDeeper(){return exp(mix(mouthHue[1],mouthHue[0],smoothstep(.35,.65,lipAt().y))+mouthFlush);} // what films and portrait say of this person's own red, at rest and while speaking
+uniform float mouthRegistered,mouthToned;uniform vec3 mouthHue[2],mouthFlush;vec3 mouthTint_=vec3(1.);vec3 mouthDeeper(){return exp(mix(mouthHue[1],mouthHue[0],smoothstep(.35,.65,lipAt().y))+mouthFlush);} // what films and portrait say of this person's own red, at rest and while speaking
 uniform float mouthHues[${12*SECTION}];
 vec3 mouthHueAt(int i){return vec3(mouthHues[3*i],mouthHues[3*i+1],mouthHues[3*i+2]);}
 vec3 mouthHueBy(int i,float t){return mix(mix(mouthHueAt(${SECTION}+i),mouthHueAt(${SECTION+1}+i),t),mix(mouthHueAt(i),mouthHueAt(i+1),t),smoothstep(.35,.65,lipAt().y));}
@@ -430,6 +431,9 @@ vec2 mouthOwn(vec2 p){
   if(mouthToned>.5)mouthTint_=mix(vec3(1.),mouthTone(vec2((vAcross-mouthLined.x)*mouthLined.y,max(d,0.)/max(d-past,.8))),red);
   mouthTint_*=mix(vec3(1.),mouthDeeper()*mouthAcross(),red);
   p=mix(p,vClear.zw,(1.-smoothstep(1.,2.4,max(0.,vClear.x*1000.)))*smoothstep(-.3,-1.3,past)*on);
+  // These vertices already follow the measured pigment boundary. Sampling the cheek
+  // a second time here would widen the upper border as the lip rolls.
+  if(mouthRegistered>.5)return p;
   // The skin's map has a texel a millimetre and its red ends where its maker saw it, up to two millimetres beside the portraits' edge and past the corners. So
   // across the edge both are laid on anew: the lip's own colour from further in, and the skin's from beside it.
   p=mix(p,mix(vec2(mix(p.x,mouthBeside().x,.7),min(p.y,mouthBeside().y)),mix(p,vClear.zw,smoothstep(-fade.y-.6,-.3*fade.y,past)),red),on*(1.-smoothstep(3.,5.,past)));

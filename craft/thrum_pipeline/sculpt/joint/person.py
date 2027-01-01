@@ -517,6 +517,19 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         folder = ROOT / archive.format(**w)
         movies = comparison.outputs(folder)
         cold = pending(w["who"], folder, ROOT / "workspace/filmed")
+        # A recorded performance can carry the original pair that supplied
+        # its first frame. Use those exact pixels throughout the build.
+        manifest = json.loads((folder / "takes.json").read_text())
+        originals = ()
+        if "master" in manifest:
+            from .speech.capture import safe
+            pair = archive + "/master/" + safe(manifest["master"])
+            originals = (pair + "/head.png", pair + "/profile.png")
+            mouth = next(i for i, step in enumerate(steps) if step.name == "mouth")
+            before = steps[mouth]
+            steps[mouth] = replace(before, reads=(*before.reads, *originals),
+                                   run=tuple(HERE + "mouth_lips {id} " + originals[0]
+                                             if c.startswith(HERE + "mouth_lips ") else c for c in before.run))
         # Give the next job in the shared queue a turn between films.
         # Each measurement exits before the next loads the GPU models.
         ids = sorted(Path(m).stem for m in movies) if cold is None else sorted(cold)
@@ -524,7 +537,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         performance = Step(
             "captured speech", ("expressions",),
             (*(archive + "/*." + suffix for suffix in ("json", "wav", "mp4")),
-             archive+"/observations/*.npz", archive+"/observations/index.json",
+             archive+"/observations/*.npz", archive+"/observations/index.json", *originals,
              "{V}/detail_rest.npy", final, source+"speech/*.py", source+"lip_boundary.py", source+"film_reader.py",
              source+"face_reader.py", source+"filmed.py", source+"mocap/recording.py"),
             ("{L}/speech/{id}/speech.json", "{L}/speech/{id}", "web/.local-reference/{id}/index.json",
@@ -541,10 +554,17 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         # and calibration were checked by that recording step.
         old = steps[idx]
         steps.insert(idx, performance)
+        commands = []
+        for command in old.run:
+            if command.startswith(HERE + "mouth_teeth "):
+                command += " --edge-library {id}"
+            if originals and command.startswith(HERE + "mouth_data "):
+                command += " --master-library " + archive
+            commands.append(command)
+        portrait = ("{L}/mouth/{id}/portrait.json",) if originals else ()
         steps[idx+1] = replace(old, after=(*old.after, "captured speech"),
-                             reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py"),
-                             run=tuple(c+" --edge-library {id}" if c.startswith(HERE+"mouth_teeth ") else c
-                                       for c in old.run))
+                              reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py", *originals),
+                              makes=(*old.makes, *portrait), run=tuple(commands))
     elif voice:
         steps.append(replace(original["voice"], after=("rig",),
                              run=(HERE + "speech person {id} " + shlex.quote(w["about"]).replace("{", "{{").replace("}", "}}"),)))

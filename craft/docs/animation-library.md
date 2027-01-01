@@ -117,6 +117,22 @@ This prepares the video jobs without renting a machine. After production, watch 
 
 This preserves the film and derives the WAV and word times from the recorded voice. Review the head agreement and the expression on the actual receiver. Keep temporary preview output separate from the archive so the original reading stays reproducible. Once measurements are complete, repeat the import to a new directory with `--with-measurements`. Each actor uses its own face sources, even when two actors say the same words.
 
+### Use the same face for the film and the neutral mouth
+
+When a paired slate was made from the master, include the original directory containing `head.png` and `profile.png`. Its name must be the master ID on the slate. For example, after measuring the accepted films, archive the camera readings with the two source portraits in a fresh directory.
+
+```sh
+THRUM_OFFLINE=1 .venv/bin/python workspace/studies/tools/turn.py --gb 4 --name freeze-dialogue -- \
+  .venv/bin/python -m thrum_pipeline.sculpt.joint.speech.archive \
+  --new "$subject" "$choices" "$destination" --with-measurements --master "$master"
+```
+
+All readings, including alternates, must identify those exact images. The measurement bundle and the source pair stay in the private capture directory. The ordinary animation build checks both portraits before using cached observations. Earlier libraries without a pair retain the previous behaviour.
+
+The mouth step reads the line of contact, the extent of the red and the fine creases directly from the front master. The crown step uses a calibrated exposure of that same pair to register the visible line and the profile on the exported mesh. Both arches move together once, using clear views of the upper incisors from each film. A missing, conflicting or out-of-range height estimate stops that fit.
+
+The `registration` entry in `fitted.json` records which exposure was used, the bite shift, the front error and the profile depth error. Check `profile_offset_px` separately. It is the vertical difference between the two views at contact and is excluded from the depth error. Watch the original and the dressed viewer from both angles, including rest, full closure, opening and release. A small depth error alone can still conceal a visible height mismatch.
+
 ## Resume a build
 
 Run the same command with `--list` to see which stages need attention. Omit `--list` to build them and run the final file check. An unchanged build should list all stages as current and run the file check. The build record lives under `workspace/joint/<subject>/<tag>/person/animation`. Check its individual logs when a stage fails.
