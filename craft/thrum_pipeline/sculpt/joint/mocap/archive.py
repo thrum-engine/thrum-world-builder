@@ -77,7 +77,7 @@ def replay(movie: Path, kind: str, track_sha256: str) -> dict:
         # A previous solver revision is intentional. Preserve its identity,
         # verify the inputs, and never describe old measurements as a new fit.
         suffix = ":".join((kind, meta["model"], digest(sheet), digest(movie)))
-        if not re.fullmatch(r"plate-(?:4|5(?::bands-[0-9]+)?|[67]:bands-[0-9]+):"+re.escape(suffix), source):
+        if not re.fullmatch(r"plate-(?:4|5(?::bands-[0-9]+)?|[6-8]:bands-[0-9]+):"+re.escape(suffix), source):
             raise ValueError(f"Recorded track does not match the kind, body, cameras or film of {movie.name}")
         if "target" in data or "scale" in data:
             raise ValueError("Archive the measured track before retargeting")

@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 from scipy.spatial.transform import Rotation
-from thrum_pipeline.sculpt.joint.mocap.multiview import View, triangulate, time_test, band_centres
+from thrum_pipeline.sculpt.joint.mocap.multiview import View, triangulate, time_test, band_centres, band_observations
 
 
 def camera(yaw):
@@ -22,6 +22,32 @@ class TwoCameras(unittest.TestCase):
         p, d = triangulate(self.a, self.u, self.b, self.v)
         np.testing.assert_allclose(p, self.p, atol=1e-12)
         np.testing.assert_allclose(d, 0, atol=1e-12)
+
+    def test_hidden_elbow_keeps_every_visible_wrist_measurement(self):
+        # The far arm disappears behind the torso in profile. The front
+        # wrist is visible throughout. A valid wrist may still be seen
+        # in profile when the elbow is occluded in that view.
+        marks = np.array([[[40., 82., 45, 4., 1., 9.],
+                           [43., 83., 31, 3., 1., 2.]],
+                          [[np.nan, np.nan, 0, np.nan, np.nan, np.nan],
+                           [50., 84., 20, 1., 0., 2.]]])
+        centres = np.full(marks.shape[:-1]+(2,), np.nan)
+        target, valid, variance = band_observations(centres, marks)
+        np.testing.assert_array_equal(valid, [[True, True], [False, True]])
+        np.testing.assert_array_equal(target[valid], marks[..., :2][valid])
+        np.testing.assert_array_equal(variance, [[13., 5.], [0., 3.]])
+        self.assertTrue(np.isnan(target[1, 0]).all())
+
+    def test_resolved_axis_beats_centroid_without_borrowing_another_view(self):
+        marks = np.array([[82., 64., 72., 8., 1., 15.],
+                          [74., 66., 30., 5., 1., 15.],
+                          [np.nan, np.nan, 0., 0., 0., 0.]])
+        centres = np.array([[80., 63.], [np.nan, np.nan], [np.nan, np.nan]])
+        target, valid, variance = band_observations(centres, marks)
+        np.testing.assert_array_equal(target[:2], [[80., 63.], [74., 66.]])
+        np.testing.assert_array_equal(variance, [0., 20., 0.])
+        np.testing.assert_array_equal(valid, [True, True, False])
+        self.assertTrue(np.isnan(target[2]).all())
 
     def test_panel_delayed_four_frames(self):
         delayed = np.roll(self.v, 4, axis=0)

@@ -155,7 +155,7 @@ class Portable(unittest.TestCase):
     def test_only_described_solver_revisions_can_supply_the_camera_track(self):
         from thrum_pipeline.sculpt.joint.mocap import archive
         suffix = "cycle:" + "1"*64 + ":" + digest(self.sheet) + ":" + digest(self.movie)
-        for tag in ("plate-5", "plate-5:bands-3", "plate-6:bands-4", "plate-7:bands-4"):
+        for tag in ("plate-5", "plate-5:bands-3", "plate-6:bands-4", "plate-7:bands-4", "plate-8:bands-4"):
             with self.subTest(tag=tag):
                 source = tag + ":" + suffix
                 np.savez(self.track, **dict(self.rows, source=source))
@@ -163,7 +163,7 @@ class Portable(unittest.TestCase):
                 made = archive.freeze(self.stage, dest)
                 proof = made["clips"]["Walk"]["track_sha256"]
                 self.assertTrue(archive.replay(dest/"step.mp4","cycle",proof)["source"].endswith(source))
-        for tag in ("plate-6", "plate-7", "plate-7:bands-missing", "plate-999:bands-4"):
+        for tag in ("plate-6", "plate-7", "plate-7:bands-missing", "plate-8", "plate-8:bands-bad", "plate-999:bands-4"):
             with self.subTest(tag=tag):
                 np.savez(self.track, **dict(self.rows, source=tag+":"+suffix))
                 with self.assertRaisesRegex(ValueError, "does not match"):

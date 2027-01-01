@@ -156,6 +156,22 @@ def bands(rgb: np.ndarray, *, moments: bool = False, pose=None) -> np.ndarray:
 
 
 
+def band_observations(centres: np.ndarray, marks: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A colour band is a 2D measurement even when its elbow is hidden.
+
+    Use a cylinder centre where two views resolve the axis. In each
+    remaining view use its own visible patch, with position uncertainty
+    equal to the RMS extent of the patch. No point or depth is filled
+    in on an unseen side. Variance is in pixel² until projection.
+    """
+    exact = np.isfinite(centres).all(-1)
+    seen = (marks[..., 2] > 0) & np.isfinite(marks).all(-1)
+    observed = exact | seen
+    target = np.where(exact[..., None], centres, marks[..., :2])
+    variance = np.maximum(0., marks[..., 3] + marks[..., 5])
+    return np.where(observed[..., None], target, np.nan), observed, np.where(seen & ~exact, variance, 0.)
+
+
 def band_centres(a: View, u: np.ndarray, b: View, v: np.ndarray,
                  proximal_a: np.ndarray, proximal_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Recover the centres of cylindrical markers from the visible surface.

@@ -91,7 +91,8 @@ class Landmarks:
         self.point = torch.cat([fit.mark_at, rest])
         self.bone = torch.cat([fit.mark_bone, parent])
         ref = pose[:,:,fit.marks]
-        good = np.isfinite(centres).all(-1).astype(float)
+        centres, good, variance = multiview.band_observations(centres, marks)
+        self.cuff_variance = tensor(variance)
         visible = np.where(np.isfinite(ref).all(-1), ref[...,2], 0).clip(0,1)
         self.confidence = tensor(np.concatenate([visible**2, good], axis=2))
         self.confidence[:, ~clock.seen] = 0.
@@ -130,7 +131,9 @@ class Landmarks:
                 pix = J[:, self.profile] / to_metres[:, self.profile, None, None]
                 rows.add("head direction", *self.axes[i].rows(uv[:, self.profile], pix))
             error = r.norm(dim=-1)
-            w = self.confidence[i] / self.spread**2 / (1 + (error/scale)**2)
+            variance = self.spread.square().expand_as(error).clone()
+            variance[:, -4:] += self.cuff_variance[i] * to_metres[:, -4:].square()
+            w = self.confidence[i] / variance / (1 + (error/scale)**2)
             rows.add("project", r.flatten(1), J.flatten(1,2), w.repeat_interleave(2,dim=1))
             good = self.confidence[i] > .5
             if not good.any():
@@ -306,7 +309,7 @@ def transfer(data, labels, leg):
 
 def fingerprint(sheet, movie, kind, rig):
     from .recording import digest
-    return ":".join(("plate-7", multiview.BAND_VERSION, kind, rig, digest(sheet), digest(movie)))
+    return ":".join(("plate-8", multiview.BAND_VERSION, kind, rig, digest(sheet), digest(movie)))
 
 
 def solution(body, movie: Path, sheet: Path, folder: Path, *, fresh=False, log=print, kind="cycle", track_sha256=None):
