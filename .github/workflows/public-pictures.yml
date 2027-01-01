@@ -1,0 +1,13 @@
+# The push hook stops an unapproved picture before it is public. This finds one that came past it.
+name: Public pictures
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/public_pictures.py check
+      - run: python3 -m unittest discover tools/tests

@@ -47,6 +47,7 @@ All skills live at the repository root under [`skills/`](skills/) (and are symli
 
 ## Non-Negotiable Guardrails
 
+- **Public pictures:** This repository is public. Unclothed character pictures, clay, normals, depth and rolls never go into it, in no commit. Masters and accepted sheets belong in the private `thrum-characters`. A push stops at every picture or 3D file that is not in [`public-pictures.json`](public-pictures.json). Approve one only if you know it shows no unclothed figure: `python3 tools/public_pictures.py approve <file> --shows "..."`. Run `python3 tools/public_pictures.py install` once per checkout, and never push with `--no-verify`.
 - **Holdouts:** Never tune, fit, or inspect sealed holdouts (`sanaa`, `lev`, `holdout_unseen_a`, `holdout_unseen_b`) during development.
 - **Offline replay:** Set `THRUM_OFFLINE=1` for all automated tests and cached rebuilds so paid image/GPU providers are never called unintentionally.
 - **Git LFS:** MIT landscape sources (`landscapes/factory/environments/grove/sources/*` and docs PNGs) are tracked in root [`.gitattributes`](.gitattributes). Verify with `git lfs ls-files` before publishing.

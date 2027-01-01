@@ -1,0 +1,633 @@
+{
+ "about": "Pictures and 3D files that may be public, by content. See tools/public_pictures.py in world-builder.",
+ "files": {
+  "craft/docs/images/capture-scales.jpg": {
+   "sha256": "eaddb50d4f62a61910c50f5b30a1b62b42cde6e9c8e20478ae1bc51090e95dd7",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/docs/images/ivar-smile.jpg": {
+   "sha256": "ecf452d3561a247e41c0a7ce002bbceb6f64017eb3d57f5be576edeb7fbfdaed",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/docs/images/mara-smile.jpg": {
+   "sha256": "a2ed6cfae62ca47cb26ec8de70fb4532b03ea7df13d1c81640d4123b41029c2f",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/docs/images/orla-smile.jpg": {
+   "sha256": "89cbca1d574ffeb7f00e6dbc8cae8c68f9c3be8a903012326fc865f705f607f2",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/docs/images/orla-turn.jpg": {
+   "sha256": "119e15e0ee16f14894bb5505b03542f0a35f85e5458d47b76667a205e9be5889",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/docs/images/ren-smile.jpg": {
+   "sha256": "b1d901a01583674a691d6f54597ba1ede411a63153d70a28d21ade3fbaa98e8c",
+   "shows": "close portraits of dressed made-up people, checked 2027-01-01 by text and by measure"
+  },
+  "craft/examples/buildings/ashwick/elevation.jpg": {
+   "sha256": "dc345bb1959af15fc66b0cc63f6a36fc5355c7002e4b026dd3f1bf9100b7d3ac",
+   "shows": "front of a building"
+  },
+  "craft/proof/60-photographic/cast.jpg": {
+   "sha256": "a10c4054f1adc4c397a449dfeb8dbd021554cd269ef094e01f824d0bda55d05e",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/66-template-fit/profiles.png": {
+   "sha256": "3929409a980ee22041eadaf5caa956ad72844698d2bae8c62651aa6b4343f6fa",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/67-direct/cast.jpg": {
+   "sha256": "65bb1e1c5068ec86e7c1faa9f5fb3ab2491128c7c1290555d4d9bb2ba4b0967a",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/67-direct/turns.jpg": {
+   "sha256": "4419101e6e177c392817dead823d9e4d4990b0a6ec8d9d0b5f5062e8459e11b3",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/69-dense/compare.jpg": {
+   "sha256": "1f7ab66fc783efbf15be390a72a1443d79729ac3808205485715e6c247a04375",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/69-dense/modes.jpg": {
+   "sha256": "29956edca18c425ebd9cdba8ed7b734fb2a838ae232280422cc3e776efbddf57",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/69-dense/orla/registration.jpg": {
+   "sha256": "4cd34ec6b60852ed3b10ffbc6e3d712b87492b3997c84b17ad736ef68d231d75",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/70-clay/arun/comparison.jpg": {
+   "sha256": "b91e68b0c8be18458f50ea3db4055914f47d1ba44374995b796d9715aec3bc1d",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/arun/lighting.jpg": {
+   "sha256": "a3922b73d419e88eb7980affa35b20fb2505a3dab33f7869b080c919dcb57733",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/arun/outlines.jpg": {
+   "sha256": "b8b340e267f1fb18fc341dfb83f2f8586b68f53c03d0f4157a0ac1e42ab554ef",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/arun/poses.jpg": {
+   "sha256": "b43e6b1cccf514c3f3766ebd900e3faaaaea04115f43830f2e83f9307f10423d",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/arun/scale.jpg": {
+   "sha256": "ba98b6f468b5dd32cde65d5c6f17ab4215c0ce002321d7e30a7e0a5ccacc4fd8",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla-sparse/outlines.jpg": {
+   "sha256": "c9fad01ccdb87cca328e15535735e5faa84c9f9cffe8db7b12b7a7b7b5d3948a",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla/comparison.jpg": {
+   "sha256": "0051e1f0ec84a2ed43dba4f69963f3acdad877b104d5a98bfa45dd8fb41e4efe",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla/lighting.jpg": {
+   "sha256": "f04c23e41a1241546071c9e08e1e193d3c715d06963c20b1887d2d2e3e9d55a0",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla/outlines.jpg": {
+   "sha256": "16f46764f4e5f1bfed63586c73b00c1ebfa7e89f68dbe6ffd7a154419252b0cc",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla/poses.jpg": {
+   "sha256": "7a84c2ae5f2b305ff48f6a5c5cba6a0b11851a44de52717f14b5a981dd5ec9fa",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/70-clay/orla/scale.jpg": {
+   "sha256": "e7f55d4769f22220439c46b9c2a3f2aa2768a8a568aee865b678f1f0476e5973",
+   "shows": "clay heads; where the body shows it wears the suit and boots of the template"
+  },
+  "craft/proof/71-cameras/arun/target.jpg": {
+   "sha256": "c0527a11b751de9dbed7c24de197789cac4ec7cd22cdef9ad525269856000a25",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/clay-camera/orla/comparison.jpg": {
+   "sha256": "09edb27546255f532a778db65dc2924f47421bc639925b7f1d434ea957f6e155",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/clay-camera/orla/outlines.jpg": {
+   "sha256": "d79e840f7dd8d07996f88e4139d748da03a725a9dab723499f2c618b340cfee1",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/clay-camera/orla/preview.jpg": {
+   "sha256": "5ebf5e5ded49be3f632edefbfb2c91922aa69cadca956b68606d4671ad2ee6cc",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/description/orla/comparison.jpg": {
+   "sha256": "0ffdc2910427761c2d6d9424179d2453a08cae3e1f56a3a6818b838548696367",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/description/orla/outlines.jpg": {
+   "sha256": "f7286e84b5e87a5b8d669ebb862dfac66b477befbc5897159eed9e168f995d54",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/description/orla/preview.jpg": {
+   "sha256": "3c21cad8240eafec8037e2ee282d21838e154508aa8c97c928bb597c4b258d89",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/first/comparison.jpg": {
+   "sha256": "ce989a325adeed4bb8b8308f167dce5f234f7389b05d5c9aca15b65475afb557",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/first/guide.png": {
+   "sha256": "997e732372ae67e46391bfdb94b0767d9cff26f6b4d6f3df56f3fa4ae689a6db",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/generic-control/orla/comparison.jpg": {
+   "sha256": "88cbd1c53c74b1898dc09eede29f1c4471a2e1aec37fc363b477abb5969c9a81",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/generic-control/orla/outlines.jpg": {
+   "sha256": "ce0286cef3c5245134a2f140c694ca35158c13d97d61af40aaf67a0f34b6c0c0",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/generic-control/orla/preview.jpg": {
+   "sha256": "c884a57d9a939caddd1d836f880798709fc2c0a42e7e32535e9d4337832e669a",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/generic/target.jpg": {
+   "sha256": "8d40ef1d67acf4cf6395d553f553c9fa32eb54a171b081c6d180bc63e77568b7",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/guide.png": {
+   "sha256": "6fad0644cbcac199fe09b469b05b813e509e7acf6e3f21172d18cb10a5f097fd",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/guided/orla/comparison.jpg": {
+   "sha256": "853b32efd50aa0622b13369c9c62734cf468378301884cc3f3bc76c9debf6abc",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/guided/orla/preview.jpg": {
+   "sha256": "02b4aca8dedbf914590d6309de159c860eff1800bfef323189b86c14aa8f47c5",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/orla/comparison.jpg": {
+   "sha256": "205adc3757cb52eda53f230840375d8a4fddb8435ee011e373430a2f0f61ffeb",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/orla/target.jpg": {
+   "sha256": "e76d32d12573c28d55a31de266105204318fbad26fc41cb3eea8011f2c4c1f84",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/arun/comparison.jpg": {
+   "sha256": "c2fe116077fff21a7bae8fce2dbef0fc6ddaa131c40e22609f20ad8cd47d81b9",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/arun/outlines.jpg": {
+   "sha256": "f6558e28e60f5b021627841743bae1978860d2910adead35f143053a6b6ed5fe",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/arun/preview.jpg": {
+   "sha256": "c9608c4a23c393335e9008f7a3f99198975f9cba89264c2e63a5c1af05e4a25e",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/orla/comparison.jpg": {
+   "sha256": "61065911ff64c4f5bd922239baf2da67cdc0340fba610bd7619c908555861b5e",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/orla/outlines.jpg": {
+   "sha256": "9a765318aec23169ecf563a9fdb39ca1c1278b39a4b5e221dc32ec80beff3652",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/portrait-swap/orla/preview.jpg": {
+   "sha256": "f06da37aea799f8c13e37582db5d01624d9c3fec208d977ae5c01f49f421e238",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/short-swap/orla/comparison.jpg": {
+   "sha256": "620dc51d48c118fb89d50dc36334d11511b349bff81b4c9ccfb505b6428b2e6a",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/short-swap/orla/outlines.jpg": {
+   "sha256": "0efb5832ec798482bd45d1710fd1b6e68f26e3277b6507d7bdbc72c2ed2ed0a1",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/short-swap/orla/preview.jpg": {
+   "sha256": "68cac9a2008b429ac98b190fe8a47953137b2c492f99754be180b6675479f6fb",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/sphere-control/orla/comparison.jpg": {
+   "sha256": "8f5cf4e04b5036c4b6832a6fdeff6003b138d425ca5f658e10900717ef57b91f",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/sphere-control/orla/preview.jpg": {
+   "sha256": "3520ffb55106ab27bb9278efedb084bb24d86899096e6afe5c1aac96b417c20c",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/spheres.png": {
+   "sha256": "189dbc05e51654ad2e998de67f91952a359ad891b8bfee90a522c91c9386261c",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/swap-control/orla/comparison.jpg": {
+   "sha256": "f7f0ee50e726f3b3c047d7501dadee2464fc5e65d6674e6231d7242447ed0d14",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/swap-control/orla/outlines.jpg": {
+   "sha256": "28844c3e0caf718da0419985433ff911b2b4418f51817e31a514f3a3c7902dc4",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/71-cameras/swap-control/orla/preview.jpg": {
+   "sha256": "be59f22167c3353dab476871b9b68ff6a82a18066800cffed43d47e2f236b6b7",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/78-depth/arun/comparison.jpg": {
+   "sha256": "4683095e580df0587c79f4e57a38a2ac010b3a7154eb902e87141dddcdb0153b",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/78-depth/orla/comparison.jpg": {
+   "sha256": "9ec8a8b475e9bfe1bca6939e816032cbdc07c8337f320a387c5d3bececb8797b",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/80-surface/depth.jpg": {
+   "sha256": "cebc1dfd0a493d479ac3e12662447d40ce144ad69829242b049c91dee4effd36",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/80-surface/detail.jpg": {
+   "sha256": "99c1925d6ac08cf72fb8c2f94746638b9407e178303b9fccc937a28927ecb919",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/proof/80-surface/profile.jpg": {
+   "sha256": "1d630c08c9cf046c4298bff863eae2bfedfa0c674ea1eee97c8af5051f9c4d91",
+   "shows": "study of heads and upper necks, or a diagram, checked 2027-01-01 by the study's text and by measure"
+  },
+  "craft/templates/base.obj": {
+   "sha256": "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c",
+   "shows": "generic template body without skin or pictures, nobody's likeness"
+  },
+  "craft/templates/clothes/male_casualsuit05/male_casualsuit05.obj": {
+   "sha256": "6069dd8b828591c16f74678c235387954775b815b5b77640d24fb7c9541b85c2",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/male_casualsuit05/male_casualsuit05.thumb": {
+   "sha256": "ad39df902cbf63ce390e00bf3ceec495a6f94c3827875f57f669746cccf51ffb",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/male_casualsuit05/male_casualsuit05_ao.png": {
+   "sha256": "cf22b778ce3d2c92cf0c5e7eef2bcc2a0d9812e578d4c08a4bb428eb33eacc66",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/male_casualsuit05/male_casualsuit05_diffuse.png": {
+   "sha256": "d4345efe9332c23e9302f5a3bca8c895004be841b5ebea593c96189870e3852a",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/male_casualsuit05/male_casualsuit05_normal.png": {
+   "sha256": "aec19a8fa1988aa178e7ead9f9c0b290fc441ed62ce47d5c4dd611a0037a796c",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/shoes04/shoes04.obj": {
+   "sha256": "eac355a842a8eb8ae2f09fac8dd18a877a24ef2521ed2d6bf38559b42ce4b49a",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/shoes04/shoes04.thumb": {
+   "sha256": "f6f6f0d30733ac1491072a453a82d105619c2af99228ec51d251cbf4776b8b7c",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/shoes04/shoes04_diffuse.png": {
+   "sha256": "dc3d3c294ba5bf4a47a7840172154ce7ab587ff0737ace0712c4cc310089c232",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/clothes/shoes04/shoes04_normal.png": {
+   "sha256": "a9bfd7223e98b8f93100e89596135e3a94e6044f9db11b4d23cec625c37a4599",
+   "shows": "fabric and shoe textures"
+  },
+  "craft/templates/eyelashes/eyelashes01/eyelashes01.obj": {
+   "sha256": "f78f5b93fea1946fcae103d32c4f082dd9612a1ec2e7e2f90b03ebe59b0baf20",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/eyelashes/eyelashes01/eyelashes01.png": {
+   "sha256": "4b69c0fff2648874460e9caf80c31413c444218a5c50afebc425aeaa65484a35",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/eyelashes/eyelashes01/eyelashes01.thumb": {
+   "sha256": "34ab06601745c2b74fcfa6f63a374fcea58cb4501e728a3c6935a3a1ed794aa3",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/hands/dark.png": {
+   "sha256": "9644af8defeae04fdfbc1ce39db1fea5e2f84411c67d170e62c8fa0a4fc909ca",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/hands/light.png": {
+   "sha256": "1a9be98d79936b4ce329710469d6aab68e9bfd4bc591620b1139e1ba56f09b37",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/master.blend": {
+   "sha256": "154b8e986ca2d302b46943e4b4e8268a82d335e49f02e0506e6f2ec9d480bb64",
+   "shows": "generic template body without skin or pictures, nobody's likeness"
+  },
+  "craft/templates/targets/macrodetails/african-female-old.target.gz": {
+   "sha256": "a097b300928d3be97f30b6182cb252c2de09433cb3a571de890952a1d25d3f18",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/african-female-young.target.gz": {
+   "sha256": "1147ae55ecb0f66bade3f45176b3af187e265878322db172ad1090e9f3108e84",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/african-male-old.target.gz": {
+   "sha256": "fb3477ab3c05d6ea421d82717c3df89ff23f926d1e5148092e30c0efe2ea96de",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/african-male-young.target.gz": {
+   "sha256": "05ed84d6df36e788cdfa8da0be15376850524b960cf2f17f3e592b9cf7d21c85",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/asian-female-old.target.gz": {
+   "sha256": "b32b6d492ebf48cb26e11bf73bf979ba946316bf9e9f2ba291e0267a2846e3cf",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/asian-female-young.target.gz": {
+   "sha256": "ee17da733288434e5b6fa120497f1fa6e72bf7faad5d694b0431d7275139170d",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/asian-male-old.target.gz": {
+   "sha256": "8f931e96529904375a442c77be0c31d60ace6c0461645ed7ab1a43a3c378a247",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/asian-male-young.target.gz": {
+   "sha256": "0928ed8b9f08f60afb9884cf9e9f33a939ed3a85d7f136de9ccc88a76981d6d7",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/caucasian-female-old.target.gz": {
+   "sha256": "2f2e27968953da08ab3bb048ce178e2936e32856f65f397968499567d3afd08f",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/caucasian-female-young.target.gz": {
+   "sha256": "e9d6212373ac5f1e2c596fa145e363385f4d169c3c6c88ede3bab93b681af041",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/caucasian-male-old.target.gz": {
+   "sha256": "123cb7758c86aa2aa71d80ea0c8f5f4b3e96f394180edc1682e34720c4949df6",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/caucasian-male-young.target.gz": {
+   "sha256": "ffe69537e53148edff2776204ba48cf3bf1f3cbc72966592c8a562ab80b07333",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-female-old-averagemuscle-averageweight.target.gz": {
+   "sha256": "e592836eee975b83de976b30a04444a36c1f4da7abe8c7c910e751926f040a7e",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-female-old-maxmuscle-averageweight.target.gz": {
+   "sha256": "01f0f6f44313e353d9ae2590035ff35cb91a18e46cb8e45d0933f0a8105129ca",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-female-young-averagemuscle-averageweight.target.gz": {
+   "sha256": "30046c85a461249824548d5319d74c16392842a1ee00ca9a4485ea3eeb06e2e8",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-female-young-maxmuscle-averageweight.target.gz": {
+   "sha256": "b1b77fc23f47ebe4a47b14651aadcedf44b2d9c2a1323fbda396952b98632627",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-male-old-averagemuscle-averageweight.target.gz": {
+   "sha256": "3721ecc3f7a6af1d7c22ef20c709b1d37402445b3d203fe31e762b12356b59a6",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-male-old-maxmuscle-averageweight.target.gz": {
+   "sha256": "d2443e0ce0b3acc60ee68e5617ab15c9ee2dffc646ef4ea2411ab4d123310327",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-male-young-averagemuscle-averageweight.target.gz": {
+   "sha256": "e814651195c53971503d9823d6841216718a561951ef064f81d132297f4fa494",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/targets/macrodetails/universal-male-young-maxmuscle-averageweight.target.gz": {
+   "sha256": "833caafc302bd9306de494f32ee1bc51d3a2e6641183329b031ac06ef0f4277e",
+   "shows": "number tables that reshape the template, no pictures"
+  },
+  "craft/templates/teeth/teeth_base/teeth.png": {
+   "sha256": "d0afb57869c6fbb56b98f5efc4aec629ee7593e70d8dd2bfb9de923acfb65f43",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/teeth/teeth_base/teeth_base.obj": {
+   "sha256": "f55198069e55d360c4b4cc7ecb1cc292b2c7665753ab8b65eabf46a8783f2875",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/teeth/teeth_base/teeth_base.thumb": {
+   "sha256": "04b97c4fa15c3ba0786e552a4bf5474d47efc1162d9f7f4dbdc2f06d1ae43004",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/tongue/tongue01/tongue01.obj": {
+   "sha256": "12f4a6a9f85abae2ce3b4aa42d8119e1f679a437e0e89cb928ec68b29a7a1587",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/tongue/tongue01/tongue01.thumb": {
+   "sha256": "5c995b9b94fa73a080aa24e398cafb971a4e3667e028c33d8857a15dcc35a770",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "craft/templates/tongue/tongue01/tongue01_diffuse.png": {
+   "sha256": "3150be398e48e8ba1feac164c3143c16c0b2e959d9ffb6155f0171f59cfb4ea9",
+   "shows": "small anatomy textures: lashes, teeth, tongue, hands"
+  },
+  "landscapes/docs/images/bank-metal.png": {
+   "sha256": "3cc3dc8d0745f53e1f349ae36b9e334e258a21ebe0034e2fcf6305a81cee518b",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/cinder-metal.png": {
+   "sha256": "4ae4acef433eb8150656abbbca1ac0127f4dfe8d92992075dc51f790cf33bac4",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/host-after-metal.png": {
+   "sha256": "794ad8c9c1390bd60e410a98b63d450e44de527984bb89372510fbea8770f888",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/host-before-metal.png": {
+   "sha256": "ee9b0a8c956703d332ab1e5a6fa2028c2e033cfd8dcbc59c59d8ef56f43e9bc4",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/host-cinder-webgpu.png": {
+   "sha256": "c5209a7d4b50a9996b9681ce130e0a10523a94e6723714125401569e1d70ac7e",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/kestrel-tarn.png": {
+   "sha256": "7e8b481221fd835a0b2a06c2c05027fab028b7d81d192304f1a9758d04c71ba4",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/river-bend.png": {
+   "sha256": "aa2837057cebb0052b5d875ddd9500791fa69fb49bad2cc47335b57fb0bc053f",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/sundial-canyon.png": {
+   "sha256": "a238eac3b4d7b3d302d4ae528a81bdbc7d88449f9cdc74da59fca1c91e0c3ea0",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/sundial-map.png": {
+   "sha256": "9e971866a89e3b0425668f161346d8269c86d7526b96373f31b7574674206643",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/images/woodland.png": {
+   "sha256": "7c6e07af687c61a4569eb4f6b821c2d07bb163c7f970b36e291060f0b9effbde",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/references/gold-flower.png": {
+   "sha256": "fcb6ce71cd9540e4dfcecc0171ebe2bedeb8a7c5d86f11f22b7fc2869ed5eadd",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/references/gold-maple.png": {
+   "sha256": "3fac32451fb82fce66cd230f8fe8758408fb60bab994dc961d07992513977faa",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/references/gold-salal.png": {
+   "sha256": "3fada7ff04892de122110ef75ce6a581d9fe5e91f598aaba8e45a7bb2296bedb",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/docs/references/gold-salmonberry.png": {
+   "sha256": "a89eb593b08a74d8ab1c15b8eb8e1faa1c8788c021be83ecc39e38000ada5c09",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/alluvial.png": {
+   "sha256": "5e0780d6cf64082b165c1ca27f4ee1fdb51af7702459bc5dd2d101f58fbc0cb0",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/bark.png": {
+   "sha256": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/basalt.png": {
+   "sha256": "af21fc46dcb1e2992bcddad337c2391c957d579e4e0f342e0898c65726b9bcf3",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/beavertail.png": {
+   "sha256": "a61ccaa0ad024364ccd84c947ce9c18592b3d1bb1c7505f6205f59bbe6c4c531",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/bough.png": {
+   "sha256": "168a06ae26d84787081fd3a0994106e261773ff61d8d77ecb4c74cf72a42c2a4",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/cleft.png": {
+   "sha256": "503af4761bfa5839a3dcfa19cde2112862d94633e5da6ecb024b7edfa7644f13",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/drift.png": {
+   "sha256": "18a0fef653a9e593daee6948a99d032b9e3f2632c12e25485aad9525a46c7825",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/duff.png": {
+   "sha256": "7d651e45a07a40fbf9fa6391f1c128539b79b3e9a20553e446f9f4598d7ce495",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/fan.png": {
+   "sha256": "eccf271ceb73431dce7afd32d9cdbfb6edee303b72d765d516bb305aa11c9112",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/flush.png": {
+   "sha256": "9711c2de8b585f41361aef5b50cc4fea41bc567d6c4a1ced5e760ed7e5f74aa6",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/gneiss.png": {
+   "sha256": "1ff937c2eb7c9ca67ee5cac7df7560559ea5c6d602c1fbeb8ebfdad5a4ac1725",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/gravel.png": {
+   "sha256": "e975fe61a199e2cead747b4088b64cc9b79f2b7f63073c36cf96aa08c6de9bc0",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/heartwood.png": {
+   "sha256": "73e71d96b6432fd3991e2d084985b50326ccf1613540b4a30e10a89295c93e10",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/lamella.png": {
+   "sha256": "67ef7ff73af3c463f141fcd749e9a1ea887fccd25aa9783e9eb878f919e72f88",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/lupine.png": {
+   "sha256": "0b747c7213b0503c4ca3d0b91b7af34816521288b3cfadbf2ef403b26af7a368",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/maple.png": {
+   "sha256": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/meadow.png": {
+   "sha256": "ebeed89aefffef220341274d1a127b03ca46fd909c92ea0e45ba73cd5aa547fd",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/moss.png": {
+   "sha256": "13a13cf7536a48de3f992ae703b538a88d351be8d7d1b14d8938a36142b7909d",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/needles.png": {
+   "sha256": "8331a7606a9e1e6fef8720923de881d9841a6d8320b7930d1880f5c6c3b8d31d",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/notch.png": {
+   "sha256": "953db068471f8a92d0b0f32c58612830d1ab4acd36cd82aa758f3b414bceba35",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/patina.png": {
+   "sha256": "b4cfa0644f68e5e16ac101b0e8c5f8ccdb32d408d3d55a118aad63b5d93f994f",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/pileus.png": {
+   "sha256": "b89bf0faea338e4a5c18a1525739a98cdc4c7916835fe12322031a6d260491d0",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/riverstone.png": {
+   "sha256": "eefea43e1de9829442d199d3cbf0ae8d0d5d4148c1defda78b8557cb284cf5e9",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/rush.png": {
+   "sha256": "be83c2e6fd6c6245df9eeeda27d239a71ab974a8460c40e6c67ba0fc136efb16",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/salal.png": {
+   "sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/sedge.png": {
+   "sha256": "ae90754ceb52cbd0cc0e361b5d987b2205b507aaa0c3c377795da236b6b4737d",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/shingle.png": {
+   "sha256": "3db005ab73c89f74bb69e5794deb3cdb1a52cd318ee4918ec32c8c90d84dc4ac",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/sprig.png": {
+   "sha256": "50fc305816ac9c50be1544e0086eda442892b8859dbb6bc0ddc3ea9cc83990a7",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/stipe.png": {
+   "sha256": "ecda52cb31f726771a866c270775eb5c4bb2cdcb9261353fda9d4938360d0728",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/stump-0-union.json": {
+   "sha256": "ba6004e6a31dae18384e66face2347792fb7871694a9c03eb95df13da5cec574",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/swordpair.png": {
+   "sha256": "40be2fd54e3b1f68deda6c5f5729585cd0d79dcb7c5355f2498e51ace0993b44",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/tread.png": {
+   "sha256": "a69b449424ed56850c0e3e44d4f98ab15e255cee0a6a5bf768e87184ab9a3649",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/wax.png": {
+   "sha256": "9c1ae5c552746933871ad5b531eb3f22b85dd491aedf8e89fda637535ddb02c9",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/willow.png": {
+   "sha256": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/windbreak.glb": {
+   "sha256": "0bc90892abedf67e070f2ec370f37ff262625c2adf92db86fd772314e8c81288",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/windthrow-4-union.json": {
+   "sha256": "3e16f2694f25feaa9153d1c61599d7def05636862bf36b27425955fdf2945c5f",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/environments/grove/sources/windthrow-5-union.json": {
+   "sha256": "c17728d248fcb62e2cb1672f60daa37ea96cc4733cc64d5cf622866166c06c42",
+   "shows": "plants, ground, rocks and landscape reference"
+  },
+  "landscapes/factory/scripts/grove/fixtures/blueprint-relief.png": {
+   "sha256": "686885f5b67de06475f5143649a0dc3002c9dedac1f585152dbec77541c490c5",
+   "shows": "plants, ground, rocks and landscape reference"
+  }
+ }
+}
