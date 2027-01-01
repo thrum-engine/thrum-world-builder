@@ -90,7 +90,35 @@ def replay(movie: Path, kind: str, track_sha256: str) -> dict:
     return data
 
 
-def freeze(stage: Path, dest: Path, clips: tuple[str, ...] = ()) -> dict:
+def measured(movie: Path, folder: Path, kind: str) -> dict:
+    """Resolve the original marked take once, before fitting other bodies."""
+    from . import faces, paired, plates, projection, stereo
+    from .rig import Body
+
+    sheet = movie.with_suffix(".json")
+    meta = plates.first(sheet)
+    actor = meta.get("id", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", actor):
+        raise ValueError(f"{movie.name}: expected a calibration actor")
+    body = Body(actor)
+    if body.sha != meta["model"]:
+        raise ValueError(f"{movie.name}: restore the original calibration rig before measuring")
+    faces.know(body)
+    folder.mkdir(exist_ok=True, parents=True)
+    stereo.measure(body, movie, sheet, folder, kind=kind, fresh=False, log=print)
+    paired.observations(movie, folder, meta)
+    # Check exactly the bytes to be archived. In-memory names and
+    # camera lists have not necessarily been converted to arrays yet.
+    payload = (folder/"performance.npz").read_bytes()
+    with np.load(BytesIO(payload), allow_pickle=False) as saved:
+        data = dict(saved)
+    validate(data, len(meta["cameras"]), kind)
+    if str(data["source"]) != stereo.fingerprint(sheet, movie, kind, body.sha):
+        raise ValueError(f"{movie.name}: rig, views or solver changed")
+    return projection.check(body, movie, sheet, folder, data, hashlib.sha256(payload).hexdigest())
+
+
+def freeze(stage: Path, dest: Path, clips: tuple[str, ...] = (), *, measure: bool = False) -> dict:
     """Make an independent library. Never modify a source recording or an existing library."""
     if dest.exists():
         raise FileExistsError(dest)
@@ -107,16 +135,26 @@ def freeze(stage: Path, dest: Path, clips: tuple[str, ...] = ()) -> dict:
                 continue
             movie = stage/(row["film"]+".mp4")
             library.check_pair(movie, row)
-            if "track_sha256" in row:
-                raise ValueError("Freeze the original calibrated library")
             track = stage.parent/"solve"/movie.stem/"performance.npz"
+            report = None
+            if measure:
+                if "track_sha256" in row:
+                    replay(movie, row["kind"], row["track_sha256"])
+                report = measured(movie, track.parent, row["kind"])
+            elif "track_sha256" in row:
+                raise ValueError("Freeze the original calibrated library")
             if not track.is_file():
                 raise ValueError(f"Missing measured track for {name}. Fit the original capture first.")
             new = target/movie.name
             shutil.copyfile(movie, new)
             shutil.copyfile(movie.with_suffix(".json"), new.with_suffix(".json"))
             copy = new.with_suffix(".performance.npz")
-            if row.get("prop") == "sphere":
+            if report is not None:
+                shutil.copyfile(track, copy)
+                if digest(copy) != report["track"]:
+                    raise ValueError(f"{name}: measured track changed during review")
+                new.with_suffix(".projection.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
+            elif row.get("prop") == "sphere":
                 from . import grip
                 from .plates import first
                 # Upgrade a previously measured performance from its original
@@ -144,8 +182,10 @@ def main():
     parser.add_argument("stage", type=Path, help="Calibrated motion directory beside solve/")
     parser.add_argument("destination", type=Path, help="New motion directory to publish")
     parser.add_argument("clips", nargs="*", help="Only these reviewed clips, default all")
+    parser.add_argument("--measure", action="store_true",
+                        help="Measure the films on their original rig and check each camera before freezing")
     args = parser.parse_args()
-    saved = freeze(args.stage, args.destination, tuple(args.clips))
+    saved = freeze(args.stage, args.destination, tuple(args.clips), measure=args.measure)
     for name, row in saved["clips"].items():
         print(name, row["film"], row["track_sha256"])
 

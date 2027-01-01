@@ -37,6 +37,28 @@ class Portable(unittest.TestCase):
                          source=stereo.fingerprint(self.sheet,self.movie,"cycle","1"*64))
         np.savez(self.track, **self.rows)
 
+    def test_measurement_proof_binds_the_exact_file_even_after_replay(self):
+        from thrum_pipeline.sculpt.joint.mocap import archive
+        self.save()
+        proof = dict(track=digest(self.track), missing=[], conflicts=[], misses=[])
+        target = self.root / "second"
+        with patch.object(archive, "measured", return_value=proof) as measure:
+            archive.freeze(self.dest, target, measure=True)
+        measure.assert_called_once_with(self.dest/"step.mp4", self.track.parent, "cycle")
+        self.assertEqual(json.loads((target/"step.projection.json").read_text()), proof)
+        self.assertEqual(digest(target/"step.performance.npz"), proof["track"])
+
+    def test_changed_or_failed_measurement_cannot_publish(self):
+        from thrum_pipeline.sculpt.joint.mocap import archive
+        with patch.object(archive, "measured", return_value=dict(track="0"*64)):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                archive.freeze(self.stage, self.dest, measure=True)
+        self.assertFalse(self.dest.exists())
+        with patch.object(archive, "measured", side_effect=ValueError("missed marker")):
+            with self.assertRaisesRegex(ValueError, "missed marker"):
+                archive.freeze(self.stage, self.dest, measure=True)
+        self.assertFalse(self.dest.exists())
+
     def save(self):
         from thrum_pipeline.sculpt.joint.mocap import archive
         archive.freeze(self.stage,self.dest)

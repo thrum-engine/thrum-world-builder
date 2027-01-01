@@ -15,6 +15,18 @@ export THRUM_OFFLINE=1
 
 Name the takes you want to keep. Without names it saves all the takes. Keep rejected films outside the approved library. The command creates a new directory, refuses to replace an existing one and verifies the source model, camera sheet, film, clip type, motion channels, support and exposure indices before it publishes. For a pickup, keep the wrist-marker observations and the calibrated object visible in at least two cameras during the grasp. The freeze step records the contact interval in source exposures, before retargeting. The original source solver version stays in the recording. The manifest binds each track to its SHA-256 digest. The copy keeps the film for review and the calibrated props. A directory that contains all the files is sufficient to move to a new machine with the toolchain installed.
 
+To solve a new or previously frozen set again from the cameras, keep the original calibration actor installed. Run the measurement once on the Mac through the shared queue.
+
+```sh
+THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.sculpt.joint.turn --gb 8 --name camera-check -- \
+  .venv/bin/python -m thrum_pipeline.sculpt.joint.mocap.archive \
+  workspace/studies/motion/performances workspace/studies/motion/reviewed --measure
+```
+
+This command reuses current measurements, refits obsolete ones and refuses a changed original track. It first replays the saved rotations on the calibration skeleton. Each camera gets the projected centre of every wrist and ankle cuff, including frames where the pose detector lost an elbow. An excursion above 1.5 marker widths for two or more consecutive exposures at 24 fps blocks publication. If two other independent views support the joint throughout that interval, the report lists a camera conflict for review instead. Inspect `solve/<film>/projection.json` even after a failure. A successful library also contains `<film>.projection.json` beside each motion track.
+
+A small residual leaves several questions open. Check fingers, torso, foot contacts, transitions and playback speed on each receiving rig in the viewer. Inspect the corresponding recorded views of the same instant, including the panels the solver could not use.
+
 ## Run one command for a new subject
 
 A subject starts as a completed dressed studio sculpt with its own face and expression sheets. Put the reviewed body library under `workspace/studies/motion/reviewed`. Provide this subject’s own approved talking films and recordings under `workspace/studies/speech/capture/<subject>` for captured dialogue. A motion library contains no face, identity or voice overrides.
