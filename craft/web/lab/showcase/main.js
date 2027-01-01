@@ -16,6 +16,7 @@ import {Layers} from './layers.js'
 import {css,inks,placeAt,shaded,washed} from './paper.js'
 import {Photograph,Sitting} from './photograph.js'
 import {reference} from './reference.js'
+import {offerPool} from './pool.js'
 import {Tour} from './tour.js'
 import {View} from './view.js'
 
@@ -539,6 +540,7 @@ while([...features.list.values()].some(f=>f.state==='loading'||f.state==='waitin
 p.reference=reference(el('chapter'),'/.local-reference/'+(p.part('speech')?.folder??family(person.id))+'/',p)
 play.inspect=()=>p.reference.inspecting
 if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
+  offerPool(title,people,person,p)
   if(p.part('speech'))comparisonReady=p.reference.load()
   if(p.part('motion'))movementReady=p.reference.loadMovements('/.local-reference/'+person.id+'/motion/')
 }

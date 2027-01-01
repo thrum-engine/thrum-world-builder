@@ -15,6 +15,19 @@ button{background:none;border:0;padding:0;text-align:left;cursor:pointer;touch-a
 button:disabled{cursor:default}
 :focus-visible{outline:2px solid var(--green);outline-offset:4px;border-radius:2px}
 p,h1{margin:0}
+.character-choice{position:relative;display:flex;width:fit-content;max-width:100%;min-height:44px;align-items:center;gap:12px}
+.character-choice h1{min-width:0}
+.character-choice::after{content:"";flex:none;width:8px;height:8px;margin:0 6px 3px 0;border-style:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);color:var(--ink)}
+.character-choice select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit}
+.character-choice:focus-within{outline:2px solid currentColor;outline-offset:3px}
+.character-choice:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+@media(min-width:821px){
+  body.comparing header:has(.character-choice){display:block;position:fixed;top:10px;left:var(--edge);width:auto;z-index:5}
+  body.comparing header:has(.character-choice) :is(p,#tour){display:none}
+  body.comparing:has(.character-choice) #performance .live{display:none}
+  body.comparing .character-choice h1{font-size:23px}
+}
+
 [hidden]{display:none!important}
 
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0;opacity:1;transition:opacity .28s}
@@ -199,7 +212,7 @@ input[type=range]{width:100%;height:24px;margin:0;accent-color:var(--green);curs
 @media (min-width:821px){
   body.comparing canvas{transform:translateX(-25vw)}
   body.comparing::before,body.comparing::after,html:has(body.comparing)::before,html:has(body.comparing)::after,
-  body.comparing :is(header,#chapters,#say,#options,#about,#hint){display:none}
+  body.comparing header:not(:has(.character-choice)),body.comparing :is(#chapters,#say,#options,#about,#hint){display:none}
   body.comparing #chapter:has(#performance){inset:0 0 0 50%;background:rgb(var(--ground));padding:0;display:block;width:auto}
   body.comparing #performance{margin:0;position:absolute;inset:0;grid-template-rows:minmax(0,1fr) auto auto;padding:16px 3vw 32px}
   body.comparing #performance figcaption{font-size:17px;margin:12px 0}
