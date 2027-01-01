@@ -1734,6 +1734,21 @@ def build(ws: Path, tag: str, name: str, portrait: Path, log=print, shut: Path |
     src, _, corners = split_corners(quads1, fine_uv(skin, fine, 1))
     body = read_body(ROOT / f"web/public/actors/{name}/character.glb")
     assert len(src) == len(body["p"]), "the published body was built from another version of the model"
+    # The portrait is posed. Check the published geometry against the
+    # very same inverse bind as the export, including the four weights
+    # per point and any measured changes to the skeleton.
+    meta = ROOT / f"web/public/actors/{name}/actor.json"
+    active = json.loads(meta.read_text()) if meta.is_file() else {}
+    if active.get("rig", {}).get("thrumJointFit"):
+        from .actor import bind
+        from .fit import State
+
+        if active.get("sha256") != body["sha256"]:
+            raise ValueError(f"{name}: the published rig changed after export")
+        base = ws / tag
+        state = State.load(base / "surface.npz")
+        dtype = np.load(base / "detail_rest.npy", mmap_mode="r").dtype
+        rest = bind(skin, fine, state, rest.astype(dtype), base / "nails.npz", n1, fit_rig=True)[-1]
     away = np.linalg.norm(body["p"] - rest[:n1][src], axis=1)
     assert np.median(away) < 1e-5, f"the published body does not belong to {ws / tag}"
 

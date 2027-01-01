@@ -280,6 +280,22 @@ def moves(rig: Rig, x: np.ndarray, n: np.ndarray, w: np.ndarray, log=print) -> t
     return [clip("Idle", arms, feet), walk, clip("Wave", arms, feet)], {"arms_out": round(arms, 3), "feet_out": round(feet, 3)}
 
 
+def bind(skin: Skin, fine: Fine, st: State, x: np.ndarray, nails: Path, n1: int, *, fit_rig: bool):
+    """Use the same resting points for export and the parts that attach to it.
+
+    A fitted skeleton can have different pivots, twist weights and a
+    different inverse bind even though the photographed pose is identical.
+    """
+    rig, wfull = rig_for(skin, st, x if fit_rig else None)
+    w1 = fine.P[:n1] @ wfull[skin.index]
+    if nails.is_file():
+        w1 = steady(nails, fine, wfull[skin.index], w1)
+    if fit_rig:
+        w1 = sparse_twists(x[:n1], w1, rig.pivot, rig.parent, rig.twists)
+    rest = rebind(skin, fine, st, x, rig, wfull[skin.index], exported=w1 if fit_rig else None)
+    return rig, wfull, w1, rest
+
+
 def build(ws: Path, tag: str, *, size: int = 4096, fit_rig: bool = False, log=print) -> Path:
     t0 = time.monotonic()
     out = ws / tag / "actor"
@@ -294,9 +310,6 @@ def build(ws: Path, tag: str, *, size: int = 4096, fit_rig: bool = False, log=pr
     shaved = x
     x = np.load(shown(ws / tag)).astype(x.dtype)
     gone = x.astype(np.float64) - shaved  # what form.py moved: this much the shaved heads of sheet 1 lack
-    rig, wfull = rig_for(skin, st, x if fit_rig else None)
-    if fit_rig:
-        log(f"[actor] measured joint shifts from the identity, mm {rig.extras['shift_mm']}")
     full = np.zeros(len(skin.adapter.identity_names))
     full[skin.identity] = st.beta.numpy()
     pieces = skin.adapter.split_parts(full)
@@ -304,12 +317,11 @@ def build(ws: Path, tag: str, *, size: int = 4096, fit_rig: bool = False, log=pr
     op, quads1 = catmull_clark_operator(n0, skin.quads)
     n1 = op.shape[0]
     P1 = fine.P[:n1]
-    w1, nails = P1 @ wfull[skin.index], ws / tag / "nails.npz"
-    if nails.is_file():
-        w1 = steady(nails, fine, wfull[skin.index], w1)
+    nails = ws / tag / "nails.npz"
+    sculpt = x
+    rig, wfull, w1, x = bind(skin, fine, st, sculpt, nails, n1, fit_rig=fit_rig)
     if fit_rig:
-        w1 = sparse_twists(x[:n1], w1, rig.pivot, rig.parent, rig.twists)
-    sculpt, x = x, rebind(skin, fine, st, x, rig, wfull[skin.index], exported=w1 if fit_rig else None)
+        log(f"[actor] measured joint shifts from the identity, mm {rig.extras['shift_mm']}")
     log(f"[actor] skin moved p99 {np.percentile(np.linalg.norm(x - sculpt, axis=1), 99) * 1e3:.1f} mm at rest, to be exact in the photographed pose")
     style = style_of(ws)
     kept = covers(x, style)

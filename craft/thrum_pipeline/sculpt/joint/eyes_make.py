@@ -42,9 +42,44 @@ def person(name: str) -> str:
     return re.sub(r"-v\d+$", "", name)
 
 
+def fitted_origin(joint: Path, actor: Path, sha: str) -> tuple[Path, str] | None:
+    """Find an export by its exact bytes. A refit changes points at rest."""
+    meta = actor / "actor.json"
+    if not meta.is_file():
+        return None
+    active = json.loads(meta.read_text())
+    if not active.get("rig", {}).get("thrumJointFit"):
+        return None
+    if active.get("sha256") != sha:
+        raise ValueError(f"{actor.name}: the published rig changed after export")
+    matches = []
+    for path in joint.glob("*/*/actor/actor.json"):
+        here = path.parents[1]
+        if not (here / "detail_rest.npy").is_file():
+            continue
+        model = path.with_name("character.glb")
+        try:
+            digest = json.loads(path.read_text()).get("sha256")
+        except (FileNotFoundError, json.JSONDecodeError):
+            # A different build may still be writing its manifest.
+            continue
+        if not model.is_file() or digest != sha:
+            continue
+        with model.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() == sha:
+                matches.append((here.parent, here.name))
+    if len(matches) != 1:
+        raise ValueError(f"Expected one matching fitted rig for {actor.name}, found {len(matches)}")
+    return matches[0]
+
+
 def origin(name: str) -> tuple[Path, str]:
     """The build whose surface the published body is, recognised by its points."""
-    p = read_body(ROOT / f"web/public/actors/{name}/character.glb")["p"].astype(np.float64)
+    actor = ROOT / "web/public/actors" / name
+    body = read_body(actor / "character.glb")
+    if found := fitted_origin(JOINT, actor, body["sha256"]):
+        return found
+    p = body["p"].astype(np.float64)
     some = p[np.linspace(0, len(p) - 1, 60).astype(int)]
     for f in sorted(JOINT.glob("*/*/detail_rest.npy"), key=lambda f: (not f.parts[-3].startswith(person(name)), -f.stat().st_mtime)):
         rest = np.load(shown(f.parent))
