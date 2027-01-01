@@ -344,7 +344,13 @@ def build(skin: Skin, dental: Dental, arches: Arches, ch: Character, teeth: np.n
     if crowns is not None:
         arches = Mouthful.of(crowns, fine, arches.quads, arches.enamel, arches.lower)
         fine = arches.p
-    fine, cut = Bite(arches).wear(fine)
+    probe = Bite(arches)
+    if crowns is not None:
+        from .mouth_occlusion import wear
+        fine, cut = wear(fine * 1000., probe.t, probe.low)
+        fine, cut = fine * .001, cut * .001
+    else:
+        fine, cut = probe.wear(fine)
     over = overlap(arches, fine)
     rest = np.where(arches.lower[:, None], fine @ R.T + m, fine)
     middle = np.median(rest[np.unique(arches.quads[np.isin(arches.number, (11, 21))])][:, 0])
