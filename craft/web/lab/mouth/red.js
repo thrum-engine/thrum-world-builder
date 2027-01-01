@@ -466,6 +466,14 @@ vec2 mouthPocket(){ // in the fold beside an open mouth's corner lips turn into 
   float beside=max(0.,lipAt().z*1000.)/1.1; // the dark is in the fold, not on the lip beside it
   return mouthAjar*vec2(exp(-.5*a*a),MOUTH_POCKET_DARK.y*exp(-.5*b*b)*exp(-beside*beside)*(1.-.85*smoothstep(-.2,1.2,vClear.y*1000.)));
 }
+float mouthBlocked(float h,float a){
+  // The illuminated half-plane ends at the tangent on either side.
+  // Clip BOTH ends before integrating cosine. Beyond pi/2 sine falls
+  // again and a hidden lip would shade the skin above the mouth.
+  const float horizon=1.57079632679;
+  float start=clamp(h-a,-horizon,horizon),stop=clamp(h+a,-horizon,horizon);
+  return .5*(sin(stop)-sin(start));
+}
 void mouthMeet(vec3 p,vec3 n,vec3 seen,out float sky,out vec3 lamp,out float key,out float glass){
   vec3 place=lipAt();float c=clamp(place.x,0.,${N-1}.),part=clamp(place.y,0.,1.);int i=int(min(c,${N-2}.));float f=c-float(i);
   vec3 t=normalize(mix(mouthUpper[min(i+1,${N-1})]-mouthUpper[max(i-1,0)],mouthUpper[min(i+2,${N-1})]-mouthUpper[i],f)),outward=normalize(cross(t,vec3(0.,1.,0.)));
@@ -478,7 +486,7 @@ void mouthMeet(vec3 p,vec3 n,vec3 seen,out float sky,out vec3 lamp,out float key
     float d=length(D),a=asin(min(r.x/max(d,1e-5),.9998)),past=max(abs(along)-.0012,0.)/.003;
     e[k]=D/max(d,1e-5);wide[k]=a;much[k]=(k<1?1.-part:part)*exp(-past*past)*ends;
     float h=acos(clamp(dot(nn,e[k]),-1.,1.));
-    hid+=much[k]*.5*max(0.,sin(min(h+a,1.5708))-sin(max(h-a,-1.5708)));
+    hid+=much[k]*mouthBlocked(h,a);
   }
   sky=clamp(1.-hid*(1.-.4*mouthAjar*(1.-part)),0.,1.); // an open lower lip turns its rim up to the light
   // What this point mirrors: the other lip where that is in the way, and the dark of the mouth where the line of sight goes on in there.

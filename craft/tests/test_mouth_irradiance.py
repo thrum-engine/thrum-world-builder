@@ -285,6 +285,35 @@ class ApertureTest(unittest.TestCase):
         expected = [.5+.25*q["axis"][2] for q in args["scenes"]]
         np.testing.assert_allclose(np.array(results)/255, expected, rtol=0, atol=.003)
 
+    def test_only_the_visible_arc_can_shade_the_upper_lip(self):
+        # The lower rim can pass behind the tangent plane while speaking.
+        # Integrate the visible cosine hemisphere by independent quadrature.
+        shader = subprocess.check_output([
+            "node", "--input-type=module", "-e", """
+            import {Red} from './web/lab/mouth/red.js'
+            const f=Red.pars
+            console.log(f.slice(f.indexOf('float mouthBlocked('),f.indexOf('void mouthMeet(')))
+            """
+        ], cwd=ROOT, text=True)
+        args = dict(count=1, scenes=[], source=shader,
+                    expression="float f=mouthBlocked(axis.x,axis.y);")
+        samples = np.linspace(-np.pi/2, np.pi/2, 8193)
+        w = np.cos(samples)
+        expected = []
+        for angle in (0., .45, 1.15, 1.53, np.pi/2, 1.59, 2., 2.45, 2.9, np.pi):
+            for width in (0., .07, .24, .65, 1.2, 1.57):
+                args["scenes"].append(dict(axis=[angle, width, 0.], rim=[[0., 0., 0.]]))
+                expected.append(w[np.abs(samples-angle) < width].sum() / w.sum())
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome")
+            try:
+                results = browser.new_page().evaluate(SAMPLE, args)
+            finally:
+                browser.close()
+        if results is None:
+            self.skipTest("WebGL2 unavailable")
+        np.testing.assert_allclose(np.asarray(results)/255, expected, rtol=0, atol=.003)
+
     def test_projected_solid_angle(self):
         # Use the actual interpolated shader, replacing only the shape of the
         # aperture with a rectangle on z=1, whose form factor can be integrated.
