@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Worlds &amp; kits · Thrum Reference Studio</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/playground.css">
+  <link rel="stylesheet" href="/references/studio.css">
+</head>
+<body class="references">
+<header class="topbar">
+  <a class="identity" href="/references"><img src="/mark.svg" alt="" width="24" height="24">
+    <strong>THRUM</strong><span>Reference Studio</span></a>
+  <nav aria-label="Studio"><a href="/characters">Characters</a><a href="/references" aria-current="page">Worlds &amp; kits</a></nav>
+  <div class="grow"></div>
+  <button class="btn" id="new">+ New brief</button>
+  <div id="actions" hidden>
+    <button class="btn" id="fork">New version</button>
+    <button class="btn" id="save">Save</button>
+    <button class="btn btn-primary" id="lock">Lock pack</button>
+    <button class="btn btn-primary" id="export" hidden>Export to game</button>
+  </div>
+</header>
+
+<main id="intro" hidden>
+  <p class="eyebrow">Reference library</p>
+  <h1>What are you building?</h1>
+  <p>Choose a brief, gather a few views and lock the references you want the team to work from.</p>
+  <div id="templates"></div>
+</main>
+
+<main id="workspace" hidden>
+  <aside class="reference-rail" aria-label="Reference library">
+    <div class="opening"><label>Reference pack<select id="pack"></select></label>
+      <div class="row"><span id="kind"></span><span id="status"></span></div></div>
+    <div class="row view-heading"><h2>Views</h2><span id="count"></span></div>
+    <div id="slots"></div>
+    <footer id="intake">Drop pictures onto a view or click an empty slot. Only filled views are locked.</footer>
+  </aside>
+
+  <section class="review" aria-label="View inspection">
+    <div class="row view-title">
+      <h2 id="heading"></h2>
+      <select id="comparison" aria-label="Compare with"></select>
+    </div>
+    <div class="row compare-tools" id="tools" hidden>
+      <select id="mode" aria-label="Comparison mode"><option>Wipe</option><option>Blend</option></select>
+      <input id="mix" aria-label="Comparison amount" type="range" min="0" max="100" value="50">
+      <button id="align" class="btn btn-sm" title="Pick the same two landmarks in each picture">Align</button>
+      <button id="blink" class="btn btn-sm" title="Hold to blink, or keep Tab pressed with the image focused">Blink ⇥</button>
+    </div>
+    <div id="viewport">
+      <canvas id="surface" tabindex="0" aria-label="View image. Scroll to zoom, drag to move, hold Tab to blink while comparing."></canvas>
+      <div class="drop" id="empty">
+        <svg viewBox="0 0 64 54" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <rect x="4" y="5" width="56" height="44" rx="8"/><circle cx="43" cy="18" r="5"/>
+          <path d="M5 41l15-18 17 18 10-10 12 10"/>
+        </svg>
+        <h3 id="dropTitle">Drop a reference here</h3>
+        <p id="dropDetail">PNG, JPEG or WebP up to 48 MiB</p>
+        <button id="browse" class="btn btn-accent">Choose pictures</button>
+      </div>
+      <div id="alignment" hidden></div>
+    </div>
+    <input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+    <div class="row toolbar">
+      <span id="dimensions"></span>
+      <div class="grow"></div>
+      <button id="replace" class="btn btn-sm">Replace</button>
+      <button id="fit" class="btn btn-sm">Fit</button>
+      <button id="native" class="btn btn-sm">1:1</button>
+      <button id="minus" class="btn btn-sm" aria-label="Zoom out">−</button>
+      <output id="zoom">1×</output>
+      <button id="plus" class="btn btn-sm" aria-label="Zoom in">+</button>
+    </div>
+    <div id="summary"></div>
+  </section>
+
+  <aside class="inspector" aria-label="Brief and view information">
+    <div class="switch" aria-label="Details">
+      <button id="briefTab" aria-pressed="true">Brief</button>
+      <button id="viewTab" aria-pressed="false">View details</button>
+    </div>
+    <form id="details">
+      <fieldset id="brief">
+        <label>Title<input id="title" maxlength="100" required></label>
+        <label>Intent<textarea id="intent" rows="5" maxlength="6000"></textarea></label>
+        <h3>Placement</h3>
+        <div class="axes">
+          <label>Width · X<input id="x" type="number" step="any" min="0.000001" placeholder="m"></label>
+          <label>Height · Y<input id="y" type="number" step="any" min="0.000001" placeholder="m"></label>
+          <label>Depth · Z<input id="z" type="number" step="any" min="0.000001" placeholder="m"></label>
+        </div>
+        <label>Clearance in metres<input type="number" id="clearance" step="any" min="0"></label>
+        <label>Where it belongs<textarea id="placement" rows="3" maxlength="1600" placeholder="Anchor, ground contact, neighbours…"></textarea></label>
+        <label>What to avoid<textarea id="avoid" rows="2" maxlength="1600" placeholder="Sightlines, hazards, visual drift…"></textarea></label>
+      </fieldset>
+      <fieldset id="view" hidden>
+        <label>View label<input id="label" maxlength="100"></label>
+        <label>Role<select id="role"></select></label>
+        <label>Source<select id="origin"></select></label>
+        <label>Image width in metres<input id="span" type="number" step="any" min="0.000001" placeholder="Show a scale bar"></label>
+        <label>Notes and attribution<textarea id="notes" rows="4" maxlength="1200"></textarea></label>
+        <p class="digest" id="digest"></p>
+        <button id="remove" class="btn btn-subtle" type="button">Clear view</button>
+      </fieldset>
+    </form>
+    <section class="handoff">
+      <h3 id="handoffHeading">Construction view</h3>
+      <p id="instruction"></p>
+      <button class="btn btn-sm" id="copy">Copy peel brief</button>
+    </section>
+  </aside>
+</main>
+
+<div id="message" role="status" aria-live="polite" hidden>
+  <span></span><button aria-label="Dismiss message">×</button>
+</div>
+
+<dialog id="create">
+  <form method="dialog" id="newForm">
+    <div class="row"><h2 id="newTitle">New brief</h2><button class="close" type="button" aria-label="Close">×</button></div>
+    <label>Reference type<select id="preset"></select></label>
+    <label>Title<input id="name" required maxlength="100" placeholder="Lowwater ferry landing"></label>
+    <label>Folder name<input id="key" required pattern="[a-z][a-z0-9\-]{0,47}" maxlength="48" placeholder="lowwater-ferry-landing"></label>
+    <label id="idea">Intent<textarea id="purpose" rows="4" maxlength="6000"></textarea></label>
+    <p id="formError" role="alert"></p>
+    <button class="btn btn-primary" id="start" type="submit">Create brief</button>
+  </form>
+</dialog>
+<script type="module" src="/references/studio.js"></script>
+</body>
+</html>

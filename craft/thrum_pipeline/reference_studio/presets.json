@@ -1,0 +1,100 @@
+{
+  "world": {
+    "label": "World",
+    "prompt": "Describe the route, sense of scale, season and the moments that should stand out.",
+    "peel": "Keep the camera and landforms. Clear buildings, trees and props to expose the water table, terrain breaks and navigable grades.",
+    "slots": [
+      ["hero", "Arrival", "mood"], ["relief", "Bare terrain", "build"], ["map", "Route plan", "plan"],
+      ["geology", "Geology", "material"], ["flora", "Plant communities", "detail"], ["weather", "Weather and light", "mood"],
+      ["encounter", "Life and activity", "scale"], ["destination", "Destination", "mood"]
+    ]
+  },
+  "district": {
+    "label": "District",
+    "prompt": "Describe the street hierarchy, signs of life, routes and the view that defines this district.",
+    "peel": "Preserve the street grade and horizon. Remove crowds, carts and loose goods to expose frontage widths, arcades, thresholds and turning space.",
+    "slots": [
+      ["hero", "Streetscape", "mood"], ["frontage", "Unobstructed frontage", "build"], ["map", "Parcels and lanes", "plan"],
+      ["grade", "Grade change", "scale"], ["stock", "Paving and stock", "material"], ["activity", "Street activity", "detail"],
+      ["night", "After dark", "mood"]
+    ]
+  },
+  "building": {
+    "label": "Building",
+    "prompt": "Describe the programme, construction, approach, entrances and which rooms are playable.",
+    "peel": "Keep proportions and openings. Remove signs, plants, shutters and temporary fixtures. Show the structural façade square to camera.",
+    "slots": [
+      ["hero", "Dressed building", "mood"], ["front", "Bare frontage", "build"], ["plan", "Floor plan", "plan"],
+      ["left", "Left oblique", "build"], ["right", "Right oblique", "build"], ["back", "Rear", "build"],
+      ["threshold", "Door and sill", "scale"], ["interior", "Interior", "detail"], ["stock", "Materials", "material"]
+    ]
+  },
+  "flora": {
+    "label": "Plant",
+    "prompt": "Describe the growth habit, range of ages, substrate and relationship to nearby species.",
+    "peel": "Preserve the growth axis and branch order. Remove overlapping vegetation and foliage to show the branching skeleton, root flare and ground contact.",
+    "slots": [
+      ["hero", "In habitat", "mood"], ["skeleton", "Branch skeleton", "build"], ["specimen", "Isolated specimen", "scale"],
+      ["roots", "Root flare", "build"], ["bark", "Bark", "material"], ["leaf-top", "Leaf face", "detail"],
+      ["leaf-back", "Leaf underside", "detail"], ["flower", "Flower or fruit", "detail"]
+    ]
+  },
+  "creature": {
+    "label": "Creature",
+    "prompt": "Describe its habitat, movement, silhouette, scale and defining anatomy.",
+    "peel": "Keep proportions. Show a neutral stance with limbs, wings and tail clear of the trunk against an even background.",
+    "slots": [
+      ["hero", "In motion", "mood"], ["front", "Neutral front", "build"], ["left-front", "Left front", "build"],
+      ["left", "Left", "build"], ["left-back", "Left rear", "build"], ["back", "Rear", "build"],
+      ["right-back", "Right rear", "build"], ["right", "Right", "build"], ["right-front", "Right front", "build"],
+      ["above", "High angle", "build"], ["below", "Low angle", "build"], ["top", "Dorsal", "build"],
+      ["belly", "Ventral", "build"], ["jaw", "Open jaw", "detail"], ["hide", "Surface", "material"]
+    ]
+  },
+  "vehicle": {
+    "label": "Vehicle or boat",
+    "prompt": "Describe passengers, cargo, docking, clearances and which controls need to move.",
+    "peel": "Hold wheelbase or keel, seats and frame fixed. Remove crew and cargo. Show the vehicle closed with a level orthographic camera.",
+    "slots": [
+      ["hero", "Working vehicle", "mood"], ["front", "Front", "build"], ["back", "Rear", "build"],
+      ["left", "Left", "build"], ["right", "Right", "build"], ["top", "Top", "plan"], ["bottom", "Underside", "build"],
+      ["open", "Open interior", "detail"], ["driver", "Driver position", "scale"], ["parts", "Moving parts", "detail"]
+    ]
+  },
+  "mechanism": {
+    "label": "Machine",
+    "prompt": "Describe its range of travel, moving assemblies, controls, supports and safety clearances.",
+    "peel": "Hold the base and pivot axes fixed. Remove guards and show the linkage at rest, viewed along the main axle.",
+    "slots": [
+      ["hero", "Assembled", "mood"], ["frame", "Exposed frame", "build"], ["limits", "End of travel", "detail"],
+      ["diagram", "Joint axes", "plan"], ["mount", "Anchorage", "scale"], ["finish", "Surface", "material"]
+    ]
+  },
+  "equipment": {
+    "label": "Wardrobe or equipment",
+    "prompt": "Describe the wearer, fit, fastening points, material and movement allowance.",
+    "peel": "Keep the item at the same angle and scale. Remove the wearer and background. Show the whole item with closures and hidden attachment points.",
+    "slots": [
+      ["hero", "In use", "mood"], ["front", "Isolated front", "build"], ["back", "Rear", "build"],
+      ["left", "Left", "build"], ["right", "Right", "build"], ["fastening", "Fastening", "scale"], ["stock", "Fabric and finish", "material"]
+    ]
+  },
+  "prop": {
+    "label": "Prop",
+    "prompt": "Describe where the object sits, how it is used, how large it is and how it should weather.",
+    "peel": "Remove surrounding clutter. Keep the same proportions and isolate the object in even light with its mounting surface visible.",
+    "slots": [
+      ["hero", "In context", "mood"], ["isolated", "Isolated", "build"], ["profile", "Profile", "build"], ["back", "Rear", "build"],
+      ["top", "Top", "plan"], ["base", "Contact points", "scale"], ["finish", "Wear and finish", "material"]
+    ]
+  },
+  "material": {
+    "label": "Surface or soil",
+    "prompt": "Describe the texture scale, surface response, variation, weathering and pattern to avoid.",
+    "peel": "Keep the same area and physical scale. Remove directional shadows, loose objects and glare to expose a flat, orthographic surface.",
+    "slots": [
+      ["hero", "In context", "mood"], ["base", "Evenly lit surface", "material"], ["rake", "Grazing light", "build"],
+      ["macro", "Grain", "detail"], ["scale", "Scale cue", "scale"], ["repeat", "Repeated tiles", "plan"]
+    ]
+  }
+}
