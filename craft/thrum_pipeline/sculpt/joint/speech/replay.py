@@ -120,7 +120,8 @@ def retime(source: dict, take: dict, page: Path, marks, *, skull=None, log=print
     track = cache / (capture.safe(ref["film"]) + "_clean.npz")
     with np.load(track) as f:
         data = dict(f)
-    pose = posture.calibrated(data, *skull, log=log)[0] if skull is not None else None
+    registered = posture.calibrated(data, *skull, log=log, travel=True) if skull is not None else None
+    pose = registered[0] if registered else None
     movie = capture.safe(Path(ref["capture"]["movie"]).stem)
     markers = cache / "capture" / capture.safe(ref["capture"]["source"]) / (movie + ".video.npz")
     closure = []
@@ -142,6 +143,8 @@ def retime(source: dict, take: dict, page: Path, marks, *, skull=None, log=print
         from . import torso
         face.update(aperture.transfer(ref, face, (a, b)))
         face.update(torso.transfer(ref, (a, b)))
+        if registered:
+            face["skull"] = posture.skull_path(registered[3], ids, t, turns)
         if not face.get("mouth"):
             raise ValueError("Missing filmed lip trace in second reading")
         path = page / f'{capture.safe(take["id"])}-{capture.safe(take["voice"])}.{digest(pending)[:12]}.face.bin'

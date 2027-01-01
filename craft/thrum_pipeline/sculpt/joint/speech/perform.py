@@ -350,7 +350,7 @@ def performance(clip: Path, take: dict, to: Path, before: float = BEFORE, until:
     basis = registration = None
     if skull is not None:
         if camera_clock:
-            registration, scale, rotation = posture.calibrated(data, *skull, log=log)
+            registration, scale, rotation, travel = posture.calibrated(data, *skull, log=log, travel=True)
             basis = (scale, rotation)
         else:
             registration = posture.facing(data, *skull, log=log)
@@ -369,6 +369,7 @@ def performance(clip: Path, take: dict, to: Path, before: float = BEFORE, until:
         mouth.update(lingual.pack(at, tongue[mine]))
     if basis is not None:
         mouth["projection"] = dict(actorScale=scale, headToActor=rotation.tolist())
+        mouth["skull"] = posture.skull_path(travel, mine, at, turns)
     return store(at, psi, turns, take["seconds"], to, film=clip.stem, begins=round(before, 3), until=until, late=round(late, 3),
                  blinks=[round(float(at[i]), 3) for i in shut], **eyemotion.pack(at, closure), **gaze_track(at, eyes[mine] if eyes is not None else None), **mouth)
 

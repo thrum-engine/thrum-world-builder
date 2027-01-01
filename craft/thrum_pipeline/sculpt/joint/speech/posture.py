@@ -39,7 +39,7 @@ def placed(views, centre, first):
     return aim * turns
 
 
-def register(track, body, slots, head, first):
+def register(track, body, slots, head, first, *, travel=False):
     """Align the tracked head to the fitted actor, in the original image.
 
     The landmark model estimates a new identity along with the performance.
@@ -104,20 +104,49 @@ def register(track, body, slots, head, first):
     # The performer looks along -Z in the viewer. Keep the original tilt
     # and later nods while centring the panel only once, at the rest pose.
     axis = np.diag([1., -1., -1.])
-    rays = track["turn"][first] @ anchor + track["place"][first]
-    aim = toward(axis @ np.mean(rays, axis=0))
+    rays = track["turn"] @ anchor + track["place"]
+    aim = toward(axis @ np.mean(rays[first], axis=0))
     poses = aim * Rotation.from_matrix(axis @ track["turn"] @ rotation.T)
-    return poses, float(np.median(scales)), rotation, float(np.median(errors))
+    scale = float(np.median(scales))
+    result = poses, scale, rotation, float(np.median(errors))
+    if not travel:
+        return result
+    # The origin of the parametric head is not the neck joint or the
+    # tracked point. Even pure rotation can move that origin. Keep the
+    # position of the same rigid patch used for registration, in metres
+    # in the actor's forward frame. Use a single scale for the whole take.
+    displacement = (aim * Rotation.from_matrix(axis)).apply(scale * (rays - rays[:1]))
+    if not np.isfinite(displacement).all():
+        raise ValueError("Invalid recorded skull path")
+    return *result, (centre, displacement)
 
 
-def calibrated(track, body, slots, log=print):
+def calibrated(track, body, slots, log=print, *, travel=False):
     from .. import filmed
     from ..face_reader import Head
 
-    poses, scale, rotation, miss = register(track, body, slots, Head(track["index"]), filmed.REST)
+    poses, scale, rotation, miss, *extra = register(track, body, slots, Head(track["index"]), filmed.REST, travel=travel)
     initial = poses[filmed.REST].mean().as_euler("YXZ", degrees=True)
     log(f"[pose] Skull reprojection {miss:.2f} px, actor scale {scale:.4f}, initial yaw, pitch, roll {initial.round(2)} degrees")
-    return poses, scale, rotation
+    return poses, scale, rotation, *extra
+
+
+def skull_path(trajectory, frames, at, turns):
+    """Use the rotation clock and its temporal support for translation.
+
+    The browser knows the actual head pivot on each skeleton. It removes
+    the lever from that pivot to the observed patch at each rotation.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    anchor, raw = trajectory
+    xyz = gaussian_filter1d(raw, 0.8, axis=0)[frames]
+    if (len(at) < 2 or len(turns) != len(at) or len(xyz) != len(at)
+            or not np.isfinite(at).all() or np.any(np.diff(at) <= 0)):
+        raise ValueError("Invalid skull exposure times")
+    motion = np.column_stack((at, xyz - xyz[:1]))
+    return dict(anchor=anchor.round(7).tolist(), first=turns[0].round(5).tolist(),
+                rows=motion.round(7).tolist())
 
 
 def facing(track, body, slots, log=print):

@@ -6,6 +6,7 @@ import {Arms} from './arms.js'
 import {swell} from './breath.js'
 import {marks} from './marks.js'
 import {Rig,SIDES,clamp} from './rig.js'
+import {Skull} from './skull.js'
 import {Stance,centre} from './stance.js'
 
 const RAD=Math.PI/180,SPINE=['Hips','Spine','Spine1','Spine2'],SHARE=[0,.36,.70,1] // of the way from pelvis to chest
@@ -20,6 +21,7 @@ export class Body{
     this.T=T;this.bones=rig.bones;this.surface=surface
     this.marks=marks(rig,surface,names)
     this.separate=fingerClearance(rig,surface)
+    this.skull=new Skull(T)
     this.stance=new Stance(rig,random,{feet,habit});this.arms=new Arms(rig,random,{marks:this.marks,habit,room})
     this.w=Object.fromEntries(['Hips','Spine','Spine1','Spine2','Neck','Head',...LIMBS].map(n=>[n,{q:Q(),p:V(),at:rig.at[n],up:n==='Hips'?null:parentOf(n)}]))
     this.offset=Object.fromEntries(Object.entries(this.w).filter(([,w])=>w.up).map(([n,w])=>[n,rig.at[n].clone().sub(rig.at[w.up])]))
@@ -64,8 +66,19 @@ export class Body{
       const L=S.legs[i],R=rig.legs[i].rest
       this.place(side+'UpLeg').q.copy(L.thigh).multiply(R.thigh);this.place(side+'Leg').q.copy(L.shin).multiply(R.shin);this.place(side+'Foot').q.copy(L.foot);this.place(side+'ToeBase').q.copy(L.foot).multiply(L.toe)
     })
-    // ---- what the arms hang on
+    // Place the spine before the shoulders so arm dynamics see the
+    // actual motion of the collar, including a recorded head movement.
     const chest=w.Spine2.q,yaw=Q=>2*Math.atan2(Q.y,Q.w)
+    const h=o.head
+    this.headTurn.setFromEuler(E.set(-h.up*RAD,h.side*RAD,-h.roll*RAD,'YXZ'));E.order='XYZ'
+    const held=Math.max(o.recorded?.mix??0,o.lock??0)
+    q.identity().slerp(r.setFromAxisAngle(t.up,-yaw(chest)).multiply(chest),.16*(1-held))
+    w.Head.q.copy(this.headTurn).multiply(q)
+    this.place('Neck').q.copy(chest).slerp(w.Head.q,.42).multiply(q.setFromAxisAngle(rig.X,(1.3*stance.set.slouch.x+(o.chin??0))*RAD))
+    this.place('Head')
+    this.skull.follow(this,o.skull,o.lock,o.heading,o.recorded?.mix)
+    this.eyeAt.copy(this.eye).applyQuaternion(w.Head.q).add(w.Head.p)
+    // ---- what the arms hang on
     ctx.facing.setFromAxisAngle(t.up,yaw(S.turn));ctx.base.setFromAxisAngle(t.up,yaw(chest)).slerp(chest,.35)
     ctx.still=o.still;ctx.shifting=Math.abs(stance.w.goal-stance.w.x)>.12;ctx.breath.lift=.95*level+(o.shrug??0)
     SIDES.forEach((side,i)=>{
@@ -86,12 +99,6 @@ export class Body{
       rig.fingers(i,a.now,(n,x)=>{local[n].copy(x)})
       this.separate(i,local)
     })
-    // ---- head: held level against the sway of the chest, turned where she looks
-    const h=o.head
-    this.headTurn.setFromEuler(E.set(-h.up*RAD,h.side*RAD,-h.roll*RAD,'YXZ'));E.order='XYZ'
-    q.identity().slerp(r.setFromAxisAngle(t.up,-yaw(chest)).multiply(chest),.16*(1-(o.recorded?.mix??0)));w.Head.q.copy(this.headTurn).multiply(q)
-    this.place('Neck').q.copy(chest).slerp(w.Head.q,.42).multiply(q.setFromAxisAngle(rig.X,(1.3*stance.set.slouch.x+(o.chin??0))*RAD))
-    this.place('Head');this.eyeAt.copy(this.eye).applyQuaternion(w.Head.q).add(w.Head.p)
     // ---- where her weight is, for the next moment
     this.mass=centre(this.P,this.mass??t.c.clone())
     // ---- turns against the bone above

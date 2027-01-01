@@ -1,3 +1,4 @@
+import {addSkull} from './presence/skull.js'
 import {addShoulders} from './presence/shoulders.js'
 import {observation,contact} from './mouth/capture.js'
 // A character that talks. The recording is the clock: every frame asks what is being heard at this instant, and lips, jaw and tongue are put where
@@ -27,7 +28,7 @@ export async function attach(stage){
   const {folder,script}=book,{body,meshes}=stage,{takes}=script
   const lips=new Lips(data.space,body.geometry.attributes.position.array,meshes.UpperTeethGums.geometry.attributes.position.array),{n,first,jawShape,jawMm}=lips
   const layer=stage.layer('speech'),mine=new Float64Array(n),mood=new Float64Array(n),out=new Float64Array(n),moving=new Float32Array(first+n),goal={},sounds=new Map()
-  const now={talking:false,sound:'',loud:0,line:null,take:null,time:0,ends:0,head:null,blink:0,gaze:[0,0,0],shoulder:new Float64Array(6),film:0,alone:0} // head: how a filmed line holds it (up, left, tilted right, in degrees). film: how far a film has the face, 0 to 1. alone: how far whatever else was on it is gone
+  const now={talking:false,sound:'',loud:0,line:null,take:null,time:0,ends:0,head:null,blink:0,gaze:[0,0,0],shoulder:new Float64Array(6),skull:new Float64Array(10),film:0,alone:0} // head: how a filmed line holds it (up, left, tilted right, in degrees). film: how far a film has the face, 0 to 1. alone: how far whatever else was on it is gone
   let playing=null,shown=null,quiet=true,gone=false,teeth=meshes.UpperTeethGums.geometry
 
   // ---- Somebody has to show the face. If the expressions feature is not there, a private copy of it does, with nothing on its mind.
@@ -69,6 +70,7 @@ export async function attach(stage){
     const at=tail.cut?tail.t:t,weight=share*l*(tail.cut?tail.level:1)
     tail.film.addGaze?.(at,share*l,now.gaze)
     addShoulders(tail.film.about?.shoulders,at,weight,now.shoulder)
+    addSkull(tail.film.about?.skull,at,weight,now.skull)
     now.blink=clamp(now.blink+weight*(tail.film.blink?.(at)??0))
     if(!now.mouth)now.mouth=observation(tail.film.about?.mouth,at,weight,now.rim??=new Float32Array(104))
     return share*l
@@ -123,7 +125,7 @@ export async function attach(stage){
     if(p.felt){const e=face();e?.feel(e.mood&&e.mood!=='Calm'?e.mood:null,e.strength)} // the visitor's own choice again
     if(cut)stage.caption('')
     Object.assign(now,{talking:false,sound:'',loud:0,line:null,take:null,time:0,ends:0,head:null,film:0,alone:0})
-    now.gaze.fill(0);now.shoulder.fill(0);now.mouth=null;now.blink=0
+    now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blink=0
     p.done(!cut)
   }
 
@@ -223,6 +225,7 @@ export async function attach(stage){
     const raw=ex.raw('film'),all=film.read(t,moving),l=film.level(t),a=film.alone(t),how=part.movement,head=[...film.head(t)]
     film.addGaze(t,l,now.gaze)
     addShoulders(film.about.shoulders,t,l,now.shoulder)
+    addSkull(film.about.skull,t,l,now.skull)
     now.blink=film.blink(t)*l
     now.mouth=observation(film.about.mouth,t,l*how,now.rim??=new Float32Array(104))
     if(playing?.lets&&a>.3){playing.lets=false;ex.feelings.giveWay()}
@@ -284,7 +287,7 @@ export async function attach(stage){
     step(dt,time){
       if(alone&&(stage.others.expressions||stage.others.mouth)){alone.dispose();alone=null}
       if((playing||shown)&&!face()&&!stage.others.mouth)borrow()
-      now.gaze.fill(0);now.shoulder.fill(0);now.mouth=null;now.blink=0
+      now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blink=0
       const m=moment()
       if(ear&&(m||stage.time-ear.at>.15))endEar()
       if(m)move(m,dt)

@@ -114,17 +114,19 @@ export async function attach(stage){
     level=breath.step(dt,{hear:mind.now.listening,wish:wish?.breath,shake:laugh,moving:effort})
     const recorded=standing&&own>0?shoulders(said,breadth,tracked):null
     if(recorded)recorded.mix*=ease(own)
+    const skull=standing&&own>0&&!look.on&&!ctx.touch&&!handling&&said?.skull?.[0]>0?said.skull:null
+    const lock=skull?Math.min(1,skull[0])*ease(own):0
     const heldArms=standing&&own>0&&releaseIdleArms(said,hands,arms,body.ctx)
     if(own>.3&&!recorded){
-      body.stance.live(dt,{still,busy:Math.max(mind.now.listening*.7,mind.now.talking*.3),mark:close()})
+      if(!skull)body.stance.live(dt,{still,busy:Math.max(mind.now.listening*.7,mind.now.talking*.3),mark:close()})
       if(!mind.line&&own>.95&&!hands&&!heldArms)arms.live(body.ctx,{still,calm:mind.now.listening})
     }
     // When the speaker was filmed, her eyes and the head following them
     // are already in the performance. A direct interaction still takes priority.
-    const filmEyes=look.on||ctx.touch||mind.at.kind==='hand'?null:said?.gaze,freeLook=1-clamp(filmEyes?.[2]??0)
-    const all={filmEyes,recorded,still,breath:level,shrug:o.shrug+1.5*laugh+3.1*(wish?.shoulders??0),chin:0,
+    const filmEyes=look.on||ctx.touch||mind.at.kind==='hand'?null:said?.gaze,freeLook=1-Math.max(lock,clamp(filmEyes?.[2]??0))
+    const all={skull,lock,heading:ctx.heading,filmEyes,recorded,still,breath:level,shrug:o.shrug+1.5*laugh+3.1*(wish?.shoulders??0),chin:0,
       chest:{yaw:freeLook*gaze.chest.x*(own>.5?1:0)+.22*o.side+o.turn,pitch:o.lean+1.2*laugh+40*(w?.forward??0),roll:.18*o.roll+o.bend},
-      head:{side:ctx.heading*DEG+freeLook*gaze.head[0].x+share*(o.side+DEG*(w?.yaw??0))+left,up:freeLook*gaze.head[1].x+share*(o.up-DEG*(w?.pitch??0))+lift-2.5*(ex?.life?.swallow??0),roll:share*(o.roll+DEG*(w?.roll??0))+tilt}}
+      head:{side:ctx.heading*DEG+freeLook*gaze.head[0].x+share*(o.side+DEG*(w?.yaw??0))+left,up:freeLook*gaze.head[1].x+share*(o.up-DEG*(w?.pitch??0))+lift-(1-lock)*2.5*(ex?.life?.swallow??0),roll:share*(o.roll+DEG*(w?.roll??0))+tilt}}
     body.pose(dt,all)
     body.write(ease(own),free,gaze,all)
     puff()
