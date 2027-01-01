@@ -108,15 +108,22 @@ export class Stance{
   }
 
   // mass: where the centre of mass was in the last frame, and `push`: how far others want the hips (metres). turns: chest in degrees {yaw, pitch, roll}.
-  step(dt,{mass=null,still=0,recorded=null,chest={yaw:0,pitch:0,roll:0},breath=0}={}){
+  step(dt,{mass=null,still=0,recorded=null,lock=0,chest={yaw:0,pitch:0,roll:0},breath=0}={}){
     const {rig,set,feet,out,tmp,sway,size,own,time:t}=this,{T}=rig,{E,q,r}=tmp,calm=1-.8*still
     if(mass&&this.frame)mass=this.frame.local(mass,this.localMass??=new T.Vector3())
-    this.w.step(dt);for(const k in set)Array.isArray(set[k])?set[k].forEach(s=>s.step(dt)):set[k].step(dt)
-    this.drop+=(this.w.x-this.drop)*(dt?1-Math.exp(-dt/.16):1) // the hip sinks a moment after the weight has gone
+    // The idle support transfer and its balance controller share a clock.
+    // In a filmed close-up the skull has a measured trajectory. Allowing
+    // either idle controller to continue would lean the spine against it.
+    // Finish a step already in the air so the support foot can change.
+    const free=feet.some(f=>f.to)?1:1-clamp(Math.max(lock,recorded?.mix??0))
+    const elapsed=dt*free
+    this.w.step(elapsed)
+    for(const k in set)Array.isArray(set[k])?set[k].forEach(s=>s.step(elapsed)):set[k].step(elapsed)
+    this.drop+=(this.w.x-this.drop)*(dt?1-Math.exp(-elapsed/.16):free) // the hip sinks a moment after the weight has gone
     const w=this.w.x,d=this.drop,on=Math.abs(w)
     // ---- feet
     feet.forEach((f,i)=>{
-      f.heel.step(dt);f.turn.step(dt);f.lift=0;f.roll=0
+      f.heel.step(elapsed);f.turn.step(elapsed);f.lift=0;f.roll=0
       if(f.to){
         f.t+=dt;const s=clamp(f.t/f.T),e=s*s*s*(10-15*s+6*s*s)
         ;[f.x,f.z,f.yaw]=f.from.map((v,k)=>mix(v,f.to[k],e))
@@ -136,7 +143,7 @@ export class Stance{
     E.order='XYZ'
     // ---- where the mass should be. Standing still, how much each foot carries is how near to it the mass is: 77% on one leg is a little over half way out.
     const mid=(feet[0].mid[0]+feet[1].mid[0])/2,reach=(feet[0].mid[0]-feet[1].mid[0])/2,zs=feet.map(f=>f.mid[1]),load=clamp(.5+.31*w,0,1),goalX=mid+(2*load-1)*reach+sx,goalZ=mix(zs[1],zs[0],load)+sz
-    if(mass){const k=dt?1-Math.exp(-dt/.22):1;this.fix.x=clamp(this.fix.x+clamp(goalX-mass.x,-.05,.05)*k,-.05,.05);this.fix.z=clamp(this.fix.z+clamp(goalZ-mass.z,-.05,.05)*k,-.09,.09)}
+    if(mass&&free){const k=dt?1-Math.exp(-elapsed/.22):free;this.fix.x=clamp(this.fix.x+clamp(goalX-mass.x,-.05,.05)*k,-.05,.05);this.fix.z=clamp(this.fix.z+clamp(goalZ-mass.z,-.05,.05)*k,-.09,.09)}
     let x=mid+(2*load-1)*reach+.55*sx+this.fix.x,z=(zs[0]+zs[1])/2-.03+.55*sz+this.fix.z
     // A close shot supplies the movement of the shoulder line, not
     // a new foot placement. Work in the actor's current support frame.
@@ -153,7 +160,7 @@ export class Stance{
     }else this.origin=null
     // ---- As high as the leg that carries her allows, which is all but straight. The other one lifts its heel when it gets too short, so it holds her down only a little.
     const hips=out.hips,cap=[],most=[]
-    const soon=clamp(.5+.31*this.w.ahead(.24),0,1) // the leg that is about to carry her gets its heel down first
+    const soon=clamp(.5+.31*this.w.ahead(.24*free),0,1) // the leg that is about to carry her gets its heel down first
     rig.legs.forEach((L,i)=>{
       const f=feet[i],share=i?1-load:load,due=Math.max(share,i?1-soon:soon),air=f.to?ease(0,.35,f.t/f.T)*(1-ease(.6,1,f.t/f.T)):0
       f.hip=(f.hip??tmp.a.clone()).copy(L.hip).applyQuaternion(out.turn);f.hip.x+=x;f.hip.z+=z

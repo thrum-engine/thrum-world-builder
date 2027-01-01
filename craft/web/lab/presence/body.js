@@ -59,7 +59,7 @@ export class Body{
   pose(dt,o){
     const {stance,arms,w,t,ctx,rig,local}=this,{E,q,r,s}=t,level=this.level=o.breath
     // ---- pelvis, legs, spine
-    const S=stance.step(dt,{mass:this.mass,still:o.still,recorded:o.recorded,chest:o.chest,breath:level})
+    const S=stance.step(dt,{mass:this.mass,still:o.still,recorded:o.recorded,lock:o.lock,chest:o.chest,breath:level})
     w.Hips.p.copy(S.hips);w.Hips.q.copy(S.turn)
     for(let i=1;i<4;i++)this.place(SPINE[i]).q.copy(S.turn).slerp(S.chest,SHARE[i])
     SIDES.forEach((side,i)=>{
