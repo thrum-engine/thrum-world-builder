@@ -1,6 +1,7 @@
 // Shape-preserving cubic interpolation on the time map of this performance. Samples
 // are camera down, exposure of each row, space between biting edges and
 // the measured opening along the lips. Heights are in millimetres.
+export const SAMPLE_WIDTH=160 // clock or weight, measured rays and registered motion
 const bound=u=>Math.max(0,Math.min(1,u))
 export function observation(rows,t,strength,out){
   if(!rows?.length||!(strength>0))return null
@@ -14,6 +15,7 @@ export function observation(rows,t,strength,out){
   out[0]=bound(strength)
   // Older recordings have no observation of the lip/enamel boundary.
   // Never reuse a previous reading's contact when the buffer is shared.
+  if(out.length>104&&a.length<SAMPLE_WIDTH)out[104]=0
   if(out.length>82&&a.length<=82)out[82]=-1
   if(out.length>83&&a.length<102)out[83]=0
   if(out.length>=104&&a.length<104){out[102]=0;out[103]=0}
@@ -67,6 +69,7 @@ export function contact(d,goal,out={},capture=null){
 // surface after correcting the two inner edges. Do not prescribe a lip
 // thickness or transfer this speaker's shape to an uncaptured syllable.
 export function readBorder(lips,d,extra,cover,limit){
+  if(d?.[104]>0)return followBorder(lips,d,extra,cover,limit)
   if(!cover||!lips.borderRing||!d||d.length<102||!(d[83]>0&&d[0]>0&&d[2]<-.5&&d[76]>.5))return
   const [U,L]=lips.now,N=U.length,mid=N>>1,axis=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
   const at=i=>(axis(U[i])+axis(L[i]))/2
@@ -129,6 +132,82 @@ export function readBorder(lips,d,extra,cover,limit){
   }
 }
 
+// The camera rows are the derivatives of the projection in actor space.
+// Constrain both image coordinates together. Turning a nod into a lip
+// lift is particularly conspicuous around the two peaks of the bow.
+function followLine(lips,d,cover){
+  const {rest,now,pre}=lips, n=rest[0].length, m=n>>1
+  const side=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
+  const at=(v,i)=>.5*(side(v[0][i])+side(v[1][i]))
+  const mid=at(rest,m)+.001*d[105],x=at(now,m)
+  const left=at(now,0),right=at(now,n-1)
+  const low=at(rest,0)+.001*(d[105]+d[107])-left
+  const high=at(rest,n-1)+.001*(d[105]+d[108])-right
+  const lo=mid+.001*d[102],span=.001*(d[103]-d[102])
+  const det=d[76]*d[2]-d[77]*d[1],mix=d[0]
+  if(!(span>0&&det<-.25&&left<x&&x<right))return
+  // Only the gap is absolute. Apply displacements relative to the
+  // actor's own contact curve. This preserves a curved or tilted seam.
+  for(let i=0;i<n;i++){
+    const f=at(now,i),centre=mid-x
+    const width=bound((f-x)/((f<x?left:right)-x))*bound(d[81])
+    const shift=centre+width*((f<x?low:high)-centre)
+    const base=below(d,rest[1][i],rest[0][i])
+    for(let k=0;k<2;k++){
+      const p=now[k][i],sign=k?1:-1
+      const s=(n-1)*bound((side(p)+shift-lo)/span),j=Math.min(n-2,Math.floor(s)),t=s-j
+      const gap=.001*(d[10+j]+t*(d[11+j]-d[10+j]))
+      const y=.001*(d[109+j]+t*(d[110+j]-d[109+j]))
+      const open=1-touching(gap*1000)
+      const goal=y+sign*(.5*(gap-open*base)+(cover?open*cover[k*n+i]:0))
+      const down=goal-below(d,p,rest[k][i])
+      const dy=mix*(d[76]*down-d[1]*shift)/det
+      p.x+=mix*(d[2]*shift-d[77]*down)/det
+      p.y+=dy
+      pre[i][7]-=sign*dy
+    }
+  }
+}
+
+// Compare the material on the red/skin boundary to where that same
+// material lay at rest. This keeps lip thickness independent of the
+// visible aperture, including a closed press.
+function followBorder(lips,d,extra,cover,limit){
+  if(!cover||!lips.borderRing||!(d[83]>0&&d[0]>0&&d[2]<-.5&&d[76]>.5))return
+  const {rest,face,shift:S}=lips,n=rest[0].length,m=n>>1
+  const side=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
+  const mid=(side(rest[0][m])+side(rest[1][m]))*.5+.001*d[105]
+  const a=mid+.001*d[102],w=.001*(d[103]-d[102])
+  if(!(w>0))return
+  const p=lips.probe??=rest[0][m].clone(),q=lips.borderHome??=p.clone()
+  const psi=face.psi.subarray(lips.motion.row)
+  const offsets=lips.borderAdjust??=new Float32Array(n)
+  const weight=d[83]*d[0]
+  for(let k=0;k<2;k++){
+    offsets.fill(0)
+    for(let i=1;i<n-1;i++){
+      let total=0,x=0,down=0
+      for(const [v,e] of lips.borderRing[k][i]){
+        lips.lies(v,psi,p,extra)
+        const r=face.rest,o=4*v
+        q.set(r[o]+S[o],r[o+1]+S[o+1],r[o+2]+S[o+2])
+        const amount=1/(1.e-7+e*e)
+        down+=amount*below(d,p,q)
+        x+=amount*side(p)
+        total+=amount
+      }
+      if(!total)continue
+      const u=10*(x/total-a)/w
+      if(!(u>0&&u<10))continue
+      const j=Math.min(8,Math.max(1,Math.floor(u))),start=142+9*k+j-1
+      const goal=.001*(d[start]+bound(u-j)*(d[start+1]-d[start]))
+      const delta=(goal-down/total)/d[2]
+      offsets[i]=bound(Math.min(u,10-u))*weight*Math.max(-limit,Math.min(limit,delta))
+    }
+    for(let i=1;i<n-1;i++)lips.brim[i][k?'y':'x']+=.25*(offsets[i-1]+2*offsets[i]+offsets[i+1])
+  }
+}
+
 export const TOUCH_MM=.7
 
 function below(d,a,b){
@@ -173,6 +252,7 @@ export function readLips(lips,d,seal,bite,extra,rim){
   const {jaw,now:[U,L],pre}=lips,mid=U.length>>1,N=U.length
   const mix=d[0]
   if(!(mix>0))return
+  if(d[104]>0)return followLine(lips,d,extra)
   const [u,l]=incisors(lips,jaw)
   const rise=d[2]
   const across=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
@@ -268,4 +348,3 @@ export function silhouette(lips,d,extraJaw){
   }
   return extra
 }
-

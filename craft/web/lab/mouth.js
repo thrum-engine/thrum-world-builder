@@ -253,7 +253,8 @@ ${Red.first}`)
       extra.still=Math.abs(jaw.open-original)<1e-3&&Math.abs(jaw.forward-asked.forward)<1e-6&&Math.abs(jaw.side-asked.side)<1e-6
     }
     lips.solve(face.psi,W,extra,dt)
-    if(W.measured&&W.seal<1){
+    // The outer border can roll or compress during a measured closure.
+    if(W.measured&&(W.seal<1||W.measured[104]>0)){
       const cover=silhouette(lips,W.measured,extra)
       if(cover)lips.solve(face.psi,W,extra,0,cover)
     }

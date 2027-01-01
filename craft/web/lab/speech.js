@@ -1,6 +1,6 @@
 import {addSkull} from './presence/skull.js'
 import {addShoulders} from './presence/shoulders.js'
-import {observation,contact} from './mouth/capture.js'
+import {observation,contact,SAMPLE_WIDTH} from './mouth/capture.js'
 // A character that talks. The recording is the clock: every frame asks what is being heard at this instant, and lips, jaw and tongue are put where
 // that sound needs them. How sounds become movement: speech/sounds.js. How movement becomes this face: speech/lips.js.
 // How speech shares the mouth with moods and with the teeth: workspace/studies/FACE.md.
@@ -72,7 +72,7 @@ export async function attach(stage){
     addShoulders(tail.film.about?.shoulders,at,weight,now.shoulder)
     addSkull(tail.film.about?.skull,at,weight,now.skull)
     now.blink=clamp(now.blink+weight*(tail.film.blink?.(at)??0))
-    if(!now.mouth)now.mouth=observation(tail.film.about?.mouth,at,weight,now.rim??=new Float32Array(104))
+    if(!now.mouth)now.mouth=observation(tail.film.about?.mouth,at,weight,now.rim??=new Float32Array(SAMPLE_WIDTH))
     return share*l
   }
   function relax(dt){
@@ -227,7 +227,7 @@ export async function attach(stage){
     addShoulders(film.about.shoulders,t,l,now.shoulder)
     addSkull(film.about.skull,t,l,now.skull)
     now.blink=film.blink(t)*l
-    now.mouth=observation(film.about.mouth,t,l*how,now.rim??=new Float32Array(104))
+    now.mouth=observation(film.about.mouth,t,l*how,now.rim??=new Float32Array(SAMPLE_WIDTH))
     if(playing?.lets&&a>.3){playing.lets=false;ex.feelings.giveWay()}
     for(let k=0;k<raw.length;k++)raw[k]=l*(k<first?1:how)*all[k]
     // What the face was doing before goes as this comes in, and not a moment sooner.
@@ -237,7 +237,9 @@ export async function attach(stage){
     for(let k=0;k<n;k++)out[k]=raw[first+k]
     const q=film.about.capture?.clock==='camera'?contact(now.mouth,g,now.contacts??={},film.about.capture):g
     layer.LipSeal=LAST(q.seal);layer.LipPress=q.press;layer.LipToTeeth=LAST(q.tuck)
-    lips.touch(out,mood,q.seal,q.press,q.tuck,now.mouth?.[0])
+    // On a registered performance the fitted mouth solves contact at
+    // both contours. A second phoneme displacement would move the seam.
+    if(!(now.mouth?.[104]>0&&stage.others.mouth?.lips))lips.touch(out,mood,q.seal,q.press,q.tuck,now.mouth?.[0])
     for(let k=0;k<n;k++)mine[k]=raw[first+k]=out[k]
     layer.Talk=Math.max(now.film,g.talk);layer.JawOpen=layer.JawClose=layer.JawForward=layer.LipsRound=layer.LipsWide=0
   }
