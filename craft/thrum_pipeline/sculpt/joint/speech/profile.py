@@ -45,11 +45,18 @@ def use_profile(track, slate):
         return False
     # The zero-lag score in agreement.lag is computed on an interior
     # interval shared by every offset. Edge detections cannot contribute to
-    # that score. Keep the conservative six-sample veto inside the interval,
-    # even when coverage would fall below the full-window fraction.
+    # that score. A temporal detector can also lose every new track
+    # immediately after a one-frame detection. Such scattered snapshots
+    # observe no velocity and cannot substitute for continuous tracking.
     margin = agreement.lag_radius(len(p), float(track["fps"])) if "fps" in track else 0
     side = p[margin:len(p)-margin, -1]
-    return np.isfinite(side).all((-2, -1)).sum() < agreement.MIN_LAG_PAIRS
+    hits = np.isfinite(side).all((-2, -1))
+    if hits.sum() < agreement.MIN_LAG_PAIRS:
+        return True
+    # Keep any continuous fragment, even when it would be too short
+    # to score the full movie. Also keep every possible zero-lag test,
+    # including one on alternating exposures. Never select by its score.
+    return hits.sum() < agreement.required_pairs(len(hits)) and not (hits[1:] & hits[:-1]).any()
 
 
 def pair(track):

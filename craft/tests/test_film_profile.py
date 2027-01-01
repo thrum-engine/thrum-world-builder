@@ -75,6 +75,19 @@ class SideCamera(unittest.TestCase):
         p[:, 0] = np.nan
         self.assertFalse(profile.use_profile(track, slate))
 
+    def test_isolated_redetections_have_no_continuous_motion(self):
+        slate = {"views": [{"yaw": 0}, {"yaw": -90}]}
+        p = np.zeros((96, 2, 478, 3))
+        track = dict(points=p, fps=24.)
+        p[:, 1] = np.nan
+        p[::3, 1] = 0.
+        self.assertTrue(profile.use_profile(track, slate))
+        p[19, 1] = 0.
+        self.assertFalse(profile.use_profile(track, slate))
+        p[:, 1] = np.nan
+        p[::2, 1] = 0.
+        self.assertFalse(profile.use_profile(track, slate))
+
     def test_visible_eye_and_original_fps(self):
         self.assertEqual(self.report()["reasons"],[])
         self.iris[41:44] = [4,1,6]

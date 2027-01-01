@@ -29,6 +29,11 @@ def lag_radius(samples, fps):
     return min(int(round(fps*.25)), samples//5)
 
 
+def required_pairs(count):
+    """Minimum support on the common interval of a timing comparison."""
+    return max(MIN_LAG_PAIRS, count//2)
+
+
 def lag(a, b, fps, *, window=None):
     """Compare equal interior ranges, without shifting the capture."""
     if len(a) != len(b) or len(a) < 12:
@@ -40,7 +45,7 @@ def lag(a, b, fps, *, window=None):
     for i in range(-half, half+1):
         x, y = a[idx], b[idx+i]
         use = np.isfinite(x) & np.isfinite(y)
-        if use.sum() < max(MIN_LAG_PAIRS, len(idx)//2):
+        if use.sum() < required_pairs(len(idx)):
             continue
         x, y = x[use], y[use]
         if min(np.ptp(x), np.ptp(y)) < 1.e-6:
