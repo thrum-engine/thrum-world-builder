@@ -31,6 +31,8 @@ from scipy.spatial.transform import Rotation
 
 from .mouth_anatomy import ALL, AXES, NAMES, ROWS, SPREAD, Crown, kind, side, triangles
 
+from .mouth_contact import clearance
+
 N = len(NAMES)
 SHAPE = slice(AXES["wide"], None)  # the numbers that say what a tooth is like, not where it stands
 
@@ -309,12 +311,29 @@ def start(teeth: Teeth, old: np.ndarray, quads: np.ndarray, number: np.ndarray, 
     return V
 
 
+def rotation_jacobian(degrees):
+    """Map increments of a rotation vector to infinitesimal rotations of the placed points."""
+    x, y, z = np.radians(degrees)
+    a = np.linalg.norm([x, y, z])
+    k = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+    if a < 1.e-4:
+        return np.eye(3) + .5*k + k@k/6.
+    return np.eye(3) + ((1.-np.cos(a))/a**2)*k + ((a-np.sin(a))/a**3)*(k@k)
+
+
 class Fit:
     """All crowns, all cameras and all open jaws at once."""
 
     def __init__(self, teeth: Teeth, pictures: list[Picture], V: np.ndarray, log=print) -> None:
         self.teeth, self.pictures, self.V, self.home, self.log = teeth, pictures, V.copy(), V.copy(), log
         self.home[:, SHAPE] = 0
+        self.incidence = None
+        # The old smooth crown has no incisal plane on which to estimate
+        # tilt and lean. Keep the same orientation prior as the first pass.
+        for k in ALL:
+            v = self.home[ALL.index(k)]
+            v[AXES["lean"]] = -12. if k%10<3 else -6. if k%10==3 else 0.
+            v[AXES["tilt"]] = 0.
         self.filmed_edges = None
         for s in pictures:
             if not s.pivot.any():
@@ -336,7 +355,7 @@ class Fit:
         with ThreadPoolExecutor(n) as pool:
             return list(pool.map(observe, self.pictures))
 
-    def round_(self, reach: float, sd: float = 0.12, within: int = 7, cameras: bool = True, alike: float = 1.0, damp: float = 1.0, hold: bool = False, bite: bool = False) -> float:
+    def round_(self, reach: float, sd: float = 0.12, within: int = 7, cameras: bool = True, alike: float = 1.0, damp: float = 1.0, hold: bool = False, bite: bool = False, stability: float = 0.) -> float:
         """One step. reach: how far from the present outline to look, in millimetres. within: up to which tooth, counted from the middle. hold: only cameras and jaws move. bite: teeth together must not pass through each other."""
         T, V = self.teeth, self.V
         p = T.points(V)
@@ -360,7 +379,8 @@ class Fit:
                     H[b + j, a + j] -= w
                     g[a + j] -= w * r
                     g[b + j] += w * r
-        self._touch(p, J, H, g)
+        if not hold:
+            self._touch(p, J, H, g)
         if self.filmed_edges is not None and not hold:
             self.filmed_edges.add(T, p, J, H, g)
         deep = self._bite(p, J, H, g) if bite else 0.0
@@ -388,12 +408,12 @@ class Fit:
             rad = np.radians(1.0)
             rel = Y - t
             C = np.zeros((len(X), 7))
-            C[:, :3] = rad * np.cross(rel, nD)
+            C[:, :3] = rad * np.cross(rel, nD) @ rotation_jacobian(s.move[:3])
             C[:, 3:6] = nD
             C[:, 6] = 0.01 * (nD[:, :2] * Y[:, :2]).sum(1)
             K = np.zeros((len(X), 6))
             c0 = s.low[0] @ s.pivot + s.low[1]
-            K[:, :3] = rad * np.cross(X - c0, nR)
+            K[:, :3] = rad * np.cross(X - c0 - s.jaw[3:], nR) @ rotation_jacobian(s.jaw[:3])
             K[:, 3:] = nR
             K[~low] = 0
             cols = np.array([ALL.index(k) for k in f["number"]])
@@ -417,6 +437,11 @@ class Fit:
                 loose[7:] = 1e-4
             H[range(o, o + 13), range(o, o + 13)] += 1 / loose**2
             g[o : o + 13] -= np.r_[s.move, s.jaw] / loose**2
+        if stability:
+            # The active edge and the contacting facet may change on the
+            # next projection. Dampen in local curvature units: translations,
+            # angles and tooth shape parameters use very different scales.
+            H[np.diag_indices_from(H)] *= 1. + stability
         if hold:
             # Even with a zero projection derivative the shape and symmetry
             # priors pull the cast towards its default. Fit only the camera
@@ -438,18 +463,36 @@ class Fit:
     GAP = 0.0  # millimetres between two neighbours
     IN_LINE = (0.35, 0.60)  # how far neighbours' contact points stray from each other, towards the lip and up: well aligned teeth, crowding shows in the pictures
 
+    def _active(self, k: int) -> np.ndarray:
+        c = self.teeth.crowns[k]
+        return self.teeth.first[k] + np.flatnonzero(c.ring_of >= len(c.UNDER))
+
+    @staticmethod
+    def _plane(p, J, H, g, i, j, a, b, way, sd, want):
+        plane = clearance(p[i], p[j], way)
+        gap = plane.distance
+        lhs = np.einsum("i,ijk->jk", plane.first, J[i])
+        rhs = np.einsum("i,ijk->jk", plane.second, J[j])
+        A = np.r_[-plane.normal @ lhs, plane.normal @ rhs] / sd
+        ix = np.r_[ALL.index(a) * N + np.arange(N), ALL.index(b) * N + np.arange(N)]
+        H[np.ix_(ix, ix)] += np.outer(A, A)
+        g[ix] += A * (want - gap) / sd
+        return gap
+
     def _touch(self, p: np.ndarray, J: np.ndarray, H: np.ndarray, g: np.ndarray, sd: float = 0.05) -> None:
-        """Neighbours touch, side to side, and stand in one line unless the pictures say otherwise."""
-        T = self.teeth
+        """Fit adjacent crowns against one another along the row in 3D."""
         for ks in ROWS.values():
             for a, b in zip(ks, ks[1:]):
-                pa, pb = p[T.slice(a)], p[T.slice(b)]
-                way = pb.mean(0) - pa.mean(0)
-                way = np.array([way[0], 0, way[2]]) / np.hypot(way[0], way[2])
-                i, j = (T.first[k] + self._reach(T.crowns[k], q, s * way) for k, q, s in ((a, pa, 1), (b, pb, -1)))
-                ci, cj = self._contact(a, 0), self._contact(b, 1)
-                for axis, want, loose, i, j in ((way, self.GAP, sd, i, j), (np.array([-way[2], 0, way[0]]), 0.0, self.IN_LINE[0], ci, cj), (np.array([0, 1.0, 0]), 0.0, self.IN_LINE[1], ci, cj)):
-                    r = (want - (p[j].mean(0) - p[i].mean(0)) @ axis) / loose
+                i, j = self._active(a), self._active(b)
+                way = p[j].mean(0) - p[i].mean(0)
+                way[1] = 0.
+                way /= np.linalg.norm(way)
+                self._plane(p, J, H, g, i, j, a, b, way, sd, self.GAP)
+                # Independent priors on the relative depth and level of anatomical contact points.
+                i, j = self._contact(a, 0), self._contact(b, 1)
+                for axis, loose in ((np.array([-way[2], 0, way[0]]), self.IN_LINE[0]),
+                                    (np.array([0, 1.0, 0]), self.IN_LINE[1])):
+                    r = -((p[j].mean(0) - p[i].mean(0)) @ axis) / loose
                     A = np.r_[-(axis @ J[i].mean(0)), axis @ J[j].mean(0)] / loose
                     ix = np.r_[ALL.index(a) * N + np.arange(N), ALL.index(b) * N + np.arange(N)]
                     H[np.ix_(ix, ix)] += np.outer(A, A)
@@ -461,32 +504,72 @@ class Fit:
         ring = len(c.UNDER) + len(c.wall) - 1 - int(np.abs(c.wall - 0.33).argmin())
         return self.teeth.first[k] + np.array([ring, ring + 1]) * c.round_ + self.teeth.column[k][towards]
 
-    def _bite(self, p: np.ndarray, J: np.ndarray, H: np.ndarray, g: np.ndarray, sd: float = 0.25) -> float:
-        """With teeth together no tooth is inside another, and those behind the canines touch. Returns the deepest overlap in millimetres."""
-        from .mouth import Bite
+    def _overlap(self, p, J, H, g, sd=.30):
+        """Keep the separation of incisors measured on this actor's closed bite.
 
+        A zero collision penalty is also attainable with the two sets of
+        cutting edges directly on top of one another. Keep both components
+        of the relative displacement while fitting the individual teeth.
+        """
+        from .mouth_edges import vertices
+        if self.incidence is None:
+            return
+        for a, b in ((11, 41), (21, 31)):
+            u, v = vertices(self.teeth, p, a), vertices(self.teeth, p, b)
+            idx = np.r_[ALL.index(a)*N+np.arange(N), ALL.index(b)*N+np.arange(N)]
+            A = np.c_[J[u].mean(0), -J[v].mean(0)][1:] / sd
+            r = (self.incidence - (p[u].mean(0)-p[v].mean(0))[1:]) / sd
+            H[np.ix_(idx, idx)] += A.T @ A
+            g[idx] += A.T @ r
+
+    def _bite(self, p, J, H, g, sd=.07) -> float:
+        """Continuous collision constraints. Only chewing teeth also seek contact."""
+        from .mouth_occlusion import contacts
         T = self.teeth
-        if not hasattr(self, "probe"):
-            keep = ~T.under
-            self.probe = Bite(SimpleNamespace(number=T.number[keep], quads=T.quads[keep], lower=T.lower), step=0.4)
-        who, deep = np.concatenate([np.full(T.crowns[k].ring_of.size, i) for i, k in enumerate(ALL)]), 0.0
-        for k, rank, gap, ua, wa, lb, wb in self.probe(p, most=6, apart=1.4, near=0.1):
-            deep = min(deep, gap)
-            if gap > 0 and (rank or not 4 <= k % 10 <= 7):
-                continue
-            s = 1 / (sd if gap <= 0 else 4 * sd)
-            a, b = who[ua[0]], who[lb[0]]
-            A = np.r_[(wa[:, None] * J[ua, 1]).sum(0), -(wb[:, None] * J[lb, 1]).sum(0)] * s
-            A[[3, 4, 5, N + 3, N + 4, N + 5]] = 0  # up and down only: turning a tooth would find a fit too, but not the one in the pictures
-            ix = np.r_[a * N + np.arange(N), b * N + np.arange(N)]
-            H[np.ix_(ix, ix)] += np.outer(A, A)
-            g[ix] += A * s * (0.03 - gap)
-        return deep
-
-    @staticmethod
-    def _reach(c: Crown, q: np.ndarray, way: np.ndarray) -> np.ndarray:
-        m = np.flatnonzero(c.ring_of >= len(c.UNDER))
-        return m[np.argsort(-(q[m] @ way))[:4]]
+        self._overlap(p, J, H, g)
+        if not hasattr(self, "_tri"):
+            q = T.quads[~T.under]
+            tri = np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+            low = T.lower[tri[:, 0]]
+            self._tri = tri[~low], tri[low]
+            self._which = np.repeat(ALL, [c.ring_of.size for c in T.crowns.values()])
+        found = contacts(p, *self._tri, near=1.5)
+        if found is None:
+            return 0.
+        u, l, wa, wb = found.upper, found.lower, found.a, found.b
+        gap = found.gap
+        pt = np.einsum("ni,nij->nj", wa, p[u])
+        bottom = self._which[l[:, 0]]
+        for k in np.unique(bottom):
+            # One independent patch in each part of the crown. Sample the
+            # active half-space, not the number of triangles tessellating it.
+            held = []
+            at = np.flatnonzero(bottom == k)
+            order = at[np.argsort(gap[at], kind="stable")]
+            nearest = found.height[at].min()
+            if gap[order[0]] >= .02:
+                order = at[np.argsort(found.height[at], kind="stable")]
+            for m in order:
+                if gap[m] >= .02 and (held or k % 10 < 4):
+                    break
+                if gap[m] >= .02 and found.height[m] > nearest+.15:
+                    break
+                if gap[m] >= .02 and found.normal[m, 1] < .6:
+                    continue
+                if any(np.linalg.norm(pt[m] - o) < 1.4 for o in held):
+                    continue
+                held.append(pt[m])
+                first = self._which[u[m, 0]]
+                idx = np.r_[ALL.index(first)*N+np.arange(N), ALL.index(k)*N+np.arange(N)]
+                sigma = sd if gap[m] <= .02 else .35
+                upper = np.einsum("i,ijk->jk", wa[m], J[u[m]])
+                lower = np.einsum("i,ijk->jk", wb[m], J[l[m]])
+                row = found.normal[m] @ np.c_[upper, -lower] / sigma
+                H[np.ix_(idx, idx)] += np.outer(row, row)
+                g[idx] += row * (.02-gap[m]) / sigma
+                if len(held) == 6:
+                    break
+        return float(min(0., gap.min()))
 
 
 def overlay(teeth: Teeth, s: Picture, p: np.ndarray, numbers: bool = True) -> np.ndarray:
@@ -605,13 +688,14 @@ def pictures(read: Path, root: Path, only=None) -> list[Picture]:
     return sorted(out, key=lambda s: -s.first)
 
 
-def solve(teeth: Teeth, seen: list[Picture], V: np.ndarray, log=print, *, filmed_edges=None) -> Fit:
+def solve(teeth: Teeth, seen: list[Picture], V: np.ndarray, log=print, *, filmed_edges=None, incidence=None) -> Fit:
     """The bared teeth first, then the cameras of all other pictures for that shape, then everything together."""
     first = Fit(teeth, [s for s in seen if s.first], V, log)
     first.filmed_edges = filmed_edges
+    first.incidence = incidence
     for reach, within, n in ((1.4, 3, 3), (1.2, 5, 3), (1.0, 6, 3), (0.7, 7, 3)):
         for _ in range(n):
-            first.round_(reach, within=within)
+            first.round_(reach, within=within, bite=True, stability=.002)
     rest = [s for s in seen if not s.first]
     if rest:
         later = Fit(teeth, rest, first.V, log)
@@ -622,9 +706,12 @@ def solve(teeth: Teeth, seen: list[Picture], V: np.ndarray, log=print, *, filmed
     # already adjusted first fit treated as an independent observation.
     all_.home = first.home.copy()
     all_.filmed_edges = filmed_edges
-    for reach, n, bite in ((0.9, 2, False), (0.7, 3, False), (0.5, 3, False), (0.5, 4, True)):
-        for _ in range(n):
-            all_.round_(reach, bite=bite)
+    all_.incidence = incidence
+    for reach, n in ((0.9, 2), (0.7, 3), (0.5, 12)):
+        for iteration in range(n):
+            # Approach the pixel scale before reducing the trust region.
+            stability = .002 if reach > .5 else .003 * 2**max(0, iteration-3)
+            all_.round_(reach, bite=True, stability=stability)
     return all_
 
 
@@ -671,7 +758,11 @@ def main(args=None) -> int:
     if evidence is not None:
         list(evidence.terms(teeth, teeth.points(base)))
         print("Cast compared with exposed edges", evidence.summary, flush=True)
-    fit = solve(teeth, seen, base, lambda *q: print(round(time.monotonic() - t0), "s", *q, flush=True), filmed_edges=evidence)
+    from .mouth import overlap
+    ob, oj = overlap(SimpleNamespace(number=z["number"], quads=z["quads"]), z["teeth"])
+    incidence = np.r_[-ob, oj] * 1.e3
+    print("Bite on the dental scaffold", incidence, flush=True)
+    fit = solve(teeth, seen, base, lambda *q: print(round(time.monotonic() - t0), "s", *q, flush=True), filmed_edges=evidence, incidence=incidence)
     if evidence is not None:
         list(evidence.terms(teeth, teeth.points(fit.V)))
         print("Fitted crowns compared with exposed edges", evidence.summary, flush=True)
