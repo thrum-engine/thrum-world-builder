@@ -5,7 +5,7 @@
 // Rooms are lit from windows and lamps at the height of a face and above, so somebody who stands in one gets darker towards the feet. A lamp that shines from
 // very far away, as ours does, leaves that out. stage.light.now.fall says how much of the light is left on the floor (1: as much as on the face).
 // A hair is thinner than a pixel, and with four samples a pixel it breaks up into dots: hard, dry, like wire. So a picture may be drawn `times` over, each time shifted by a part of a pixel, and the
-// mean of them is what one sees. ?times=16 does so from the start. Who is told by `turns` which of them comes next may draw something else each time: hair does, other hairs of the same head.
+// mean of them is what one sees. ?times=16 does so from the start. Who is told by `turns` which of them comes next may draw something else each time.
 // In live playback each frame samples the same strands at a slightly different position on the pixel grid. The history filter (`gather`) rejects changes at edges,
 // so swapping strands between frames makes flyaways flash. Only vary the strand set when all samples are combined in the same picture.
 // Address: ?lens=0 leaves it out, ?lens=20 opens it to 20 mm. stage.lens.wide sets the opening in mm, stage.lens.on switches it.
