@@ -60,6 +60,8 @@ ENDS = 22.0  # mm above where the head ends on the layout: toward there what the
 OPEN = ("forehead", "nose", "cheeks", "chin", "jaw")
 FACE = ("forehead", "brows", "eyes", "nose", "cheeks", "above the lip", "lips", "chin", "jaw")  # what the picture somebody was cast with decides alone. Below it the chin throws a shadow
 BORDER = 3.0  # mm over which that goes over into what the shaved heads say. It lies inside of what the picture sees
+SEES = 0.1, 0.5  # cosine: it sees the outer cheeks at a slant, and is asked there all the same. Left to the heads they are redder than she is, right up to her outline
+FADES = 18.0  # mm: beyond what it sees, half of what it wants for the last place it does see is still given at about this distance. A cheek that changes its colour at a line looks patched
 NEAR = 8.0  # mm: beside the middle of the face red light that differs more broadly than this is light
 LIMIT = {"light": 4.0, "tint": 3.0}  # percent of the light, over all of the head that two pictures or more show
 TO_Y = np.float32([0.2126, 0.7152, 0.0722])
@@ -81,7 +83,7 @@ def soft(v: np.ndarray, w: np.ndarray, mm: float) -> tuple[np.ndarray, np.ndarra
     return cv2.GaussianBlur(v * w[..., None], (0, 0), mm / MM) / np.maximum(k, 1e-5)[..., None], k
 
 
-def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, leave: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, leave: np.ndarray, turned: tuple[float, float] = (0.2, 0.8)) -> tuple[np.ndarray, np.ndarray]:
     """What one picture has more of than the page, natural log of red, green and blue light, on the layout; and how surely."""
     photo, ours, at, mm, _ = C.pair(page, who, name, about)
     lab = cv2.cvtColor(cv2.GaussianBlur(photo, (0, 0), 1.0).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
@@ -102,7 +104,7 @@ def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, le
         skin = skin * (cv2.dilate(hole.astype(np.uint8), np.ones((round(2.4 / mm) | 1,) * 2, np.uint8)) == 0)
     d = np.subtract(*(np.log(np.maximum(im, 2e-3)) for im in both))
     facing = np.nan_to_num(n) @ np.asarray(about["camera"]["back"], np.float32)
-    v, w = onto(at, d, skin * np.clip((facing - 0.2) / 0.6, 0, 1) ** 2)
+    v, w = onto(at, d, skin * np.clip((facing - turned[0]) / (turned[1] - turned[0]), 0, 1) ** 2)
     v, w = soft(v, np.minimum(w * mm * mm, MM * MM) / (MM * MM), FINEST / 2.35)
     return v, np.clip(w / 0.3, 0, 1) * (w > 0.03)
 
@@ -180,8 +182,13 @@ def as_cast(common: np.ndarray, sure: np.ndarray, v: np.ndarray, w: np.ndarray, 
         k = w[on] / (1 + ((red[on] - X @ c) / 0.1) ** 2)
         c = np.linalg.solve((X * k[:, None]).T @ X + np.eye(9) * k.sum() * 3e-3, (X * k[:, None]).T @ red[on])
     light = mid * (basis @ c) + (1 - mid) * soft(np.repeat(red[..., None], 3, -1), w, NEAR)[0][..., 0]
-    k = face[..., None]
-    return (common * (1 - k) + (v - light[..., None]) * k).astype(np.float32), sure * (1 - face) + w * face
+    own = v - light[..., None] - common
+    # Around the face the same broad difference goes on, less and less.
+    near, much = soft(own, w * face, FADES / 2)
+    far = cv2.distanceTransform((face < 0.5).astype(np.uint8), cv2.DIST_L2, 5) * MM
+    near -= (near @ TO_Y)[..., None]  # of its colour only: how light the heads are there they know better
+    k, on = face[..., None], (np.exp(-((far / FADES / 1.2) ** 2)) * (much > 1e-3))[..., None]
+    return (common + own * k + near * on * (1 - k)).astype(np.float32), np.maximum(sure * (1 - face) + w * face, on[..., 0] * (1 - face))
 
 
 def filled(v: np.ndarray, sure: np.ndarray) -> np.ndarray:
@@ -260,8 +267,8 @@ def ends() -> np.ndarray:
     return cv2.resize(b.paint((up * up * (3 - 2 * up))[:, None], 1024)[:512, :512, 0].astype(np.float32), (HEAD, HEAD), interpolation=cv2.INTER_LINEAR)
 
 
-def measured(who: str, book: dict, names: list[str], skin: str | None = None, name: str = "close_ups", high: int = 2200) -> tuple[list, list, np.ndarray]:
-    """What every picture asks for, how surely, and which way each place faces."""
+def measured(who: str, book: dict, names: list[str], skin: str | None = None, name: str = "close_ups", high: int = 2200, turned: tuple[float, float] = (0.2, 0.8)) -> tuple[list, list, np.ndarray]:
+    """What every picture asks for, how surely, and which way each place faces. turned: how squarely (cosine) a picture has to see a place to be asked at all, and to be believed."""
     b = C.body()
     n = b.paint(b.n, 1024).astype(np.float32)
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
@@ -273,7 +280,7 @@ def measured(who: str, book: dict, names: list[str], skin: str | None = None, na
     page, V, W = C.Close(who, skin, name, high, names[0]), [], []
     try:
         for k in names:
-            v, w = asked(page, who, k, book[k], n, leave)
+            v, w = asked(page, who, k, book[k], n, leave, turned)
             V.append(v)
             W.append(w * fade)
     finally:
@@ -430,7 +437,7 @@ def main() -> int:
         V, W, basis = measured(o.id, book, names, o.skin, o.book)
         say = [None] * len(V)
         if near:
-            (v,), (w,), _ = measured(o.id, hers, cast, o.skin, o.cast)
+            (v,), (w,), _ = measured(o.id, hers, cast, o.skin, o.cast, turned=SEES)
             face = face_of(w, on_face())
             common, sure, lights = agreed(V, W, basis)
             common, sure = as_cast(common, sure, v, w, basis, theirs, face)

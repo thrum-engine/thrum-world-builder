@@ -329,7 +329,9 @@ class LightTruth(unittest.TestCase):
         self.assertGreater(on.mean(), 0.25)
         self.assertLess(float(np.abs(got - pale)[on].max()), 0.03)
         self.assertGreater(float(much[on].min()), 0.99)
-        self.assertEqual(float(np.abs(got[own == 0]).max()), 0.0)  # below the face the heads keep their say
+        far = np.hypot(xx, yy) > 0.98  # well beside the face the heads keep their say, and on the way there nothing jumps
+        self.assertLess(float(np.abs(got[far]).max()), 0.02)
+        self.assertLess(float(np.abs(np.diff(got[h // 2], axis=0)).max()), 0.02)
 
     def test_eyes_and_brows_belong_to_the_face_and_its_border_is_wide(self) -> None:
         h = skin_meter.HEAD
