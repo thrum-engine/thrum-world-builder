@@ -29,6 +29,7 @@ def found(im) -> dict:
     i = np.arange(478)
     q[:, 0], q[:, 1] = 512 + 260 * np.cos(i * 2.4) * np.sqrt(i / 478), 512 + 260 * np.sin(i * 2.4) * np.sqrt(i / 478)
     q[33, :2], q[263, :2] = (380, 450), (640, 450)
+    q[10, :2], q[152, :2] = (512, 300), (512, 740)
     return {"points": q}
 
 
@@ -76,6 +77,24 @@ class SheetColour(unittest.TestCase):
         gain = S.measure(run, self.at / "her_head.png", log=lambda *_: None)
         self.assertAlmostEqual(float(gain[2] / gain[1]), 0.98 / 1.05, delta=0.012)
         self.assertEqual(S.picture(run / "body.png").size, (1024, 512))
+
+    def test_hair_is_turned_by_a_share_of_its_own(self) -> None:
+        def with_hair(skin_tint, hair_tint) -> np.ndarray:
+            a = S.light(head(tint=skin_tint))
+            y, x = np.mgrid[:512, :512] / 512
+            locks = np.array([0.16, 0.045, 0.014]) * (0.5 + 1.2 * np.abs(np.sin(40 * x)))[..., None]
+            on = (np.hypot(x - 0.5, y - 0.5) < 0.47) & ((y < 0.24) | (np.abs(x - 0.5) > 0.36))
+            a[on] = (locks * np.array(hair_tint))[on]
+            return np.rint(S.shown(a)).astype(np.uint8)
+
+        Image.fromarray(with_hair((1, 1, 1), (1, 1, 1))).save(self.at / "her_head.png")
+        run = self.sheet(with_hair((1.02, 0.99, 1.05), (1.06, 0.93, 1.12)), "hair")
+        S.measure(run, self.at / "her_head.png", log=lambda *_: None)
+        self.assertIn("hair", json.loads((run / S.NOTE).read_text()))
+        plain, got = (np.asarray(Image.open(self.at / "her_head.png")).astype(int), np.asarray(S.picture(run / "head_front.png")).astype(int))
+        for box in ((slice(40, 110), slice(200, 320)), (slice(250, 330), slice(200, 310))):  # hair above the forehead, and a cheek
+            hue = lambda a: np.log(np.maximum(S.light(a[box]), 1e-3)).reshape(-1, 3).mean(0) @ np.array([[1, 0], [-1, -1], [0, 1]])
+            self.assertLess(float(np.abs(hue(got) - hue(plain)).max()), 0.05)
 
 
 if __name__ == "__main__":

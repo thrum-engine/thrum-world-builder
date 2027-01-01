@@ -262,7 +262,7 @@ def steps(p: Person) -> list[tuple]:
         ("mirror", "the lamp that her eyes mirror", [PAGE / "lab/eyes" / p.id / "lids.bin", *photos], [targets], m("eye_mirror", p.id, *photos), 2),
         ("colours", "eyes, brows, lids and hair as in the pictures", [colour, PAGE / "lab/eyes" / p.id / "lids.bin", groom / "hair.bin", *photos],
          [PAGE / "lab/eyes" / p.id / "iris.json"], m("settle_face", p.id, "--lids"), 5),
-        ("lustre", "how her hair shines", [colour, groom / "hair.bin", *photos], [groom / "hair.json"], m("hair_shine", p.id, *(hers or haired), "--rounds", 3), 5),
+        ("lustre", "how her hair shines", [colour, groom / "hair.bin", *photos], [groom / "hair.json"], m("hair_shine", p.id, *haired, "--rounds", 3), 5),
         ("count", "as many loose hairs as in the pictures", [groom / "hair.bin", *photos], [groom.with_name(f"{p.id}-stray") / "stray.json"], m("hair_stray", p.id, "--beside"), 5),
     ]
 
