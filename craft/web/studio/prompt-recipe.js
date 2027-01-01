@@ -409,8 +409,8 @@ export function mountPromptRecipeBar({
     // Locked Style & Rig Invariants (always active!)
     const framing = getFraming?.() || 'full_body';
     const opticsLabel = framing === 'portrait'
-      ? '105mm f/5.6 Natural Daylight'
-      : (proj.style_preset === 'cinematic_photo' ? '50mm Candid Daylight' : '85mm f/8 Studio Daylight');
+      ? (proj.style_preset === 'photoreal' ? '105mm, window at one side' : '105mm, even light from all sides')
+      : (proj.style_preset === 'cinematic_photo' ? '50mm Candid Daylight' : (proj.style_preset === 'photoreal' ? '85mm, window at one side' : '85mm, even light from all sides'));
     chipHtml.push(`
       <span class="recipe-chip is-invariant"
         data-tip="Locked Photoreal Optics Invariant"

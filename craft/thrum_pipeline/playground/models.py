@@ -322,12 +322,19 @@ def default_studio_wear_phrase(frame: str = "female") -> str:
 
 
 STYLE_PRESETS: dict[str, dict[str, Any]] = {
+    "sheets": {
+        "id": "sheets",
+        "label": "Even Light · For the Sheets",
+        "short_label": "Even Light",
+        "status": "ready",
+        "description": "Even light from all sides on plain white. The character sheets copy the light of the locked picture, so this is the look to cast in.",
+    },
     "photoreal": {
         "id": "photoreal",
-        "label": "Photorealism · Studio Camera",
-        "short_label": "Photoreal (Studio)",
+        "label": "Window Light · One Side Brighter",
+        "short_label": "Window Light",
         "status": "ready",
-        "description": "Unretouched medium-format studio casting photography with natural skin, real fabric weave, and physical optics.",
+        "description": "Unretouched medium-format studio casting photography with a large window at one side. Not for the character sheets: every view would copy the lamp.",
     },
     "cinematic_photo": {
         "id": "cinematic_photo",
@@ -491,7 +498,7 @@ class GenerationRecord:
     id: str
     character_id: str
     stage: str  # explore | confirm | wardrobe | turnaround | map
-    framing: str  # portrait | full_body
+    framing: str  # casting_sheet | full_body | portrait
     view: str  # front | front_west | ... | look
     provider: str
     model: str
@@ -522,6 +529,8 @@ class GenerationRecord:
     face_crop_relpath: str | None = None
     provider_meta: dict[str, Any] = field(default_factory=dict)
     drawn_with: list[dict[str, str]] | None = None  # every picture sent along with the prompt; None = not recorded
+    style_preset: str | None = None  # the visual style its words were made with; None = not recorded
+    sheet_check: dict[str, Any] | None = None  # can the character sheets be drawn from it? see sheet_casting.py
     created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
@@ -616,7 +625,7 @@ def hydrate_legacy_candidates(proj: "CharacterProject") -> list[CandidateRecord]
             cand = gen_to_cand[g.parent_id]
         elif g.pair_id and f"pair:{g.pair_id}" in cand_by_key:
             cand = cand_by_key[f"pair:{g.pair_id}"]
-        elif g.framing == "full_body" and f"seed:{g.stage}:{g.view}:{g.seed}" in cand_by_key:
+        elif g.framing != "portrait" and f"seed:{g.stage}:{g.view}:{g.seed}" in cand_by_key:
             existing = cand_by_key[f"seed:{g.stage}:{g.view}:{g.seed}"]
             if layer not in existing.slots.get(g.view or "front", {}):
                 cand = existing
@@ -639,7 +648,7 @@ def hydrate_legacy_candidates(proj: "CharacterProject") -> list[CandidateRecord]
             cand_by_key[f"cid:{cid}"] = cand
             if g.pair_id:
                 cand_by_key[f"pair:{g.pair_id}"] = cand
-            if g.framing == "full_body":
+            if g.framing != "portrait":
                 cand_by_key[f"seed:{g.stage}:{g.view}:{g.seed}"] = cand
 
         view_key = g.view or "front"
@@ -690,7 +699,8 @@ class CharacterProject:
     negative_prompt: str = ""
     auto_compose: bool = True
     active_provider: str = "nano_banana"
-    style_preset: str = "photoreal"  # photoreal | cinematic_photo | (anime coming soon)
+    style_preset: str = "sheets"  # sheets (even light) | photoreal (a window at one side) | cinematic_photo | (anime coming soon)
+    look_rule: int = 2  # 1: from before 31 December 2026, when the window was the only look anybody had chosen
     active_pose: str = "makehuman_forward_w"
     active_coverage: str = "minimal_neutral_cover"
     default_studio_wear: bool = True
@@ -726,6 +736,7 @@ class CharacterProject:
             "auto_compose": self.auto_compose,
             "active_provider": self.active_provider,
             "style_preset": self.style_preset,
+            "look_rule": self.look_rule,
             "active_pose": self.active_pose,
             "active_coverage": self.active_coverage,
             "default_studio_wear": self.default_studio_wear,
@@ -763,7 +774,7 @@ class CharacterProject:
             negative_prompt=data.get("negative_prompt", ""),
             auto_compose=bool(data.get("auto_compose", True)),
             active_provider=data.get("active_provider", "nano_banana"),
-            style_preset=data.get("style_preset", "photoreal"),
+            style_preset="sheets" if data.get("look_rule", 1) < 2 and data.get("style_preset", "photoreal") == "photoreal" else data.get("style_preset", "sheets"),
             active_pose=data.get("active_pose", "makehuman_forward_w"),
             active_coverage=data.get("active_coverage", "minimal_neutral_cover"),
             default_studio_wear=bool(data.get("default_studio_wear", True)),

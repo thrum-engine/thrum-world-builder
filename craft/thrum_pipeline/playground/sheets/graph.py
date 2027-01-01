@@ -11,5 +11,8 @@ from __future__ import annotations
 def graph(order: dict, names: list[str]) -> dict:
     from ..providers import MiniMaxH3RunPodProvider
     s = order["settings"]
+    if "grown_from" in s:
+        from . import grow
+        return grow.graph(order, names[0])
     return MiniMaxH3RunPodProvider._build_api_graph(None, prompt_text=order["prompt"], uploaded_names=names, width=order["width"], height=order["height"], seed=order["seed"], steps=s["steps"],
                                                     sampler_kind=s.get("sampler", "lcm"), s_noise=s.get("s_noise", 1.1), s_noise_end=s.get("s_noise_end", .9), scheduler=s.get("scheduler", "simple"))

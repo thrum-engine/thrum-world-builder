@@ -103,6 +103,14 @@ class Checks(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.tmp.cleanup()
 
+    def test_a_draft_may_miss_by_more(self) -> None:
+        for said in ({}, {"limits": {"place": .80}}, {"limits": {"place": .50, "lamp": 20.0}}):
+            full, draft = K.limits_of(said, False), K.limits_of(said, True)
+            self.assertLessEqual(draft["place"], full["place"])
+            self.assertGreaterEqual(draft["lamp"], full["lamp"])
+            self.assertEqual({k for k in full if full[k] != draft[k]} - set(K.DRAFT), set())
+        self.assertEqual(K.limits_of({}, False), K.LIMITS)
+
     def failed(self, rgb: np.ndarray) -> set[tuple[str, str | None]]:
         p = self.folder / "picture.png"
         Image.fromarray(rgb).save(p, compress_level=1)
@@ -117,6 +125,22 @@ class Checks(unittest.TestCase):
 
     def test_good(self) -> None:
         self.assertEqual(self.failed(self.good), set())
+
+    def test_a_narrower_face_is_told_and_a_nod_is_not(self) -> None:
+        first = np.random.default_rng(3).uniform(-1, 1, (478, 2)) * [70, 90] + [500, 600]
+        first[[468, 473]] = [[468.5, 580], [531.5, 580]]
+        spread = np.ones(478)
+        spread[np.ravel(K.ACROSS)] = 0.955
+        narrow = np.stack([500 + (first[:, 0] - 500) * spread, first[:, 1]], 1)
+        level = first.copy()
+        for a, b in K.ACROSS:  # both ends of a width at one height, as in a face from the front
+            level[b, 1] = level[a, 1]
+            narrow[[a, b], 1] = level[a, 1]
+        self.assertAlmostEqual(K.broader(level, level), 0, 6)
+        self.assertAlmostEqual(K.broader(narrow, level), 100 * np.log(0.955), 1)
+        self.assertGreater(abs(K.broader(narrow, level)), K.LIMITS["shape"])
+        nod = 600 + (level[:, 1:] - 600) * 0.93
+        self.assertAlmostEqual(K.broader(np.hstack([level[:, :1], nod]) * 1.7, level), 0, 6)
 
     def test_front_in_place_of_the_back(self) -> None:
         rgb, (back,) = self.changed("body_back")
@@ -151,7 +175,10 @@ class Checks(unittest.TestCase):
         rgb, (body,) = self.changed("body_front")
         parts = self.said["parts"][self.at["body_front"]]
         torso = parts == IS["torso"]
-        body[torso] = (body[torso] * 0.45).clip(0, 255).astype(np.uint8)
+        skin = body[torso].copy()
+        body[torso] = (skin * 0.45).clip(0, 255).astype(np.uint8)  # skin in the shade is darker and still skin
+        self.assertNotIn(("bare", "body_front"), self.failed(rgb))
+        body[torso] = (skin.mean(-1, keepdims=True) * 0.6).astype(np.uint8)  # grey cloth
         self.assertIn(("bare", "body_front"), self.failed(rgb))
 
     def test_hair_left(self) -> None:
@@ -185,6 +212,13 @@ class Checks(unittest.TestCase):
     def test_soft(self) -> None:
         rgb = cv2.resize(cv2.resize(self.good, None, fx=.3, fy=.3, interpolation=cv2.INTER_AREA), (S.BASE, 3072), interpolation=cv2.INTER_CUBIC)
         self.assertIn(("sharp", "head_front"), self.failed(rgb))
+
+    def test_what_shows_that_a_sheet_is_sharp(self) -> None:
+        view = lambda yaw, pitch=0, group="head": {"group": group, "yaw": yaw, "pitch": pitch}
+        self.assertTrue(all(K.skin_shows_it("body", view(y, p)) for y, p in ((0, 0), (180, 0), (0, 45))))
+        self.assertEqual([K.skin_shows_it("hair", view(y)) for y in (0, 45, -90, 135, 180)], [True, True, True, False, False])
+        self.assertFalse(K.skin_shows_it("hair", view(0, 45)), "from above it is the hair that counts")
+        self.assertFalse(K.skin_shows_it("hands_feet", view(0, 0, "hand")))
 
     def test_lattice(self) -> None:
         lines = 1 - .03 * (np.arange(S.BASE) % 16 < 2)[None, :, None]

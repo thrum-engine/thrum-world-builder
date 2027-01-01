@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import atexit
 from collections import deque
 import copy
+import dataclasses
 import io
 import json
 import os
 import random
 import re
 import secrets
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from ..contract import ROOT
 from ..receipts import atomic_write_json
-from . import sheet_casting
+from . import casting_sheet, machines, sheet_casting, shield, small
 from .models import (
     COVERAGE_MODES,
     ORBIT_RING_ORDER,
@@ -65,6 +67,8 @@ from .providers import (
 from .gpu_guard import GpuGuard
 from .runpod_client import (
     BOOTSTRAP_STATE,
+    LEASE_MOST,
+    OURS,
     TUNNEL_MANAGER,
     check_comfy_h3_health,
     create_h3_pod,
@@ -74,14 +78,17 @@ from .runpod_client import (
     get_runpod_overview,
     has_runpod_key,
     list_global_volumes,
-    list_h3_gpu_catalog,
+    gpu_choice,
     list_machines,
     list_runpod_pods,
+    provider_configs,
     pod_lifecycle_action,
     probe_pod_work,
+    put_watchdog,
     reset_h3_vram,
     start_h3_bootstrap,
-    update_pod_lease,
+    stop_behind,
+    offline,
 )
 from .reference_audit import audit_project_turnaround, audit_view_image
 from .sheet_routes import add_sheet_routes
@@ -89,7 +96,6 @@ from .sheet_studio import Sheets, master_picture
 from .storage import (
     PlaygroundStore,
     list_available_guides,
-    load_custom_provider_configs,
     pictures_sent,
     resolve_guide_mask_path,
     resolve_guide_path,
@@ -181,7 +187,7 @@ class GenerateRequest(BaseModel):
     stage: str = "explore"  # explore | confirm | wardrobe | turnaround
     framing: str = "full_body"  # portrait | full_body
     views: list[str] = Field(default_factory=lambda: ["front"])
-    count: int = Field(default=1, ge=1, le=4)
+    count: int = Field(default=1, ge=1, le=16)
     quality_tier: str = "draft"  # draft | confirm | master
     provider_id: str | None = None
     seed: int | None = None
@@ -195,7 +201,9 @@ class GenerateRequest(BaseModel):
     include_studio_wear: bool | None = None
     dual_grey_and_nude: bool = False
     pair_id: str | None = None
+    grow_from_draft: bool = False
     style_preset: str | None = None  # the look an earlier roll was made in, to repeat it; otherwise the character's
+    exact_prompt: str | None = None  # the words of an earlier roll as they were sent: with its seed they give the same person again, larger
     custom_positive: str | None = None
     custom_negative: str | None = None
     retry_note: str = ""
@@ -282,16 +290,12 @@ class RunPodActionRequest(BaseModel):
     lease_minutes: int | None = 60
 
 
-class RunPodCreateRequest(BaseModel):
+class GpuStartRequest(BaseModel):
     gpu_id: str = "NVIDIA A40"
-    datacenter_id: str | None = "ANY"
-    lease_minutes: int = Field(default=60, ge=15, le=360)
-    disk_gb: int = Field(default=100, ge=60, le=300)
-    cloud: str = "SECURE"
-    name: str | None = None
-    auto_bootstrap: bool = True
-    global_volume_id: str | None = "auto"
-    confirm_explicit_gpu: bool = False
+    pod_id: str | None = None  # a machine that was stopped, to be woken; otherwise a new one is rented
+    datacenter_id: str = "ANY"  # ANY | EUROPE | NORTH_AMERICA | APAC | H3_GLOBAL | <DC_ID>
+    lease_minutes: int = Field(default=720, ge=15, le=LEASE_MOST)  # the machine ends itself then, whatever it is doing
+    price_agreed: bool = False  # for cards above the prices the project has agreed to
 
 
 class ExportSculptRequest(BaseModel):
@@ -360,7 +364,7 @@ def is_casting_roll(stage: str, view: str, provider: str) -> bool:
 def check_for_sheets(picture: Path, framing: str) -> dict[str, Any] | None:
     """Can the character sheets be drawn from this roll? Nothing when it could not be read: a roll is never lost over it."""
     try:
-        return sheet_casting.read(picture, full_body=framing == "full_body")
+        return casting_sheet.read(picture) if framing == casting_sheet.FRAMING else sheet_casting.read(picture, full_body=framing == "full_body")
     except Exception as exc:
         print(f"[playground] the check for the sheets failed on {picture.name}: {type(exc).__name__}: {exc}", flush=True)
         return None
@@ -396,8 +400,9 @@ def extract_head_crop_png(png_bytes: bytes, *, min_width: int = 512) -> bytes | 
         return None
 
 
-def save_head_crop(store: PlaygroundStore, char_id: str, gen_id: str, png_bytes: bytes) -> str | None:
-    crop_bytes = extract_head_crop_png(png_bytes)
+def save_head_crop(store: PlaygroundStore, char_id: str, gen_id: str, png_bytes: bytes, fields: dict | None = None) -> str | None:
+    """The face for cards and references. A casting sheet has a portrait of its own; `fields` says where."""
+    crop_bytes = casting_sheet.portrait_png(png_bytes, fields) if fields else extract_head_crop_png(png_bytes)
     if not crop_bytes:
         return None
     rel = f"generations/crops/{gen_id}_face.png"
@@ -561,8 +566,16 @@ def resolve_reference_bindings(
 
 # ---------- App Factory ----------
 
+GREY_REST_S = 600.0  # after a lost connection no grey version is made in the background for so long
 
-def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = None) -> FastAPI:
+
+def create_app(
+    store: PlaygroundStore | None = None,
+    sheets: Sheets | None = None,
+    *,
+    auto_grey_backfill: bool | None = None,
+    grey_poll_seconds: float = 15.0,
+) -> FastAPI:
     pg_store = store or PlaygroundStore()
     app = FastAPI(title="Thrum Character Creation Playground", version="1.0.0")
     app.add_middleware(
@@ -574,7 +587,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
     )
 
     jobs_lock = threading.Lock()
-    project_write_lock = threading.Lock()
+    project_write_lock, reading_faces = threading.Lock(), threading.Lock()
     queue_cv = threading.Condition(jobs_lock)
     jobs: dict[str, dict[str, Any]] = {}
     pending_queue: list[str] = []
@@ -584,13 +597,33 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
     diagnostics: deque[dict[str, Any]] = deque(maxlen=40)
     queue_persist_path = pg_store.root / "_render_queue.json"
 
+    auto_grey_enabled = (os.getenv("THRUM_OFFLINE") != "1") if auto_grey_backfill is None else bool(auto_grey_backfill)
+    allow_mock_backfill = auto_grey_backfill is True
+    last_active_char_id: str | None = None
+    grey_failed_at = Path(pg_store.root) / "_grey_failed.json"  # kept on disk: a studio that starts again must not pay for the same failures again
+    grey_rest = {"until": 0.0}  # no grey versions in the background before this: the connection to the card was lost
+
+    def _read_grey_failed() -> set[tuple[str, str]]:
+        try:
+            return {(c, g) for c, g in json.loads(grey_failed_at.read_text())}
+        except (OSError, ValueError):
+            return set()
+
+    grey_backfill_failed = _read_grey_failed()
+
+    def _grey_failed(char_id: str, gen_id: str, failed: bool) -> None:
+        if ((char_id, gen_id) in grey_backfill_failed) == failed:
+            return
+        (grey_backfill_failed.add if failed else grey_backfill_failed.discard)((char_id, gen_id))
+        atomic_write_json(grey_failed_at, sorted(grey_backfill_failed))
+
     def _pods_in_use() -> list[str]:
         """The pods the Playground itself is using: the one that renders its jobs, and one that is being set up."""
         boot = BOOTSTRAP_STATE.snapshot()
         used = [boot.get("pod_id")] if boot.get("active") else []
         with jobs_lock:
             if any(st.get("status") in ("running", "queued") for st in jobs.values()):
-                used.append(TUNNEL_MANAGER.pod_id)
+                used.append(TUNNEL_MANAGER.pod())
         return [p for p in used if p]
 
     gpu_guard = GpuGuard(
@@ -600,10 +633,22 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         end=pod_lifecycle_action,
         note=lambda severity, summary, code: _record_diag("gpu", severity, summary, code=code),
         in_use=_pods_in_use,
+        put=put_watchdog,
+        net=stop_behind,
     )
 
+    app.state.gpu_guard = gpu_guard  # a trial looks after its made-up machines with it
+
+    def _busy() -> bool:
+        with jobs_lock:
+            return any(st.get("status") in ("running", "queued") for st in jobs.values())
+
+    app.state.busy = _busy  # the program is not started again meanwhile
+    held = threading.Event()
+    app.state.hold = lambda on: held.set() if on else held.clear()  # no grey versions in the background while changed code waits for a pause
+
     def _auto_shutoff_snapshot() -> dict[str, Any]:
-        snap = gpu_guard.snapshot(TUNNEL_MANAGER.pod_id)
+        snap = gpu_guard.snapshot(TUNNEL_MANAGER.pod())
         snap["busy"] = snap["busy"] or bool(_pods_in_use())
         return snap
 
@@ -611,10 +656,24 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         ready = lambda: os.getenv("THRUM_OFFLINE") != "1" and has_runpod_key()
         threading.Thread(target=gpu_guard.run, args=(ready,), name="thrum-gpu-guard", daemon=True).start()
 
+        def _mend_connection() -> None:
+            wait = 20
+            while True:
+                time.sleep(wait)
+                try:
+                    wait = 20
+                    if ready() and TUNNEL_MANAGER.mend():
+                        _record_diag("gpu", "info", "The connection to the GPU had broken and stands again.")
+                        _kick_idle_grey_backfill()
+                except Exception:  # the machine may be gone: the panel shows that by itself
+                    wait = 120
+
+        threading.Thread(target=_mend_connection, name="thrum-connection", daemon=True).start()
+
     def _persist_queue_locked() -> None:
         """Persist unfinished queued/running generation jobs so hot-reloads never drop renders."""
         try:
-            running_ids = [jid for jid, st in jobs.items() if st.get("status") == "running" and jid in job_specs]
+            running_ids = [jid for jid, st in jobs.items() if st.get("status") == "running" and jid in job_specs and jid not in job_cancel_flags]
             queued_ids = [jid for jid in pending_queue if jid in jobs and jobs[jid].get("status") == "queued" and jid in job_specs]
             ordered = running_ids + [jid for jid in queued_ids if jid not in running_ids]
             saved_entries: list[dict[str, Any]] = []
@@ -643,29 +702,147 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         except Exception:
             pass
 
+    def _kick_idle_grey_backfill() -> None:
+        if not auto_grey_enabled:
+            return
+        with queue_cv:
+            queue_cv.notify()
+
+    def _is_bare_needing_grey(proj: CharacterProject, gen: GenerationRecord) -> bool:
+        if gen.coverage_mode != "unobstructed_anatomy":
+            return False
+        if gen.framing not in (casting_sheet.FRAMING, "full_body"):
+            return False
+        if gen.stage not in ("explore", "confirm"):
+            return False
+        pid = gen.provider or proj.active_provider
+        if pid == "mock_studio" and not allow_mock_backfill:
+            return False
+        if pid not in PROVIDERS:
+            return False
+        if (proj.id, gen.id) in grey_backfill_failed:
+            return False
+        try:
+            if not pg_store.resolve_asset_path(proj.id, gen.image_relpath).is_file():
+                return False
+        except Exception:
+            return False
+        has_grey = any(
+            g2.coverage_mode == "minimal_neutral_cover"
+            and ((gen.pair_id and g2.pair_id == gen.pair_id) or g2.parent_id == gen.id)
+            for g2 in proj.generations
+        )
+        if has_grey:
+            return False
+        with jobs_lock:
+            for st in jobs.values():
+                if st.get("status") not in ("queued", "running"):
+                    continue
+                if st.get("character_id") != proj.id:
+                    continue
+                if st.get("source_gen_id") == gen.id:
+                    return False
+                if gen.pair_id and any(
+                    it.get("pair_id") == gen.pair_id
+                    and it.get("cov_override") == "minimal_neutral_cover"
+                    and it.get("status") in ("queued", "running")
+                    for it in st.get("items", [])
+                ):
+                    return False
+        return True
+
+    def _find_next_missing_grey() -> tuple[CharacterProject, GenerationRecord] | None:
+        try:
+            summaries = pg_store.list_projects()
+        except Exception:
+            return None
+        summaries.sort(key=lambda s: str(s.get("updated_at") or ""), reverse=True)
+        ordered_ids = [str(s["id"]) for s in summaries if s.get("id")]
+        if last_active_char_id and last_active_char_id in ordered_ids:
+            ordered_ids.remove(last_active_char_id)
+            ordered_ids.insert(0, last_active_char_id)
+        for cid in ordered_ids:
+            try:
+                proj = pg_store.load(cid)
+            except Exception:
+                continue
+            for gen in reversed(proj.generations):
+                if _is_bare_needing_grey(proj, gen):
+                    return proj, gen
+        return None
+
+    def _is_provider_ready_for_backfill(pid: str) -> bool:
+        if pid == "mock_studio":
+            return allow_mock_backfill
+        if pid == "minimax_h3":
+            ep = _resolve_h3_endpoint()
+            if not ep:
+                return False
+            try:
+                return bool(check_comfy_h3_health(ep).get("has_h3_node"))
+            except Exception:
+                return False
+        prov = PROVIDERS.get(pid)
+        if not prov:
+            return False
+        try:
+            return bool(prov.status(provider_configs().get(pid, {})).get("ready"))
+        except Exception:
+            return False
+
+    def _try_start_idle_grey_job() -> bool:
+        if held.is_set() or time.monotonic() < grey_rest["until"]:
+            return False
+        candidate = _find_next_missing_grey()
+        if not candidate:
+            return False
+        proj, rec = candidate
+        pid = rec.provider or proj.active_provider
+        if not _is_provider_ready_for_backfill(pid):
+            return False
+        try:
+            req, _pair_id = _build_pair_request(proj.id, rec.id, target_cov="minimal_neutral_cover")
+            snap = _submit_generation_job(
+                proj.id,
+                req,
+                background=True,
+                source_gen_id=rec.id,
+                only_if_idle=True,
+            )
+            return snap is not None
+        except Exception:
+            return False
+
     def _queue_dispatcher() -> None:
         while True:
             worker_fn = None
             job_id = None
             with queue_cv:
-                while not pending_queue:
-                    queue_cv.wait()
-                job_id = pending_queue.pop(0)
-                worker_fn = job_workers.pop(job_id, None)
-                st = jobs.get(job_id)
-                if not st or st.get("status") == "cancelled" or job_id in job_cancel_flags:
-                    if st and st.get("status") != "cancelled":
-                        st["status"] = "cancelled"
-                        st["progress_detail"] = "Cancelled"
-                        for it in st.get("items", []):
-                            if it.get("status") == "queued":
-                                it["status"] = "cancelled"
-                    continue
+                if pending_queue:
+                    job_id = pending_queue.pop(0)
+                    worker_fn = job_workers.pop(job_id, None)
+                    st = jobs.get(job_id)
+                    if not st or st.get("status") == "cancelled" or job_id in job_cancel_flags:
+                        if st and st.get("status") != "cancelled":
+                            st["status"] = "cancelled"
+                            st["progress_detail"] = "Cancelled"
+                            for it in st.get("items", []):
+                                if it.get("status") == "queued":
+                                    it["status"] = "cancelled"
+                        continue
             if worker_fn is not None:
                 try:
                     worker_fn()
                 except Exception as exc:
                     _update_job(job_id, status="error", progress_detail=f"Worker error: {exc}")
+                continue
+
+            if auto_grey_enabled and _try_start_idle_grey_job():
+                continue
+
+            with queue_cv:
+                if not pending_queue:
+                    queue_cv.wait(timeout=grey_poll_seconds if auto_grey_enabled else None)
 
     dispatcher_thread = threading.Thread(target=_queue_dispatcher, name="thrum-pg-queue", daemon=True)
     dispatcher_thread.start()
@@ -676,15 +853,28 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         worker_fn: Any,
         *,
         persist_spec: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        background: bool = False,
+        only_if_idle: bool = False,
+    ) -> dict[str, Any] | None:
         with queue_cv:
+            if only_if_idle and (
+                pending_queue or any(st.get("status") == "running" for st in jobs.values())
+            ):
+                return None
             jobs[job_id] = job_state
             job_workers[job_id] = worker_fn
-            if persist_spec is not None:
+            if persist_spec is not None and not background:
                 job_specs[job_id] = persist_spec
-            pending_queue.append(job_id)
-            if TUNNEL_MANAGER.pod_id:
-                gpu_guard.touch(TUNNEL_MANAGER.pod_id)
+            if background:
+                pending_queue.append(job_id)
+            else:
+                insert_at = next(
+                    (i for i, qid in enumerate(pending_queue) if jobs.get(qid, {}).get("background")),
+                    len(pending_queue),
+                )
+                pending_queue.insert(insert_at, job_id)
+            if TUNNEL_MANAGER.pod():
+                gpu_guard.touch(TUNNEL_MANAGER.pod())
             _persist_queue_locked()
             snap = _snapshot_job_locked(job_id)
             queue_cv.notify()
@@ -730,11 +920,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             )
 
     def _resolve_h3_endpoint() -> str:
-        saved = load_custom_provider_configs()
-        ep = str((saved.get("minimax_h3") or {}).get("endpoint_url") or "").strip()
-        if ep:
-            return ep
-        return str(TUNNEL_MANAGER.endpoint_url or "").strip()
+        return str(provider_configs().get("minimax_h3", {}).get("endpoint_url") or "").strip()
 
     # Ensure at least one starter character exists only if user explicitly creates one — keep empty clean or let UI guide
     def _update_job(job_id: str, **patch: Any) -> None:
@@ -998,9 +1184,11 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
 
     @app.get("/api/projects/{char_id}")
     def get_project(char_id: str):
+        nonlocal last_active_char_id
         try:
             proj = pg_store.load(char_id)
             proj.ensure_candidates()
+            last_active_char_id = char_id
             return proj.to_dict()
         except FileNotFoundError:
             raise HTTPException(status_code=404, detail=f"Character '{char_id}' not found")
@@ -1243,7 +1431,10 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         *,
         existing_job_id: str | None = None,
         resume_items: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
+        background: bool = False,
+        source_gen_id: str | None = None,
+        only_if_idle: bool = False,
+    ) -> dict[str, Any] | None:
         try:
             proj = pg_store.load(char_id)
         except FileNotFoundError:
@@ -1252,6 +1443,11 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         if pid not in PROVIDERS:
             raise HTTPException(status_code=400, detail=f"Unknown provider '{pid}'")
 
+        if body.framing == casting_sheet.FRAMING:
+            # A casting sheet comes from words and a seed alone, always in the light the character sheets need. Only its dressed twin or a Master grown from a Draft keeps parent_id.
+            alone = {"style_preset": "sheets", "reference_ids_override": [], "use_pose_guide": False, "include_face_crop": False, "face_crop_relpath": None, "retry_note": ""}
+            body = body.model_copy(update=alone if (body.pair_id or body.grow_from_draft) else {**alone, "parent_id": None})
+
         base_seed = body.seed if body.seed is not None else proj.seed
         seed_locked = body.seed_locked if body.seed_locked is not None else proj.seed_locked
 
@@ -1259,13 +1455,13 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         # at queue time so editing Variables or toggling references for the NEXT batch NEVER
         # mutates or splits an already-running batch (and Grey/Bare pairs always stay identical!).
         frozen_proj = copy.deepcopy(proj)
-        frozen_ref_ids = sorted(r.id for r in frozen_proj.references if r.enabled)
+        frozen_ref_ids = sorted(r.id for r in frozen_proj.references if (r.enabled if body.reference_ids_override is None else r.id in body.reference_ids_override))
         first_view = (body.views or ["front"])[0]
         snap_pose = body.pose_preset or ("portrait_bust" if body.framing == "portrait" else frozen_proj.active_pose)
         snap_use_sw = body.include_studio_wear if body.include_studio_wear is not None else frozen_proj.default_studio_wear
         snap_cov = body.coverage_mode or (
             frozen_proj.active_coverage if body.stage == "turnaround" else (
-                "minimal_neutral_cover" if snap_use_sw and body.framing == "full_body" else "clothed_turnaround"
+                "minimal_neutral_cover" if snap_use_sw and body.framing != "portrait" else "clothed_turnaround"
             )
         )
         snap_raw_prompt = (body.custom_positive if body.custom_positive is not None else frozen_proj.positive_template or "").strip()
@@ -1327,7 +1523,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                 tasks = [(vid, 0, None, None, None) for vid in valid_views]
             else:
                 vid = requested_views[0]
-                if body.dual_grey_and_nude and body.framing == "full_body" and body.stage in ("explore", "confirm"):
+                if body.dual_grey_and_nude and body.framing != "portrait" and body.stage in ("explore", "confirm"):
                     # Interleave Bare #i -> Studio Grey #i per roll: Bare is always created first as the
                     # canonical source, and its matched Studio Grey SFW image is derived immediately from it
                     # (so SFW mode never waits for an entire 4x bare batch before showing its first Grey roll).
@@ -1341,7 +1537,8 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         tasks.append((vid, i, "unobstructed_anatomy", pair_seeds[i], pair_ids[i]))
                         tasks.append((vid, i, "minimal_neutral_cover", pair_seeds[i], pair_ids[i]))
                 else:
-                    tasks = [(vid, i, None, None, body.pair_id) for i in range(body.count)]
+                    single_cov = body.coverage_mode if body.pair_id else None
+                    tasks = [(vid, i, single_cov, None, body.pair_id) for i in range(body.count)]
 
             items = []
             for idx_t, (vid, roll_idx, cov_ov, item_seed, item_pair_id) in enumerate(tasks):
@@ -1359,7 +1556,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         "label": v_label,
                         "roll_idx": roll_idx,
                         "cov_override": cov_ov,
-                        "seed": item_seed,
+                        "seed": item_seed if item_seed is not None or seed_locked else random.randint(100000, 999999999),  # settled now, so that a restart goes on with the same picture
                         "pair_id": item_pair_id,
                         "status": "queued",
                         "generation_id": None,
@@ -1392,14 +1589,15 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             "errors": [],
             "error_items": [],
             "created_at": utc_now_iso(),
+            "background": background,
+            "source_gen_id": source_gen_id,
         }
 
         def _worker() -> None:
             _update_job(job_id, status="running", progress_detail="Preparing prompt & references…")
             provider = PROVIDERS[pid]
             caps = provider.capabilities()
-            saved_cfgs = load_custom_provider_configs()
-            prov_cfg = saved_cfgs.get(pid, {})
+            prov_cfg = provider_configs().get(pid, {})  # of this moment: a job stays on the machine it began on, also when the studio moves to another one
 
             while True:
                 with jobs_lock:
@@ -1482,7 +1680,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     use_sw = body.include_studio_wear if body.include_studio_wear is not None else cur_proj.default_studio_wear
                     coverage_mode = task_cov_override or body.coverage_mode or (
                         cur_proj.active_coverage if body.stage == "turnaround" else (
-                            "minimal_neutral_cover" if use_sw and body.framing == "full_body" else "clothed_turnaround"
+                            "minimal_neutral_cover" if use_sw and body.framing != "portrait" else "clothed_turnaround"
                         )
                     )
                     guide_style = body.guide_style or cur_proj.guide_style
@@ -1507,6 +1705,12 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                                 if fp.is_file():
                                     face_crop_path = fp
 
+                    # The dressed twin of a casting sheet: only the clothing is drawn, from the bare sheet alone, and laid on it, so everything else is the same photograph.
+                    bare_sheet = next(
+                        (g for g in cur_proj.generations if g.id == effective_parent_id and g.framing == casting_sheet.FRAMING and g.coverage_mode == "unobstructed_anatomy"), None
+                    )
+                    only_dress = body.framing == casting_sheet.FRAMING and coverage_mode == "minimal_neutral_cover" and bare_sheet is not None and pid == "minimax_h3"
+                    grow_draft = body.framing == casting_sheet.FRAMING and body.grow_from_draft and bare_sheet is not None
                     bindings, ref_paths, guide_used = resolve_reference_bindings(
                         pg_store,
                         cur_proj,
@@ -1519,6 +1723,10 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         parent_id=effective_parent_id,
                         face_crop_path=face_crop_path,
                     )
+                    if only_dress or grow_draft:
+                        bare_path = pg_store.resolve_asset_path(char_id, bare_sheet.image_relpath)
+                        bindings = [ReferenceBinding(role="parent", label="the draft casting sheet" if grow_draft else "the bare sheet itself", path=str(bare_path))]
+                        ref_paths, guide_used = [bare_path], None
 
                     compiled = compile_prompt(
                         cur_proj,
@@ -1543,6 +1751,32 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                         style_preset=style_preset,
                     )
 
+                    if body.exact_prompt:
+                        compiled = dataclasses.replace(compiled, positive=body.exact_prompt)
+                    if only_dress:
+                        compiled = dataclasses.replace(compiled, positive=casting_sheet.dress_words(cur_proj.dna.frame))
+
+                    grow_extra: dict[str, Any] = {}
+                    if grow_draft and pid == "minimax_h3":
+                        from .sheets import grow as sheet_grow
+                        from .sheets.sheets import LCM as SHEET_LCM
+
+                        target_tier = casting_sheet.tier(body.quality_tier)
+                        mw, mh = caps.quality_presets[target_tier][casting_sheet.FRAMING]
+                        grow_order = {
+                            "prompt": compiled.positive,
+                            "width": mw,
+                            "height": mh,
+                            "seed": run_seed,
+                            "settings": {**SHEET_LCM, "grown_from": sheet_grow.FIRST},
+                        }
+                        grow_extra = {
+                            "size": [mw, mh],
+                            "graph": lambda names, _o=grow_order, _g=sheet_grow: _g.graph(_o, names[0]),
+                            "reference_most": 4096,
+                            "downscale_mode": "native",
+                            "timeout_s": 900,
+                        }
                     out = provider.generate(
                         GenerationJobInput(
                             prompt=compiled.positive,
@@ -1556,7 +1790,13 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                             reference_paths=ref_paths,
                             reference_roles=[b.role for b in bindings],
                             dna_summary=cur_proj.dna.to_dict(),
-                            extra_params={**body.extra_params, "stop": lambda _jid=job_id: _jid in job_cancel_flags},
+                            extra_params={
+                                **body.extra_params,
+                                **({"size": casting_sheet.DRESS_SIZE, "reference_most": 4096} if only_dress else {}),
+                                **grow_extra,
+                                "stop": lambda _jid=job_id: _jid in job_cancel_flags,
+                                "again": resume_items is not None,
+                            },
                             progress_cb=lambda msg, _jid=job_id: _update_job(_jid, progress_detail=msg),
                         ),
                         prov_cfg,
@@ -1572,13 +1812,18 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                                     it["status"] = "cancelled"
                         break
 
+                    picture = out.png_bytes
+                    if pid == "minimax_h3" and body.framing == casting_sheet.FRAMING:
+                        machines.took(_card().get("gpu", ""), "grey" if only_dress else casting_sheet.tier(body.quality_tier), out.duration_s)
+                    if only_dress:
+                        picture = casting_sheet.dressed(ref_paths[0], picture, cur_proj.dna.frame)
                     gen_id = f"gen-{secrets.token_hex(4)}"
                     relpath, digest, rw, rh = pg_store.save_generation_image(
                         char_id,
                         gen_id,
                         body.stage,
                         view_id,
-                        out.png_bytes,
+                        picture,
                         receipt={
                             "id": gen_id,
                             "character_id": char_id,
@@ -1600,14 +1845,25 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     if body.stage == "turnaround" and view_id in VIEW_BY_ID:
                         qc_info = evaluate_view_qc(pg_store.resolve_asset_path(char_id, relpath), view_id)
 
+                    if body.framing == casting_sheet.FRAMING:
+                        small.make_soon(pg_store.resolve_asset_path(char_id, relpath))
                     sheet_check: dict[str, Any] | None = None
-                    if is_casting_roll(body.stage, view_id, pid):
+                    if only_dress:  # the same photographs: what holds for the bare one holds for this one
+                        sheet_check = bare_sheet.sheet_check
+                    elif is_casting_roll(body.stage, view_id, pid):
                         sheet_check = check_for_sheets(pg_store.resolve_asset_path(char_id, relpath), body.framing)
 
                     extracted_face_crop: str | None = None
-                    if view_id == "front" and body.framing == "full_body":
-                        extracted_face_crop = save_head_crop(pg_store, char_id, gen_id, out.png_bytes)
+                    if view_id == "front" and body.framing != "portrait":
+                        extracted_face_crop = save_head_crop(pg_store, char_id, gen_id, picture, (sheet_check or {}).get("fields"))
 
+                    if (
+                        not item_pair_id
+                        and coverage_mode == "unobstructed_anatomy"
+                        and body.framing in (casting_sheet.FRAMING, "full_body")
+                        and body.stage in ("explore", "confirm")
+                    ):
+                        item_pair_id = f"pair-{secrets.token_hex(4)}"
                     rec = GenerationRecord(
                         id=gen_id,
                         character_id=char_id,
@@ -1671,7 +1927,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                                 if root_g and root_g.pair_id == rec.pair_id:
                                     target_cand = c
                                     break
-                        if target_cand is None and body.stage in ("explore", "confirm") and body.framing == "full_body":
+                        if target_cand is None and body.stage in ("explore", "confirm") and body.framing != "portrait":
                             target_cand = CandidateRecord(
                                 id=f"cand-{secrets.token_hex(4)}",
                                 label=f"Seed {rec.seed}",
@@ -1793,44 +2049,45 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                 else:
                     st["status"] = "error"
                     st["progress_detail"] = f"Finished with {len(st['errors'])} error(s)"
+                if background and source_gen_id and (cancelled or (st["errors"] and not st["generated_ids"])):
+                    if any(e.get("code") == "connection_lost" for e in st["error_items"]):  # nothing is wrong with this picture, and the next one would fail just the same
+                        grey_rest["until"] = time.monotonic() + GREY_REST_S
+                    else:
+                        _grey_failed(char_id, source_gen_id, True)
                 job_specs.pop(job_id, None)
-                if TUNNEL_MANAGER.pod_id:
-                    gpu_guard.touch(TUNNEL_MANAGER.pod_id)
+                if TUNNEL_MANAGER.pod():
+                    gpu_guard.touch(TUNNEL_MANAGER.pod())
                 _persist_queue_locked()
 
         return _enqueue_job(
             job_id,
             job_state,
             _worker,
-            persist_spec={"char_id": char_id, "body": body.model_dump()},
+            persist_spec=None if background else {"char_id": char_id, "body": body.model_dump()},
+            background=background,
+            only_if_idle=only_if_idle,
         )
 
-    @app.post("/api/projects/{char_id}/generate")
-    def start_generation(char_id: str, body: GenerateRequest):
-        snap = _submit_generation_job(char_id, body)
-        return {"job": snap}
-
-    @app.post("/api/projects/{char_id}/generations/{gen_id}/pair")
-    def generate_opposite_pair(char_id: str, gen_id: str):
-        """Render the matching SFW (grey studio wear) or NSFW (bare anatomy) half of an existing roll using the exact same seed."""
-        proj = pg_store.load(char_id)
-        rec = next((g for g in proj.generations if g.id == gen_id), None)
-        if not rec:
-            raise HTTPException(status_code=404, detail="Generation not found")
-        if rec.framing == "portrait":
-            raise HTTPException(status_code=400, detail="Portrait shots do not have full-body SFW/NSFW pairs")
-
-        pid = rec.pair_id or f"pair-{secrets.token_hex(4)}"
-        if not rec.pair_id:
-            rec.pair_id = pid
-            pg_store.save(proj)
+    def _build_pair_request(char_id: str, gen_id: str, *, target_cov: str | None = None) -> tuple[GenerateRequest, str]:
+        with project_write_lock:
+            proj = pg_store.load(char_id)
+            rec = next((g for g in proj.generations if g.id == gen_id), None)
+            if not rec:
+                raise HTTPException(status_code=404, detail="Generation not found")
+            if rec.framing == "portrait":
+                raise HTTPException(status_code=400, detail="Portrait shots do not have full-body SFW/NSFW pairs")
+            if rec.framing == casting_sheet.FRAMING and rec.coverage_mode != "unobstructed_anatomy":
+                raise HTTPException(status_code=400, detail="A casting sheet starts bare, and its grey version is made from that. Roll again to get both.")
+            pid = rec.pair_id or f"pair-{secrets.token_hex(4)}"
+            if not rec.pair_id:
+                rec.pair_id = pid
+                pg_store.save(proj)
 
         is_currently_bare = rec.coverage_mode == "unobstructed_anatomy"
-        target_cov = "minimal_neutral_cover" if is_currently_bare else "unobstructed_anatomy"
-
+        resolved_cov = target_cov or ("minimal_neutral_cover" if is_currently_bare else "unobstructed_anatomy")
         req = GenerateRequest(
             stage=rec.stage if rec.stage in ("explore", "confirm") else "explore",
-            framing="full_body",
+            framing=rec.framing or "full_body",
             views=[rec.view or "front"],
             count=1,
             quality_tier=rec.quality_tier or "draft",
@@ -1839,18 +2096,86 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             seed_locked=True,
             seed_mode="same",
             pose_preset=rec.pose_preset or proj.active_pose,
-            coverage_mode=target_cov,
+            coverage_mode=resolved_cov,
             use_pose_guide=bool(rec.guide_used),
-            include_studio_wear=(target_cov == "minimal_neutral_cover"),
+            include_studio_wear=(resolved_cov == "minimal_neutral_cover"),
             custom_positive=rec.prompt or proj.positive_template,
             custom_negative=rec.negative_prompt or proj.negative_prompt,
             parent_id=rec.id,
             face_crop_relpath=rec.face_crop_relpath,
             pair_id=pid,
-            style_preset=sheet_casting.style_of(rec),
+            style_preset=sheet_casting.look_for(rec, proj),
         )
-        snap = _submit_generation_job(char_id, req)
-        return {"job": snap, "pair_id": pid, "target_coverage": target_cov}
+        return req, pid
+
+    @app.post("/api/projects/{char_id}/generate")
+    def start_generation(char_id: str, body: GenerateRequest):
+        nonlocal last_active_char_id
+        last_active_char_id = char_id
+        snap = _submit_generation_job(char_id, body)
+        return {"job": snap}
+
+    @app.post("/api/projects/{char_id}/generations/{gen_id}/pair")
+    def generate_opposite_pair(char_id: str, gen_id: str):
+        """Render the matching SFW (grey studio wear) or NSFW (bare anatomy) half of an existing roll using the exact same seed."""
+        nonlocal last_active_char_id
+        last_active_char_id = char_id
+        _grey_failed(char_id, gen_id, False)
+        req, pid = _build_pair_request(char_id, gen_id)
+        snap = _submit_generation_job(char_id, req, source_gen_id=gen_id)
+        return {"job": snap, "pair_id": pid, "target_coverage": req.coverage_mode}
+
+    @app.post("/api/projects/{char_id}/generations/{gen_id}/grow-master")
+    def grow_draft_to_master(char_id: str, gen_id: str):
+        """Refine an existing Draft casting sheet to Master (11008×5504) using sigma-0.75 img2img so the exact same person is preserved."""
+        nonlocal last_active_char_id
+        last_active_char_id = char_id
+        proj = pg_store.load(char_id)
+        rec = next((g for g in proj.generations if g.id == gen_id), None)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Generation not found")
+        if rec.framing != casting_sheet.FRAMING:
+            raise HTTPException(status_code=400, detail="Only casting sheets can be grown to Master")
+        if casting_sheet.tier(rec.quality_tier) == casting_sheet.TIER:
+            raise HTTPException(status_code=400, detail="This roll is already at Master size")
+        bare = rec
+        if bare.coverage_mode != "unobstructed_anatomy":
+            bare = next(
+                (
+                    g
+                    for g in reversed(proj.generations)
+                    if g.framing == casting_sheet.FRAMING
+                    and g.coverage_mode == "unobstructed_anatomy"
+                    and (g.id == rec.parent_id or (rec.pair_id and g.pair_id == rec.pair_id))
+                ),
+                None,
+            )
+            if bare is None:
+                raise HTTPException(status_code=400, detail="Could not find the bare Draft sheet to grow from")
+        req = GenerateRequest(
+            stage="explore",
+            framing=casting_sheet.FRAMING,
+            views=["front"],
+            count=1,
+            quality_tier=casting_sheet.TIER,
+            provider_id=bare.provider or proj.active_provider,
+            seed=bare.seed,
+            seed_locked=True,
+            seed_mode="same",
+            pose_preset=bare.pose_preset or proj.active_pose,
+            coverage_mode="unobstructed_anatomy",
+            use_pose_guide=False,
+            include_studio_wear=False,
+            dual_grey_and_nude=False,
+            custom_positive=bare.prompt or proj.positive_template,
+            custom_negative="",
+            exact_prompt=bare.compiled_prompt or None,
+            parent_id=bare.id,
+            grow_from_draft=True,
+            style_preset="sheets",
+        )
+        snap = _submit_generation_job(char_id, req, source_gen_id=bare.id)
+        return {"job": snap, "source_gen_id": bare.id}
 
     @app.get("/api/projects/{char_id}/generations/{gen_id}/sheet-check")
     def sheet_check_of(char_id: str, gen_id: str):
@@ -1868,6 +2193,30 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                 rec.sheet_check = found
                 pg_store.save(proj)
         return {"generation_id": gen_id, "check": rec.sheet_check}
+
+    @app.get("/api/projects/{char_id}/generations/{gen_id}/beside/{other_id}")
+    def rolls_beside(char_id: str, gen_id: str, other_id: str):
+        """How far a roll is from another one: face, shape of the face, freckles and skin, read from their portraits. Read once for every roll."""
+        from .sheets import identity
+
+        known = {g.id: g for g in pg_store.load(char_id).generations}
+        if gen_id not in known or other_id not in known:
+            raise HTTPException(status_code=404, detail="Generation not found")
+        read = []
+        for g in (known[gen_id], known[other_id]):
+            crop = pg_store.resolve_asset_path(char_id, g.face_crop_relpath) if g.face_crop_relpath else None
+            if not crop or not crop.is_file():
+                return {"lines": []}
+            note = crop.parent / ".read" / f"{crop.name}.json"
+            stamp = crop.stat().st_mtime_ns
+            said = json.loads(note.read_text()) if note.is_file() else {}
+            if said.get("of") != stamp:
+                with reading_faces:
+                    said = {"of": stamp, "read": identity.of_portrait(np.asarray(Image.open(crop).convert("RGB")))}
+                note.parent.mkdir(exist_ok=True)
+                atomic_write_json(note, said)
+            read.append(said["read"])
+        return {"lines": identity.two(*read) if all(read) else []}
 
     # ---------- Candidate Workbench API (In-Place Peel / Angle / Promote / Lock) ----------
 
@@ -1901,7 +2250,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         ap = pg_store.resolve_asset_path(proj.id, anchor.image_relpath)
         if not ap.is_file():
             return None
-        crop_rel = save_head_crop(pg_store, proj.id, anchor.id, ap.read_bytes())
+        crop_rel = save_head_crop(pg_store, proj.id, anchor.id, ap.read_bytes(), (anchor.sheet_check or {}).get("fields"))
         if crop_rel:
             cand.face_crop_relpath = crop_rel
             anchor.face_crop_relpath = crop_rel
@@ -1931,6 +2280,11 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             pg_store.save(proj)
             return {"candidate": cand.to_dict(), "project": proj.to_dict()}
 
+    def forget_copies(char_id: str, rec: GenerationRecord) -> None:
+        """What was made of a picture goes when the picture goes: its small copies, and the photographs cut out of a casting sheet."""
+        small.forget(pg_store.resolve_asset_path(char_id, rec.image_relpath))
+        shutil.rmtree(pg_store.resolve_asset_path(char_id, f"sheets/cast/{rec.id}"), ignore_errors=True)
+
     @app.delete("/api/projects/{char_id}/candidates/{cand_id}")
     def delete_candidate(char_id: str, cand_id: str):
         with project_write_lock:
@@ -1947,6 +2301,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     p = pg_store.resolve_asset_path(char_id, g.image_relpath)
                     if p.is_file():
                         p.unlink(missing_ok=True)
+                    forget_copies(char_id, g)
                     if g.face_crop_relpath:
                         cp = pg_store.resolve_asset_path(char_id, g.face_crop_relpath)
                         if cp.is_file():
@@ -2000,12 +2355,12 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         note = " ".join(p for p in (peel_notes[body.target_layer], body.retry_note.strip()) if p)
         req = GenerateRequest(
             stage="confirm",
-            framing="full_body",
+            framing=anchor.framing or "full_body",
             views=[body.view or "front"],
             count=1,
             quality_tier=body.quality_tier or "draft",
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
-            style_preset=sheet_casting.style_of(anchor),
+            style_preset=sheet_casting.look_for(anchor, proj),
             seed=cand.seed,
             seed_locked=True,
             seed_mode="same",
@@ -2061,6 +2416,8 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         anchor = _find_candidate_anchor(proj, cand, preferred_view="front", preferred_layers=(target_layer, "bare", "studio_grey", "clothed", "bald_sculpt"))
         if not anchor:
             raise HTTPException(status_code=400, detail="Candidate has no Front anchor generation")
+        if anchor.framing == casting_sheet.FRAMING:
+            raise HTTPException(status_code=400, detail="This casting sheet already shows the front, the side and the back. The other angles come with the character sheets.")
 
         crop_rel = _ensure_candidate_face_crop(proj, cand, anchor) if body.include_face_crop else None
         layer_to_cov = {
@@ -2077,7 +2434,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             count=1,
             quality_tier=body.quality_tier or "draft",
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
-            style_preset=sheet_casting.style_of(anchor),
+            style_preset=sheet_casting.look_for(anchor, proj),
             seed=cand.seed + view_offset,
             seed_locked=True,
             seed_mode="same",
@@ -2113,7 +2470,12 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         anchor = _find_candidate_anchor(proj, cand, preferred_view=body.view, preferred_layers=(target_layer, "bare", "studio_grey", "clothed", "bald_sculpt"))
         if not anchor:
             raise HTTPException(status_code=400, detail="Candidate has no generation to promote")
+        if anchor.framing == casting_sheet.FRAMING:
+            raise HTTPException(status_code=400, detail="At another size the same words and seed give another person. Roll these words at Master and choose from those.")
         crop_rel = _ensure_candidate_face_crop(proj, cand, anchor) if body.include_face_crop else None
+        # Larger, it has to be the same person: then the words are those of the roll to the letter, whatever they are called today.
+        same_words = body.custom_positive is None or body.custom_positive.strip() == (anchor.prompt or "").strip()
+        as_it_was = bool(anchor.compiled_prompt) and same_words and not body.retry_note.strip() and not body.use_parent_ref and not body.include_face_crop and target_layer == infer_generation_layer(anchor)
         req = GenerateRequest(
             stage="confirm",
             framing=anchor.framing or "full_body",
@@ -2122,6 +2484,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             quality_tier=body.quality_tier,
             provider_id=body.provider_id or anchor.provider or proj.active_provider,
             style_preset=sheet_casting.style_of(anchor),
+            exact_prompt=anchor.compiled_prompt if as_it_was else None,
             seed=anchor.seed,
             seed_locked=True,
             seed_mode="same",
@@ -2210,6 +2573,12 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     detail="Generate and validate a Bare front render for this candidate before locking identity. Bare is required as the canonical reference for sheets, normals, depth, and skin.",
                 )
 
+            if bare_front.framing == casting_sheet.FRAMING and bare_front.quality_tier != casting_sheet.TIER:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This roll is a draft, good for settling the words. Roll the same words at Master and lock one of those: at another size the same words and seed give another person.",
+                )
+
             for other in proj.candidates:
                 if other.status == "locked" and other.id != cand_id:
                     other.status = "shortlisted"
@@ -2248,7 +2617,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
 
             found = master_picture(pg_store, proj)
             if found and found[0].sheet_check is None and found[0].provider != "mock_studio":
-                found[0].sheet_check = check_for_sheets(found[1], "full_body")
+                found[0].sheet_check = check_for_sheets(pg_store.resolve_asset_path(char_id, found[0].image_relpath), found[0].framing)
             pg_store.save(proj)
             for_sheets = {"generation_id": found[0].id, "check": found[0].sheet_check} if found else None
             return {"locked_candidate_id": cand.id, "hero_front_id": proj.hero_front_id, "for_sheets": for_sheets, "project": proj.to_dict()}
@@ -2359,7 +2728,11 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                 st["progress_detail"] = "Removed from queue"
             elif st["status"] == "queued" and active_remaining:
                 st["current_view"] = active_remaining[0]["view"]
-            return {"job": _snapshot_job_locked(job_id)}
+            _persist_queue_locked()
+            snap = _snapshot_job_locked(job_id)
+        if snap["status"] == "cancelled":
+            app.state.forget_sheet_job(job_id)
+        return {"job": snap}
 
     @app.delete("/api/jobs/{job_id}")
     def cancel_job(job_id: str):
@@ -2385,7 +2758,9 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
                     if it["status"] == "queued":
                         it["status"] = "cancelled"
                 st["progress_detail"] = "Cancelling…"
+            _persist_queue_locked()
             snap = _snapshot_job_locked(job_id)
+        app.state.forget_sheet_job(job_id)  # or a restart would begin it again
         return {"job": snap}
 
     @app.post("/api/jobs/clear")
@@ -2438,6 +2813,7 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         for cand in (p, p.with_suffix(".json")):
             if cand.is_file():
                 cand.unlink()
+        forget_copies(char_id, rec)
         proj.generations = [g for g in proj.generations if g.id != gen_id]
         if proj.hero_front_id == gen_id:
             proj.hero_front_id = None
@@ -2563,20 +2939,32 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
 
     card_seen: dict[str, Any] = {}
 
-    def _card_in_use() -> tuple[str, float]:
-        """The rented machine the studio draws on, and what it costs an hour."""
-        pod_id = TUNNEL_MANAGER.pod_id or ""
-        if not pod_id or os.getenv("THRUM_OFFLINE") == "1":
-            return "", 0.0
+    def _card() -> dict[str, Any]:
+        """The rented machine this studio draws on: `id`, `gpu` and `cost_per_hr`. Empty when there is none."""
+        pod_id = TUNNEL_MANAGER.pod()
+        if not pod_id or offline(TUNNEL_MANAGER.endpoint_url):
+            return {}
         if card_seen.get("id") != pod_id or time.monotonic() - card_seen.get("at", 0) > 60:
             try:
-                pod = next((p for p in list_runpod_pods().get("pods") or [] if p.get("id") == pod_id), None)
+                pod = next((p for p in list_machines() if p.get("id") == pod_id), None)
             except Exception:
-                return pod_id, 0.0
-            card_seen.update(id=pod_id, at=time.monotonic(), found=(pod_id, float(pod.get("cost_per_hr") or 0)) if pod and pod.get("status") == "RUNNING" else ("", 0.0))
+                return {"id": pod_id, "gpu": "", "cost_per_hr": 0.0}
+            card_seen.update(id=pod_id, at=time.monotonic(), found=pod if pod and pod.get("status") == "RUNNING" else {})
         return card_seen["found"]
 
-    add_sheet_routes(
+    def _card_in_use() -> tuple[str, float]:
+        card = _card()
+        return card.get("id", ""), float(card.get("cost_per_hr") or 0)
+
+    @app.get("/api/casting/cost")
+    def casting_cost():
+        """Seconds for one roll on the machine in use, for the Casting page. `gpu` is empty when the studio has none; the numbers are those of an A40 then."""
+        card = _card()
+        gpu = card.get("gpu") or "NVIDIA A40"
+        found = {what: dict(zip(("seconds", "known"), machines.seconds_on(gpu, what))) for what in ("draft", "master", "grey")}
+        return {"gpu": card.get("gpu") or "", "usd_per_hour": float(card.get("cost_per_hr") or 0), **found}
+
+    sheets = add_sheet_routes(
         app,
         SimpleNamespace(
             store=pg_store,
@@ -2586,6 +2974,8 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             cancelled=lambda job_id: job_id in job_cancel_flags,
             diag=_record_diag,
             pod=_card_in_use,
+            gpu=lambda: str(_card().get("gpu") or ""),
+            pace=lambda: (machines.seconds_on(_card().get("gpu") or "NVIDIA A40", "master")[0] or 270) / machines.MEASURED["NVIDIA A40"]["master"],
             free_card=lambda: reset_h3_vram(_resolve_h3_endpoint(), interrupt=False),
             card_draws=lambda: any((t := get_h3_gpu_telemetry(_resolve_h3_endpoint())).get(k) for k in ("queue_running", "queue_pending")),
         ),
@@ -2646,7 +3036,9 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
     @app.put("/api/providers/{provider_id}")
     def put_provider(provider_id: str, body: ProviderConfigPatch):
         try:
-            return update_provider_config(provider_id, body.config)
+            out = update_provider_config(provider_id, body.config)
+            _kick_idle_grey_backfill()
+            return out
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -2658,9 +3050,39 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
     @app.get("/api/runpod/overview")
     def runpod_overview():
         ov = get_runpod_overview()
+        mine, guard = TUNNEL_MANAGER.pod(), _auto_shutoff_snapshot()
+        for p in ov["pods"]:
+            seen = guard["machines"].get(p["id"], {})
+            p.update(drawn_here=p["id"] == mine, users=machines.users(p["id"]), state=seen.get("state", ""), idle_min=seen.get("idle_min"), idle_ends_min=seen.get("remaining_min"),
+                     ends_by=seen.get("ends_by", ""), limit_min=seen.get("limit_min"), end_at=seen.get("end_at"), watchdog_said=seen.get("said", ""))
+            if p["drawn_here"] and p["status"] == "RUNNING" and p.get("started_at"):
+                p["drew_s"] = drew_since(p["started_at"])
         ov["gpu_telemetry"] = get_h3_gpu_telemetry(_resolve_h3_endpoint())
-        ov["auto_shutoff"] = _auto_shutoff_snapshot()
+        ov["auto_shutoff"] = guard
         return ov
+
+    counted: dict[str, tuple[float, float]] = {}
+
+    def drew_since(begun: str) -> float:
+        """For how many seconds pictures of this studio were drawn since the card was started: what has come of the money. Counted anew once a minute at most."""
+        known = counted.get(begun)
+        if known and time.monotonic() - known[0] < 60:
+            return known[1]
+        start, total = datetime.fromisoformat(begun.replace("Z", "+00:00")), 0.0
+        for d in pg_store.root.iterdir():
+            files = [d / "project.json", *d.glob("sheets/*/*/run.json")]
+            for f in files:
+                try:
+                    if f.stat().st_mtime < start.timestamp():
+                        continue
+                    said = json.loads(f.read_text())
+                    rows = [(g.get("created_at"), g.get("duration_s")) for g in said.get("generations", [])] if f.name == "project.json" else [(said.get("created_at"), sum(a.get("seconds") or 0 for o in said.get("orders", []) for a in o.get("attempts", [])))]
+                    total += sum(s for at, s in rows if at and s and datetime.fromisoformat(at.replace("Z", "+00:00")) >= start)
+                except (OSError, ValueError):
+                    continue
+        counted.clear()
+        counted[begun] = (time.monotonic(), round(total, 1))
+        return round(total, 1)
 
     @app.get("/api/runpod/auto-shutoff")
     def get_auto_shutoff():
@@ -2678,8 +3100,8 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
     def keep_alive_gpu(pod_id: str | None = None):
         """Start the idle time of one pod again: `pod_id`, or else the one the Playground is connected to. Never of all, or one
         program that calls this now and then would keep everybody's forgotten machines running."""
-        if pod_id or TUNNEL_MANAGER.pod_id:
-            gpu_guard.touch(pod_id or TUNNEL_MANAGER.pod_id)
+        if pod_id or TUNNEL_MANAGER.pod():
+            gpu_guard.touch(pod_id or TUNNEL_MANAGER.pod())
         return _auto_shutoff_snapshot()
 
     @app.get("/api/diagnostics")
@@ -2708,10 +3130,22 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             _record_diag("gpu", "error", f"Failed to clear GPU VRAM: {exc}", detail=str(exc), code="vram_reset_failed")
             raise HTTPException(status_code=400, detail=str(exc))
 
+    choice_seen: dict[str, Any] = {}
+
     @app.get("/api/runpod/catalog")
-    def runpod_catalog():
+    def runpod_catalog(refresh: bool = False):
+        """The cards to choose from, with what a casting roll and all character sheets take on each."""
         try:
-            return list_h3_gpu_catalog()
+            if refresh or time.monotonic() - choice_seen.get("at", -99) > 45:
+                got = gpu_choice()
+                everything = sheets.all_seconds()  # as on an A40 (includes 48 GB text<->image swaps on ref sheets)
+                for g in got["gpus"]:
+                    m_sec = g["master"]["seconds"]
+                    swap = float(g.get("swap_factor") or 1.0)
+                    s = round(everything * swap * m_sec / machines.MEASURED["NVIDIA A40"]["master"]) if m_sec else None
+                    g["sheets"] = {"seconds": s, "usd": round(s / 3600 * g["price"], 3) if s else None, "known": "estimate" if s else ""}
+                choice_seen.update(at=time.monotonic(), found=got)
+            return choice_seen["found"]
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -2730,27 +3164,32 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.post("/api/runpod/pods")
-    def launch_runpod_pod(body: RunPodCreateRequest):
+    @app.post("/api/runpod/start")
+    def runpod_start(body: GpuStartRequest):
+        """Rents the card that was chosen, or wakes a machine that was stopped, and moves this studio there once it is ready. Machines that run already are left alone."""
+        if BOOTSTRAP_STATE.snapshot().get("active"):
+            raise HTTPException(status_code=409, detail="Another machine is still being set up. Wait until it is ready.")
         try:
-            pod = create_h3_pod(
-                gpu_id=body.gpu_id,
-                datacenter_id=body.datacenter_id,
-                lease_minutes=body.lease_minutes,
-                disk_gb=body.disk_gb,
-                cloud=body.cloud,
-                name=body.name,
-                global_volume_id=body.global_volume_id,
-                confirm_explicit_gpu=body.confirm_explicit_gpu,
-            )
-            boot = None
-            if body.auto_bootstrap and pod.get("id"):
-                def _wire_h3(ep_url: str) -> None:
-                    update_provider_config("minimax_h3", {"endpoint_url": ep_url})
-                boot = start_h3_bootstrap(pod["id"], on_ready_callback=_wire_h3)
-            return {"pod": pod, "bootstrap": boot}
+            later = None
+            if body.pod_id:
+                pod, later = pod_lifecycle_action(body.pod_id, "start", lease_minutes=body.lease_minutes)["pod"], body.lease_minutes
+            else:
+                pod = create_h3_pod(
+                    gpu_id=body.gpu_id,
+                    datacenter_id=body.datacenter_id,
+                    lease_minutes=body.lease_minutes,
+                    confirm_explicit_gpu=body.price_agreed,
+                    wishes=gpu_guard.wishes({"id": "", "name": OURS}),
+                )
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            said = _clean_runpod_error(exc)
+            if any(k in said.lower() for k in ("no longer any instances", "not enough free gpus", "no available")):
+                choice_seen.clear()
+                said = "The place of this machine is taken at the moment. Start a new one instead." if body.pod_id else f"{body.gpu_id.removeprefix('NVIDIA ')} has just sold out. Choose another card."
+            _record_diag("gpu", "error", said, detail=str(exc), code="gpu_start_failed")
+            raise HTTPException(status_code=400, detail=said)
+        _record_diag("gpu", "info", f"{'Woke' if body.pod_id else 'Rented'} {pod.get('gpu')} ({pod.get('id')})")
+        return {"pod": pod, "bootstrap": start_h3_bootstrap(pod["id"], on_ssh=lambda at: gpu_guard.protect(at, later))}
 
     @app.post("/api/runpod/pods/{pod_id}/action")
     def runpod_pod_action(pod_id: str, body: RunPodActionRequest):
@@ -2761,14 +3200,26 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
 
     @app.patch("/api/runpod/pods/{pod_id}/lease")
     def runpod_pod_lease(pod_id: str, body: dict[str, Any]):
+        """Move the latest end of a machine to `lease_minutes` from now."""
         try:
-            mins = int(body.get("lease_minutes") or 60)
-            res = update_pod_lease(pod_id, mins)
-            _record_diag("gpu", "info", f"Updated pod auto-stop timer to {res['lease_minutes']}m from now")
-            return res
+            pod = next((p for p in list_machines() if p["id"] == pod_id and p["status"] == "RUNNING"), None)
+            if not pod:
+                raise RuntimeError("This machine is not running any more.")
+            at = gpu_guard.move_end(pod, int(body.get("lease_minutes") or 60))
+            return {"ok": True, "pod_id": pod_id, "end_at": at, "lease_minutes": round((at - time.time()) / 60)}
         except Exception as exc:
-            _record_diag("gpu", "error", f"Failed to update pod auto-stop: {exc}", detail=str(exc))
+            _record_diag("gpu", "error", f"The latest end could not be moved: {exc}", detail=str(exc))
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/runpod/pods/{pod_id}/watchdog")
+    def runpod_pod_watchdog(pod_id: str):
+        """Give a machine that somebody else rented its own watchdog."""
+        pod = next((p for p in list_machines() if p["id"] == pod_id and p["status"] == "RUNNING"), None)
+        if not pod:
+            raise HTTPException(status_code=404, detail="This machine is not running any more.")
+        if not (own := gpu_guard.protect(pod)):
+            raise HTTPException(status_code=400, detail="The watchdog could not be put on this machine: it does not let this studio in, or cannot reach RunPod.")
+        return own
 
     def _clean_runpod_error(exc: Exception) -> str:
         raw = str(exc).strip()
@@ -2789,179 +3240,32 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
             diagnostics.clear()
         return {"ok": True}
 
-    @app.post("/api/runpod/start-h3")
-    def runpod_start_h3(body: dict[str, Any] | None = None):
-        """One-click 'Turn On MiniMax H3 GPU': reuse running pod, resume stopped pod, or auto-launch in-stock GPU for tier."""
-        lease_minutes = max(15, min(360, int((body or {}).get("lease_minutes") or 60)))
-        gpu_tier = str((body or {}).get("tier") or "budget_48gb")  # budget_48gb | fast_80gb
-        gpu_id = str((body or {}).get("gpu_id") or ("NVIDIA A100 80GB PCIe" if gpu_tier == "fast_80gb" else "NVIDIA A40"))
-
-        def _wire_h3(ep_url: str) -> None:
-            update_provider_config("minimax_h3", {"endpoint_url": ep_url})
-
-        try:
-            pods_info = list_runpod_pods()
-            pods = pods_info.get("pods") or []
-            running = next((p for p in pods if p.get("status") == "RUNNING"), None)
-            if running:
-                try:
-                    tinfo = TUNNEL_MANAGER.connect(running["id"])
-                    ep = tinfo.get("endpoint_url") or ""
-                    if ep:
-                        health = check_comfy_h3_health(ep)
-                        if health.get("has_h3_node"):
-                            _wire_h3(ep)
-                            _record_diag("gpu", "info", f"Connected to running {running.get('gpu', 'GPU')} ({running['id']})")
-                            return {"ready": True, "action": "connected", "pod": running, "tunnel": tinfo}
-                except Exception:
-                    pass
-                boot = start_h3_bootstrap(running["id"], on_ready_callback=_wire_h3)
-                _record_diag("gpu", "info", f"Preparing MiniMax H3 on running {running.get('gpu', 'GPU')}")
-                return {"ready": False, "action": "preparing", "pod": running, "bootstrap": boot}
-
-            min_vram = 80 if gpu_tier == "fast_80gb" else 48
-            stopped_pods = [
-                p for p in pods
-                if "start" in (p.get("actions") or []) and (int(p.get("gpu_memory_gb") or 0) >= min_vram)
-            ]
-            stopped_pods.sort(key=lambda p: float(p.get("cost_per_hr") or 99))  # the cheapest that is large enough, not whichever is listed first
-            target_pod = None
-            action_taken = "launched"
-            fallback_note = ""
-
-            for stopped in stopped_pods:
-                try:
-                    res = pod_lifecycle_action(stopped["id"], "start", lease_minutes=lease_minutes)
-                    target_pod = res.get("pod") or stopped
-                    action_taken = "resumed"
-                    _record_diag("gpu", "info", f"Resumed {stopped.get('gpu', 'GPU')} pod {stopped['name']} ({lease_minutes}m auto-stop)")
-                    break
-                except Exception as exc:
-                    clean_msg = _clean_runpod_error(exc)
-                    if any(k in clean_msg.lower() for k in ("not enough free gpus", "no longer any instances", "no available")) or "400" in str(exc):
-                        fallback_note = f"Saved pod ({stopped.get('name')}) host is currently full — checking available GPUs."
-                        _record_diag("gpu", "warn", fallback_note, detail=clean_msg, code="host_full_fallback")
-                    else:
-                        raise
-
-            if target_pod is None:
-                if gpu_tier == "fast_80gb":
-                    tier_chain = ("NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB")
-                else:
-                    tier_chain = ("NVIDIA A40", "NVIDIA RTX A6000", "NVIDIA L40", "NVIDIA L40S", "NVIDIA RTX 6000 Ada Generation")
-                fallback_chain = [gpu_id] + [g for g in tier_chain if g != gpu_id]
-                last_err: Exception | None = None
-                for cand_gpu in fallback_chain:
-                    try:
-                        target_pod = create_h3_pod(
-                            gpu_id=cand_gpu,
-                            datacenter_id="ANY",
-                            lease_minutes=lease_minutes,
-                        )
-                        action_taken = "launched"
-                        if cand_gpu != gpu_id:
-                            fallback_note = f"{gpu_id} is sold out on RunPod right now — launched {cand_gpu} instead."
-                            _record_diag("gpu", "warn", fallback_note, code="gpu_stock_fallback")
-                        _record_diag(
-                            "gpu",
-                            "info",
-                            f"Launched {target_pod.get('gpu', cand_gpu)} ({lease_minutes}m auto-stop)",
-                        )
-                        break
-                    except Exception as exc:
-                        last_err = exc
-                        err_l = _clean_runpod_error(exc).lower()
-                        if any(k in err_l for k in ("no longer any instances", "not enough free gpus", "no available")):
-                            continue
-                        raise
-                if target_pod is None:
-                    label = "80 GB GPUs (A100 PCIe / SXM4)" if gpu_tier == "fast_80gb" else "48 GB GPUs (A40 / A6000 / L40)"
-                    raise RuntimeError(
-                        f"All {label} are momentarily out of stock on RunPod. Try the other tier or pick a GPU in Advanced."
-                    )
-
-            boot = start_h3_bootstrap(target_pod["id"], on_ready_callback=_wire_h3)
-            return {
-                "ready": False,
-                "action": action_taken,
-                "note": fallback_note,
-                "pod": target_pod,
-                "bootstrap": boot,
-            }
-        except Exception as exc:
-            clean_msg = _clean_runpod_error(exc)
-            _record_diag("gpu", "error", clean_msg, detail=str(exc), code="gpu_start_failed")
-            raise HTTPException(status_code=400, detail=clean_msg)
-
-    @app.post("/api/runpod/switch-gpu")
-    def runpod_switch_gpu(body: dict[str, Any] | None = None):
-        """One-click GPU switch: stop/terminate currently running pod(s) and launch the requested GPU tier."""
-        opts = body or {}
-        tier = str(opts.get("tier") or "fast_80gb")
-        lease_minutes = max(15, min(360, int(opts.get("lease_minutes") or 60)))
-        terminate_old = bool(opts.get("terminate_old", True))
-        try:
-            pods_info = list_runpod_pods()
-            running = [p for p in (pods_info.get("pods") or []) if p.get("status") == "RUNNING"]
-            for p in running:
-                act = "terminate" if terminate_old else "stop"
-                pod_lifecycle_action(p["id"], act)
-                _record_diag("gpu", "info", f"{'Terminated' if terminate_old else 'Stopped'} {p.get('gpu', 'GPU')} ({p['name']}) before switching")
-            TUNNEL_MANAGER.disconnect()
-            return runpod_start_h3({"tier": tier, "lease_minutes": lease_minutes})
-        except HTTPException:
-            raise
-        except Exception as exc:
-            clean_msg = _clean_runpod_error(exc)
-            _record_diag("gpu", "error", clean_msg, detail=str(exc), code="gpu_switch_failed")
-            raise HTTPException(status_code=400, detail=clean_msg)
-
     @app.post("/api/runpod/pods/{pod_id}/connect")
-    def runpod_pod_smart_connect(pod_id: str):
-        """One-click smart connect: reuse running H3 engine if awake, otherwise start setup automatically."""
-        def _wire_h3(ep_url: str) -> None:
-            update_provider_config("minimax_h3", {"endpoint_url": ep_url})
-
+    def runpod_connect(pod_id: str):
+        """This studio draws on that machine from the next job on. Where the image engine is not running yet, it is set up first."""
         try:
-            tinfo = TUNNEL_MANAGER.connect(pod_id)
-            ep = tinfo.get("endpoint_url") or ""
-            if ep:
-                health = check_comfy_h3_health(ep)
-                if health.get("has_h3_node"):
-                    _wire_h3(ep)
-                    return {"ready": True, "bootstrapping": False, "tunnel": tinfo, "health": health}
+            address = f"http://127.0.0.1:{TUNNEL_MANAGER.open(pod_id)}"
+            health = check_comfy_h3_health(address)
+            if health.get("has_h3_node"):
+                card_seen.clear()
+                tunnel = TUNNEL_MANAGER.connect(pod_id)
+                _kick_idle_grey_backfill()
+                return {"ready": True, "tunnel": tunnel, "health": health}
         except Exception:
-            pass
-
+            pass  # a machine that has only just begun does not answer yet
+        snap = BOOTSTRAP_STATE.snapshot()
+        if snap.get("active"):
+            if snap.get("pod_id") == pod_id:
+                # Same machine is already setting up — return its live progress idempotently instead of a misleading 409 error!
+                return {"ready": False, "bootstrap": snap}
+            raise HTTPException(
+                status_code=409,
+                detail=f"Machine {snap.get('pod_id')} is currently finishing setup. Wait a moment for it to finish before setting up a second uninitialized machine.",
+            )
         try:
-            boot = start_h3_bootstrap(pod_id, on_ready_callback=_wire_h3)
-            return {"ready": False, "bootstrapping": True, "bootstrap": boot}
+            return {"ready": False, "bootstrap": start_h3_bootstrap(pod_id, on_ssh=gpu_guard.protect)}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.post("/api/runpod/pods/{pod_id}/bootstrap")
-    def runpod_pod_bootstrap(pod_id: str):
-        try:
-            def _wire_h3(ep_url: str) -> None:
-                update_provider_config("minimax_h3", {"endpoint_url": ep_url})
-            return {"bootstrap": start_h3_bootstrap(pod_id, on_ready_callback=_wire_h3)}
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.post("/api/runpod/pods/{pod_id}/tunnel")
-    def runpod_pod_tunnel(pod_id: str):
-        try:
-            tinfo = TUNNEL_MANAGER.connect(pod_id)
-            if tinfo.get("endpoint_url"):
-                update_provider_config("minimax_h3", {"endpoint_url": tinfo["endpoint_url"]})
-            health = check_comfy_h3_health(tinfo.get("endpoint_url") or "")
-            return {"tunnel": tinfo, "health": health}
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.delete("/api/runpod/tunnel")
-    def runpod_disconnect_tunnel():
-        return {"tunnel": TUNNEL_MANAGER.disconnect()}
 
     @app.get("/api/runpod/pods/{pod_id}/logs")
     def runpod_pod_logs(pod_id: str):
@@ -2972,20 +3276,38 @@ def create_app(store: PlaygroundStore | None = None, sheets: Sheets | None = Non
 
     @app.get("/api/runpod/bootstrap")
     def runpod_bootstrap_status():
-        return {"bootstrap": BOOTSTRAP_STATE.snapshot(), "tunnel": TUNNEL_MANAGER.status()}
+        boot = BOOTSTRAP_STATE.snapshot()
+        tunnel = TUNNEL_MANAGER.status()
+        if not boot.get("active") and tunnel.get("connected"):
+            _kick_idle_grey_backfill()
+        return {"bootstrap": boot, "tunnel": tunnel}
 
-    atexit.register(TUNNEL_MANAGER.disconnect)
 
     # ---------- Safe Asset & Pose Guide Serving ----------
 
     @app.get("/api/files/{char_id}/{relpath:path}")
-    def serve_project_file(char_id: str, relpath: str):
+    def serve_project_file(char_id: str, relpath: str, w: int | None = None, bare: bool = False):
+        """A file, or with `w` a small copy of a picture that is at least that wide. What shows a bare body comes covered (shield.py) unless `bare` is asked for, which only the SFW switch does."""
         try:
             p = pg_store.resolve_asset_path(char_id, relpath)
         except (ValueError, PermissionError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if not p.is_file():
             raise HTTPException(status_code=404, detail="File not found")
+        if not bare and p.suffix.lower() in shield.PICTURES:
+            rel = p.relative_to(pg_store.resolve_asset_path(char_id, ".")).as_posix()  # as the file lies there, not as it was asked for
+            rec = next((g for g in pg_store.records(char_id) if g.image_relpath == rel), None) if rel.startswith("generations/") else None
+            try:
+                copy = shield.covered(p, rel, rec, w)
+            except Exception:  # noqa: BLE001  rather no picture than a bare one
+                raise HTTPException(status_code=503, detail="The cover for this picture could not be made")
+            if copy:
+                return FileResponse(copy, headers={"Cache-Control": "no-cache", "X-Covered": "1"})
+        if w:
+            try:
+                p = small.small(p, w)
+            except OSError:
+                pass  # the picture itself, then
         return FileResponse(p)
 
     @app.get("/api/guides/{style}/{view_id}")

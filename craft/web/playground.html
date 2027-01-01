@@ -17,6 +17,7 @@
   </script>
   <link rel="stylesheet" href="/playground.css">
   <link rel="stylesheet" href="/studio/sheets.css">
+  <link rel="stylesheet" href="/studio/board.css">
 </head>
 <body>
   <!-- Calm Single-Row 3-Zone Studio Header (Split-Pane Safe at 960px & 1280px+) -->
@@ -40,7 +41,7 @@
       </div>
     </div>
 
-    <!-- 5-Surface Studio Navigation (Overview · 1 Casting · 2 Looks · 3 Sheets · 4 Turnaround · 5 Sculpt) -->
+    <!-- 5-Surface Studio Navigation (Overview · 1 Casting · 2 Sheets · 3 Turnaround · 4 Sculpt). Looks is put away until it is settled what it has to do; its page and its data stay. -->
     <nav id="stageNav" class="stage-stepper" aria-label="Creation workflow" hidden>
       <button data-stage="overview" class="stage-btn">
         <span class="step-icon" aria-hidden="true">◈</span>
@@ -52,22 +53,22 @@
         <span>Casting</span>
         <span id="pipCandidates" class="step-count"></span>
       </button>
-      <button data-stage="wardrobe" class="stage-btn">
-        <span class="step-num">2</span>
+      <button data-stage="wardrobe" class="stage-btn" hidden>
+        <span class="step-num"></span>
         <span>Looks</span>
         <span id="pipLooks" class="step-count"></span>
       </button>
       <button data-stage="sheets" class="stage-btn">
-        <span class="step-num">3</span>
+        <span class="step-num">2</span>
         <span>Sheets</span>
       </button>
       <button data-stage="turnaround" class="stage-btn">
-        <span class="step-num">4</span>
+        <span class="step-num">3</span>
         <span>Turnaround</span>
         <span id="pipTurn" class="step-count">0/10</span>
       </button>
       <button data-stage="sculpt" class="stage-btn">
-        <span class="step-num">5</span>
+        <span class="step-num">4</span>
         <span>Sculpt</span>
         <span id="pipSculpt" class="step-count" hidden>3D</span>
       </button>
@@ -98,15 +99,13 @@
             <button id="openAllProvidersBtn" type="button" class="link-btn">Configure →</button>
           </div>
           <div id="modelPopoverList" class="model-popover-list"></div>
-          <div class="popover-foot">
-            <button id="runpodTopPill" type="button" class="btn btn-sm full-w" data-tip="Manage MiniMax H3 Cloud GPU pod &amp; prepaid balance">
-              <span id="runpodTopDot" class="status-dot"></span>
-              <span>⚡ Cloud GPU · </span>
-              <span id="runpodTopLabel">Status</span>
-            </button>
-          </div>
         </div>
       </div>
+
+      <button id="runpodTopPill" type="button" class="compute-pill" data-tip="Your rented GPUs: choose one, start another, shut one down">
+        <span id="runpodTopDot" class="status-dot"></span>
+        <span id="runpodTopLabel">GPU</span>
+      </button>
 
       <button id="queueTopPill" type="button" class="compute-pill" data-tip="Inspect, reorder, or cancel active &amp; queued renders">
         <span id="queueTopDot" class="status-dot"></span>
@@ -378,15 +377,18 @@
 
       <!-- SURFACE 1: PROMPT-CENTERED CASTING & SIDE-BY-SIDE DOCKED CANDIDATE WORKBENCH -->
       <section id="viewExplore" class="stage-pane explore-split-layout">
+        <!-- One wording to a row, one seed to a column: studio/board.js -->
+        <div id="castingBoard" class="board"></div>
+        <!-- Characters cast as single pictures, before there was the casting sheet, keep the page they were made on. -->
         <!-- View A: Scrollable Candidate Grid + Pinned Tweak Threads + Docked Prompt Recipe -->
         <div id="castingGridView" class="casting-grid-view">
           <div class="stage-subbar">
             <div class="subbar-left">
+              <button id="castBackBtn" type="button" class="btn btn-sm">← Casting board</button>
               <div id="exploreFilterSeg" class="seg-group compact">
                 <button data-filter="all" class="active">All</button>
                 <button data-filter="starred">★ Shortlist</button>
-                <button data-filter="full_body">Full Body</button>
-                <button data-filter="portrait">Portraits</button>
+                <button data-filter="master">Masters</button>
               </div>
               <span id="exploreCountLabel" class="muted-xs"></span>
             </div>
@@ -422,8 +424,8 @@
             <div id="exploreEmpty" class="empty-hero" hidden>
               <div class="empty-card">
                 <div class="section-kicker">STEP 1 · CASTING</div>
-                <h2>Describe your character and roll fast</h2>
-                <p>Type a prompt below and roll <strong>4× candidates</strong> until a face, build, and vibe click. Click any candidate card to open its <strong>In-Place Workbench</strong> — peel layers (Dressed ↔ Grey ↔ Bare ↔ Bald Sculpt Ref), check profile &amp; rear angles, inspect 1:1, and lock your identity for agent handoff.</p>
+                <h2>Describe your character</h2>
+                <p>Every roll is one picture with five photographs: the whole figure from the front, the side and behind, and two portraits. Roll <strong>Drafts</strong> until the words are right, then roll them at <strong>Master</strong>, choose the person and lock one.</p>
                 <div class="empty-actions">
                   <button id="emptyRoll4Btn" class="btn btn-primary">Roll 4× Candidates</button>
                   <button id="emptyRoll1Btn" class="btn">Roll 1×</button>
@@ -437,26 +439,28 @@
           <!-- Docked Bottom P2 Transparent Prompt Recipe & Invariant Composer -->
           <div class="casting-composer-dock" id="castingComposerDock">
             <div class="casting-composer-card">
-              <div id="promptRecipeMount"></div>
               <div id="inlineRefStrip" class="inline-ref-strip" hidden></div>
-
+              <div id="composerReadinessBox" class="readiness-inline" hidden></div>
               <div class="casting-prompt-row">
                 <div class="casting-prompt-col">
-                  <textarea id="positiveInput" class="textarea-clean casting-prompt-input" rows="2"
-                    placeholder="Describe your character — age, face, hair, clothing, vibe… (⌘↵ to roll)"></textarea>
-                  <div id="activeVarsStrip" class="harness-foot-row">
-                    <button id="toggleLivePromptPeekBtn" type="button" class="harness-toggle-btn" data-tip="Inspect exact camera, pose &amp; coverage text appended by the compiler">
-                      <span id="harnessSummaryText">Inspect Compiled Harness Clauses</span>
+                  <textarea id="positiveInput" class="textarea-clean casting-prompt-input" rows="3" aria-label="Description of the character"
+                    placeholder="Describe your character: age, height, build, skin, face, hair, and what shows from the side and from behind. Pose, clothing, light and camera are added for you. (⌘↵ to roll)"></textarea>
+                  <div class="casting-negative-section">
+                    <div class="casting-negative-head">
+                      <label for="negativeInput" class="casting-negative-label">Negative prompt</label>
+                      <span id="negModeBadge" class="mini-badge">Woven</span>
+                    </div>
+                    <textarea id="negativeInput" class="textarea-clean casting-negative-input" rows="2" aria-label="Negative prompt (things to exclude)"
+                      placeholder="Things to exclude (airbrushed skin, extra fingers, harsh shadows)…"></textarea>
+                  </div>
+                  <div class="harness-foot-row">
+                    <button id="toggleLivePromptPeekBtn" type="button" class="harness-toggle-btn" data-tip="The words about layout, pose and light that go along with yours">
+                      <span id="harnessSummaryText">What is added to your words</span>
                       <span class="caret" aria-hidden="true">▾</span>
                     </button>
-                    <div class="harness-foot-right" hidden>
-                      <span id="activeVarsLabel" class="muted-xs"></span>
-                      <button id="clearPromptForVarsBtn" type="button" class="link-btn" hidden>Reset to Variables</button>
-                      <button id="jumpToDnaBtn" type="button" class="link-btn" hidden>Edit Variables</button>
-                    </div>
                   </div>
                   <div id="livePromptPeek" class="harness-peek-box" hidden>
-                    <div id="livePromptPeekBody" class="harness-peek-text">Loading harness text…</div>
+                    <div id="livePromptPeekBody" class="harness-peek-text">Loading…</div>
                   </div>
                 </div>
                 <div id="footerExploreBtns" class="casting-roll-actions">
@@ -470,30 +474,13 @@
 
               <div class="casting-controls-bar">
                 <div class="casting-controls-left">
-                  <div id="framingQualityRow" class="casting-pill-group">
-                    <div id="framingSeg" class="seg-group compact">
-                      <button data-framing="full_body" class="active">Full Body</button>
-                      <button data-framing="portrait">Portrait</button>
-                    </div>
-                    <div id="composerQualityWrap">
-                      <select id="qualitySelect" class="select-clean compact-select" aria-label="Resolution" data-tip="Cast in Draft for fast exploration, or cast directly in Confirm (16.6 MP) / Master (47.6 MP) to skip step-up drift."></select>
-                    </div>
-                    <select id="stylePresetSelect" class="select-clean compact-select" aria-label="Visual Style">
-                      <option value="photoreal">Studio</option>
-                      <option value="cinematic_photo">Candid</option>
-                      <option value="anime" disabled>Anime</option>
-                    </select>
+                  <div id="castSizeSeg" class="seg-group compact" role="group" aria-label="Size of the next roll">
+                    <button type="button" data-cast-size="master" class="active">Master</button>
+                    <button type="button" data-cast-size="draft">Draft</button>
                   </div>
-
-                  <div id="studioWearControls" class="casting-wear-pills">
-                    <span class="mini-badge" data-tip="Bare is always generated first as the canonical reference for sheets, normals, depth, and skin.">Bare first</span>
-                    <label class="toggle-mini" data-tip="Also derive a matched Studio Grey SFW preview directly from each Bare render (same face, hair, and build).">
-                      <input id="dualGreyNudeToggle" type="checkbox" checked>
-                      <span id="studioWearLabel">+ SFW Grey</span>
-                    </label>
+                  <div id="studioWearControls" class="casting-wear-pills" hidden>
                     <input id="studioWearToggle" type="checkbox" hidden>
                   </div>
-
                   <div class="casting-seed-pill" title="Seed control (click dice to lock/unlock)">
                     <button id="seedLockBtn" class="btn-icon btn-icon-xs" title="Lock or unlock seed">🎲</button>
                     <input id="seedInput" type="number" class="text-clean mono seed-inline-input" value="12345" aria-label="Seed">
@@ -501,14 +488,8 @@
                     <span id="seedStateHint" class="sr-only">Random each roll</span>
                   </div>
                 </div>
-
                 <div class="casting-controls-right">
-                  <select id="insertVarSelect" class="select-clean compact-select" aria-label="Insert character variable" hidden>
-                    <option value="">+ Var…</option>
-                  </select>
-                  <button type="button" class="btn btn-sm" data-open-tools="dna">Variables <span id="varsCountBadge" class="mini-badge">0</span></button>
-                  <button type="button" class="btn btn-sm" data-open-tools="refs" id="jumpToRefsBtn" data-tip="References you attach to your next roll. What a finished picture was drawn with is written on the picture itself.">Attached refs <span id="refCountBadge" class="mini-badge">0</span></button>
-                  <button type="button" class="btn btn-sm" data-open-tools="advanced">Pose &amp; Neg</button>
+                  <span id="castCost" class="muted-xs"></span>
                   <span id="footerEngineSummary" class="sr-only"></span>
                 </div>
               </div>
@@ -520,29 +501,33 @@
         <div id="candidateWorkbench" class="workbench-shell" hidden>
           <div class="workbench-topbar">
             <div class="workbench-topbar-left">
-              <button id="wbBackBtn" type="button" class="btn btn-sm" data-tip="Close Workbench">✕ Close</button>
-              <button id="wbToggleExpandBtn" type="button" class="btn btn-sm" data-tip="Toggle side-by-side split vs full-width Workbench">⤢ Expand</button>
+              <button id="wbBackBtn" type="button" class="btn btn-sm btn-icon" aria-label="Close" data-tip="Close" data-kbd="Esc">✕</button>
+              <button id="wbToggleExpandBtn" type="button" class="btn btn-sm btn-icon" aria-label="Use the whole width">⤢</button>
+              <button id="wbPrevCandBtn" type="button" class="btn btn-sm btn-icon" aria-label="Previous roll" data-tip="Previous roll, same place and zoom" data-kbd="←">‹</button>
+              <button id="wbNextCandBtn" type="button" class="btn btn-sm btn-icon" aria-label="Next roll" data-tip="Next roll, same place and zoom" data-kbd="→">›</button>
               <div class="workbench-title-group">
                 <strong id="wbTitle">Candidate</strong>
                 <span id="wbSeedBadge" class="mini-badge mono">Seed —</span>
+                <span id="wbStatusBadge" class="mini-badge" hidden></span>
                 <button id="wbRefBadge" type="button" class="mini-badge wb-ref-pill" hidden></button>
-                <span id="wbStatusBadge" class="mini-badge">Candidate</span>
               </div>
             </div>
             <div class="workbench-topbar-right">
               <button id="wbPinThreadBtn" type="button" class="btn btn-sm" data-tip="Pin this candidate as an iterative Tweak Thread">⇄ Pin Thread</button>
-              <button id="wbPrevCandBtn" type="button" class="btn btn-sm" aria-label="Previous candidate" data-tip="Previous candidate" data-kbd="←">‹</button>
-              <button id="wbNextCandBtn" type="button" class="btn btn-sm" aria-label="Next candidate" data-tip="Next candidate" data-kbd="→">›</button>
-              <button id="wbShortlistBtn" type="button" class="btn btn-sm">★ Shortlist</button>
-              <button id="wbDeleteBtn" type="button" class="btn btn-sm btn-danger">Delete</button>
-              <button id="wbLockBtn" type="button" class="btn btn-ok">★ Lock Identity</button>
+              <button id="wbShortlistBtn" type="button" class="btn btn-sm btn-icon" aria-label="Shortlist">☆</button>
+              <button id="wbDeleteBtn" type="button" class="btn btn-sm btn-icon" aria-label="Delete" data-tip="Delete this roll (Undo with ⌘Z)">🗑</button>
+              <span id="wbToMaster" class="wb-to-master" hidden>
+                <button type="button" class="btn btn-sm btn-primary" data-cast-grow data-tip="Refine this exact Draft to Master (11008 × 5504) keeping the same person and layout">Grow to Master</button>
+                <button type="button" class="btn btn-sm" data-cast-master="4" data-tip="Roll 4 fresh Master sheets from these words">Roll 4× Fresh</button>
+              </span>
+              <button id="wbLockBtn" type="button" class="btn btn-sm btn-ok">★ Lock</button>
             </div>
           </div>
 
           <div class="workbench-body">
             <!-- Left: Shared P1 Multi-Mode Registered Visual Comparator + Filmstrip -->
             <div class="workbench-stage">
-              <div class="workbench-loupe-bar">
+              <div class="workbench-loupe-bar" id="wbLoupeBar">
                 <span class="section-kicker">COMPARE AGAINST</span>
                 <select id="wbBaselineSelect" class="select-clean compact-select" aria-label="Comparison baseline layer"></select>
               </div>
@@ -558,10 +543,12 @@
               </div>
               <div id="wbComparatorMount" style="flex:1;min-height:280px;display:flex;"></div>
               <div id="wbFilmstrip" class="wb-filmstrip"></div>
+              <div id="wbStatus" class="wb-status"></div>
             </div>
 
             <!-- Right (36%): Unified Active Recipe, View Switcher, and Feed-Forward Render Stage -->
             <aside class="workbench-controls">
+              <div id="wbSheetPanel" class="wb-sheet-panel" hidden></div>
               <div class="composer-card wb-provenance-card" id="wbProvenanceCard">
                 <div class="row-between">
                   <span class="section-kicker">THIS IMAGE'S RECIPE</span>
@@ -581,7 +568,7 @@
                 </details>
               </div>
 
-              <div class="composer-card">
+              <div class="composer-card" id="wbLayersCard">
                 <div class="row-between">
                   <span class="section-kicker">LAYERS &amp; ANGLES</span>
                   <span id="wbActiveViewLabel" class="mini-badge">Front 0°</span>
@@ -589,10 +576,6 @@
                 <p class="muted-xs mt-4">Solid tiles switch existing renders instantly. Dashed tiles stage a new render below so you can inspect its references and variables before running.</p>
                 <div class="muted-xs mt-8" style="font-weight:600;">Anatomical &amp; Sculpt Layers</div>
                 <div id="wbLayerBtns" class="wb-layer-grid mt-4"></div>
-                <div class="row-between mt-6">
-                  <span class="muted-xs">Outfits &amp; hairstyles live in Looks</span>
-                  <button id="wbJumpLooksBtn" type="button" class="link-btn">Open 2 · Looks →</button>
-                </div>
                 <div class="muted-xs mt-8" style="font-weight:600;">Camera Angles</div>
                 <div id="wbAngleBtns" class="wb-angle-grid mt-4"></div>
               </div>
@@ -637,6 +620,14 @@
                       <span>Keep seed</span>
                     </label>
                   </div>
+                  <label id="wbStageStyleWrap" class="row-between mt-6" data-tip="Light and background. Another look is another picture, even with the same seed.">
+                    <span class="muted-xs">Look</span>
+                    <select id="wbStageStyle" class="select-clean compact-select">
+                      <option value="sheets">Even Light</option>
+                      <option value="photoreal">Window Light</option>
+                      <option value="cinematic_photo">Candid</option>
+                    </select>
+                  </label>
                   <textarea id="wbPromptSnapshot" rows="3" class="textarea-clean mt-4" placeholder="Edit prompt or extra guidance before rendering…"></textarea>
                 </div>
 
@@ -850,20 +841,9 @@
           <div id="refList" class="ref-list mt-10"></div>
         </div>
 
-        <!-- Tab 3: Pose, Negative & Compiled Prompt -->
+        <!-- Tab 3: Pose & Compiled Prompt -->
         <div id="railAdvanced" class="tools-tab-pane" hidden>
-          <details id="negDetails" class="accordion-card" open>
-            <summary>
-              <span>Negative / Exclusions</span>
-              <span id="negModeBadge" class="mini-badge">Woven</span>
-            </summary>
-            <div class="accordion-body">
-              <textarea id="negativeInput" class="textarea-clean" rows="3"
-                placeholder="Things to exclude (airbrushed skin, extra fingers, harsh shadows)…"></textarea>
-            </div>
-          </details>
-
-          <details id="poseDetails" class="accordion-card mt-10" open>
+          <details id="poseDetails" class="accordion-card" open>
             <summary>
               <span>Full-Body Pose &amp; Guide</span>
               <span id="poseSummaryChip" class="mini-badge">Forward-W</span>
@@ -978,6 +958,7 @@
         </div>
         <button id="closeCompareBtn" type="button" class="btn-icon" aria-label="Close Comparison" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
+      <div id="compareModalDiff" class="compare-modal-diff" hidden></div>
       <div id="compareModalBody" class="compare-grid"></div>
     </div>
   </div>
@@ -988,7 +969,6 @@
       <div class="modal-head">
         <div>
           <strong>New Character</strong>
-          <span class="muted-xs">Create a new character in your studio library</span>
         </div>
         <button id="closeNewCharBtn" type="button" class="btn-icon" aria-label="Close New Character" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
@@ -997,17 +977,14 @@
           <span>Character Name</span>
           <input id="newCharName" class="text-clean" placeholder="e.g. Nadia, Mateo, Soren…">
         </label>
-        <div class="two-col mt-12">
-          <label class="field-stack">
-            <span>First Version Label</span>
-            <input id="newCharVersionLabel" class="text-clean" value="v1" placeholder="e.g. v1, Concept, Photoreal">
-          </label>
-          <label class="field-stack">
-            <span>Starter Template</span>
-            <select id="newCharPreset" class="select-clean"></select>
-          </label>
+        <div class="field-stack mt-12">
+          <span>Is your character a woman or a man?</span>
+          <div id="newCharFrameSeg" class="seg-group" role="radiogroup" aria-label="Woman or man">
+            <button type="button" role="radio" aria-checked="false" data-new-frame="female">Woman</button>
+            <button type="button" role="radio" aria-checked="false" data-new-frame="male">Man</button>
+          </div>
+          <small class="muted-xs">Decides the wording, the body the sculpt starts from, and what the SFW view covers.</small>
         </div>
-        <p class="muted-xs mt-12">Holdout subjects (<code>sanaa</code>, <code>lev</code>) are automatically protected and cannot be overwritten.</p>
         <div class="modal-foot">
           <button id="cancelNewCharBtn" class="btn">Cancel</button>
           <button id="confirmNewCharBtn" class="btn btn-primary">Create Character</button>
@@ -1060,73 +1037,25 @@
     <div class="drawer-panel drawer-wide">
       <div class="modal-head">
         <div>
-          <strong>Cloud GPU &amp; Image Models</strong>
-          <span class="muted-xs">One-click RunPod GPU for MiniMax H3, or configure other image models</span>
+          <strong>GPUs and image models</strong>
+          <span class="muted-xs">Which rented GPU this studio draws on, and which image model it uses</span>
         </div>
         <button id="closeProvidersBtn" type="button" class="btn-icon" aria-label="Close Cloud GPU &amp; Models" data-tip="Close" data-kbd="Esc">✕</button>
       </div>
 
       <div class="drawer-tabs">
-        <button data-drawer-tab="runpod" class="drawer-tab active">MiniMax H3 Cloud GPU</button>
-        <button data-drawer-tab="providers" class="drawer-tab">All Image Models</button>
+        <button data-drawer-tab="runpod" class="drawer-tab active">GPUs</button>
+        <button data-drawer-tab="providers" class="drawer-tab">Image models</button>
       </div>
 
       <!-- Tab 1: Simple-First MiniMax H3 Cloud GPU Control -->
       <div id="drawerTabRunpod" class="drawer-body">
-        <div class="row-between">
-          <span class="muted-xs" id="runpodConnNote">Checking cloud GPU status…</span>
-          <button id="refreshRunpodBtn" class="btn btn-sm">↻ Refresh</button>
-        </div>
-
-        <!-- Primary One-Click GPU Card -->
-        <div id="rpSimpleStatusCard" class="gpu-hero-card">
-          <div class="muted-xs">Checking MiniMax H3 GPU status…</div>
-        </div>
-
-        <!-- Live Setup Logs (only shown when user expands or on error) -->
-        <div id="rpBootstrapBox" class="bootstrap-box" hidden>
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span id="rpBootSpinner" class="spinner" hidden></span>
-              <strong id="rpBootTitle">MiniMax H3 Status</strong>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button id="rpUseH3NowBtn" class="btn btn-sm btn-ok" hidden>Use MiniMax H3</button>
-              <button id="rpDisconnectTunnelBtn" class="btn btn-sm" hidden>Disconnect</button>
-            </div>
-          </div>
-          <div id="rpBootMsg" class="muted-xs"></div>
-          <pre id="rpBootLogs" class="compiled-pre" hidden></pre>
-        </div>
-
-        <div class="metric-grid" id="runpodMetrics">
-          <div class="metric-card">
-            <span class="metric-label">Prepaid Balance</span>
-            <strong id="rpBalanceVal" class="metric-val">—</strong>
-            <span id="rpBillingMode" class="muted-xs">RunPod Account</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">Active Burn / Limit</span>
-            <strong id="rpBurnVal" class="metric-val">$0.00/hr</strong>
-            <div class="quota-bar"><div id="rpQuotaFill" class="quota-fill"></div></div>
-            <span id="rpLimitLabel" class="muted-xs">Limit —</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">Today's Spend</span>
-            <strong id="rpTodayVal" class="metric-val">—</strong>
-            <span class="muted-xs">UTC today</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">30-Day Spend</span>
-            <strong id="rp30dVal" class="metric-val">—</strong>
-            <span id="rp30dBreak" class="muted-xs">GPU + Disk</span>
-          </div>
-        </div>
+        <div id="machinesMount" class="machines"><p class="muted-xs">Looking for your machines…</p></div>
 
         <!-- Recent Pod & Render Activity / Error Diagnostics -->
         <details id="rpDiagDetails" class="advanced-details">
           <summary>
-            <span>Pod &amp; Render Activity Log</span>
+            <span>What happened</span>
             <span style="display:flex;align-items:center;gap:8px;">
               <span id="rpDiagCountBadge" class="mini-badge">0 events</span>
               <button id="clearDiagBtn" type="button" class="link-btn" title="Clear log">Clear</button>
@@ -1134,76 +1063,6 @@
           </summary>
           <div class="advanced-details-body">
             <div id="rpDiagList" class="diag-list"><div class="muted-xs">No recent errors or pod events.</div></div>
-          </div>
-        </details>
-
-        <!-- Advanced Hardware, Pod List & Raw Logs tucked cleanly away -->
-        <details id="rpAdvancedDetails" class="advanced-details">
-          <summary>Advanced GPU &amp; Pod Controls <span id="rpPodCountBadge" class="mini-badge">0 pods</span></summary>
-          <div class="advanced-details-body">
-            <div class="runpod-box">
-              <div class="row-between">
-                <h4>Your RunPod Pods</h4>
-                <span class="muted-xs">Stop or terminate pods to stop billing</span>
-              </div>
-              <div id="runpodPodsList" class="runpod-list">Loading RunPod pods…</div>
-              <div id="rpLogsWrap" hidden>
-                <div class="row-between mt-6">
-                  <span class="section-kicker">LIVE GPU LOGS</span>
-                  <button id="rpCloseLogsBtn" class="link-btn">Hide</button>
-                </div>
-                <pre id="rpPodLogsPre" class="compiled-pre"></pre>
-              </div>
-            </div>
-
-            <div class="runpod-box">
-              <div class="row-between">
-                <h4>Launch Custom GPU Pod</h4>
-                <span class="mini-badge accent">Auto-Stop Protected</span>
-              </div>
-              <div class="two-col">
-                <label class="field-stack">
-                  <span>GPU Instance (≥48 GB VRAM)</span>
-                  <select id="rpGpuSelect" class="select-clean"></select>
-                </label>
-                <label class="field-stack">
-                  <span>Region</span>
-                  <select id="rpDcSelect" class="select-clean">
-                    <option value="ANY" selected>Any Available Region (Best Stock)</option>
-                    <option value="H3_GLOBAL">Non-Excluded Only (CA / IS / NO / JP / AU)</option>
-                    <option value="CA-MTL-1">CA-MTL-1 (Canada)</option>
-                    <option value="CA-MTL-3">CA-MTL-3 (Canada)</option>
-                    <option value="EU-RO-1">EU-RO-1 (Europe)</option>
-                    <option value="US-KS-2">US-KS-2 (US)</option>
-                    <option value="US-TX-3">US-TX-3 (US)</option>
-                  </select>
-                </label>
-              </div>
-              <div class="two-col">
-                <label class="field-stack">
-                  <span>Auto-Stop Safety Timer</span>
-                  <select id="rpLeaseSelect" class="select-clean">
-                    <option value="30">30 minutes</option>
-                    <option value="60" selected>60 minutes (Recommended)</option>
-                    <option value="90">90 minutes</option>
-                    <option value="120">2 hours</option>
-                    <option value="180">3 hours</option>
-                  </select>
-                </label>
-                <label class="field-stack">
-                  <span>Disk Size (GB)</span>
-                  <input id="rpDiskInput" type="number" min="60" max="300" step="10" value="100" class="text-clean mono">
-                </label>
-              </div>
-              <label class="toggle-mini">
-                <input id="rpAutoBootCheck" type="checkbox" checked>
-                <span>Automatically prepare MiniMax H3 and connect when ready</span>
-              </label>
-              <div class="cost-preview-bar">
-                <span id="rpCostEstimate" class="mono">Calculating live RunPod pricing…</span>
-                <button id="rpLaunchBtn" class="btn btn-primary">Launch GPU</button>
-              </div>
-            </div>
           </div>
         </details>
       </div>

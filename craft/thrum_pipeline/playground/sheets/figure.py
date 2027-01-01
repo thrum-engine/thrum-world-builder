@@ -1,9 +1,10 @@
 """A character's own proportions for the clay, read from one picture of them from the front.
 
-    python -m thrum_pipeline.playground.sheets.figure <picture.png> <out.npz>      about two minutes on the Mac
+    python -m thrum_pipeline.playground.sheets.figure <picture.png> <out.npz> [--side left.png --back back.png]      about two minutes on the Mac, five with all three
 
 An average mannequin hands its own shoulders, waist and jaw to whoever is drawn from it. So the body model is first fitted to the outline and the
-surface directions of the picture that says who the character is. Where hair lies, neither counts. `<out>.npz` holds the body model's description of the
+surface directions of the picture that says who the character is. Where hair lies, neither counts. A front view does not say how deep a chest, a belly or a seat is; the whole
+figures from the left side and from behind, which a casting sheet has, do. `<out>.npz` holds the body model's description of the
 person (`beta`) and its points at rest (`rest`, metres), so the clay can take any stance; `<out>.jpg` shows the fit beside the picture, `<out>.json` how well it sits.
 """
 
@@ -24,6 +25,7 @@ from .parts import IS, Parts
 
 TALL = 1664  # the picture's height while it is measured
 LIMITS = {"outline_mm": 6.0, "normal_deg": 12.0, "widths_pct": 4.0}
+ALL_SIDES = {"widths_pct": 6.0}  # one body for the front, the side and the back is a compromise, for she moved between those photographs: 6% of a chest is 8 mm a side, about what the outline may be off
 BANDS = {"shoulders": 0.815, "chest": 0.735, "waist": 0.635, "hips": 0.505, "thigh": 0.42, "calf": 0.20}  # heights at which widths are compared, as shares of the figure's
 
 
@@ -58,7 +60,10 @@ def look(picture: Path):
     return rgb, np.where(on, labels, 0), n, z
 
 
-def as_view(labels: np.ndarray, normal: np.ndarray, tall: int, height_m: float):
+AROUND = {"front": ("front", 0.0), "side": ("west", 90.0), "back": ("back", 180.0)}  # what the body fit calls each picture, and from where it looks
+
+
+def as_view(labels: np.ndarray, normal: np.ndarray, tall: int, height_m: float, which: str = "front"):
     """The picture as evidence for the fit: outline and directions, both without the hair; the feet count with their outline only, since the front hardly shows their shape."""
     from scipy.spatial import cKDTree
 
@@ -80,7 +85,7 @@ def as_view(labels: np.ndarray, normal: np.ndarray, tall: int, height_m: float):
     ys = np.flatnonzero(on.any(1))
     top = ys[0] + (0.012 * np.ptp(ys) if hair[ys[0] + 2].any() else 0)  # hair stands off the skull
     wide = height_m * size[0] / (ys[-1] - top)
-    return View("front", *size, on, n.astype(np.float32), p[keep], pn[keep], cKDTree(p[keep]), inside, 0.0, 0.0, wide)
+    return View(AROUND[which][0], *size, on, n.astype(np.float32), p[keep], pn[keep], cKDTree(p[keep]), inside, AROUND[which][1], 0.0, wide)
 
 
 def stand(skin, view, labels: np.ndarray, log=print):
@@ -218,6 +223,12 @@ def below_the_arms(whole: list[np.ndarray], arms: list[np.ndarray], top: float, 
     return BANDS["chest"]
 
 
+def beyond(report: dict) -> dict[str, float]:
+    """What is further off than it may be, each with its limit. Asked anew every time, so a reading that is kept goes by the limits of today."""
+    limits = {**LIMITS, **(ALL_SIDES if len(report.get("sides_mm") or {}) > 1 else {})}
+    return {q: limit for q, limit in limits.items() if report[q] > limit}
+
+
 def widths(on: np.ndarray, top: float, foot: float, bands: dict[str, float]) -> dict[str, float]:
     """Width of the trunk or of both legs at a few heights, as a share of the figure's height."""
     out = {}
@@ -228,7 +239,42 @@ def widths(on: np.ndarray, top: float, foot: float, bands: dict[str, float]) -> 
     return out
 
 
-def fit(picture: Path, out: Path, *, threads: int = 6, usual: float = 3e-2, log=lambda s: print(s, flush=True)) -> dict:
+def outline_off(skin, st, view, k: int) -> np.ndarray:
+    """How far the fitted body's outline is from every point of the picture's, millimetres."""
+    from ...sculpt.joint.fit import _freeze, seen
+    from ...sculpt.joint.model import raster
+
+    rest, joints = skin.rest(st.beta)
+    body, _, cam = seen(skin, st, view, k, rest + st.offset, joints)
+    cam = _freeze(cam)
+    _, (tid, _) = raster(body.numpy().astype(np.float64), skin.tris, *cam, view.width, view.height)
+    far = cv2.distanceTransform(1 - cv2.Canny((tid >= 0).astype(np.uint8) * 255, 50, 150) // 255, cv2.DIST_L2, 5)
+    at = np.clip(np.rint(view.contour).astype(int), 0, [view.width - 1, view.height - 1])
+    return far[at[:, 1], at[:, 0]] * 1000 / cam[3]
+
+
+def from_all_sides(skin, st, seen_: dict[str, tuple], tall: float, face, hands, usual: float, log=print):
+    """Carry on from the front with the side and the back: one body for all three, and a little freedom of stance in each, since she moved between the photographs."""
+    import torch
+
+    from ...sculpt.joint.newton import fit_newton, place
+
+    names = ["front", *(n for n in ("side", "back") if n in seen_)]
+    more = len(names) - 1
+    grown = lambda t: torch.cat([t, torch.zeros(more, *t.shape[1:])])
+    st = type(st)(st.beta, st.pose, grown(st.view_pose), grown(st.cam), st.offset, st.lens)
+    small = [as_view(*seen_[n], 832, tall, n) for n in names]
+    for k in range(1, len(names)):
+        st = place(skin, st, small, k, rounds=6)
+    for height, rounds, w_shape, w_pose, reach in ((832, 8, 2 * usual, 0.5, (30.0, 8.0)), (1248, 6, usual, 0.3, (14.0, 6.0))):
+        views = small if height == 832 else [as_view(*seen_[n], height, tall, n) for n in names]
+        st = fit_newton(skin, views, st, landmarks=face, marks=hands or None, rounds=rounds, w_shape=w_shape, w_pose=w_pose, reach=reach, log=lambda s: None)
+    off = {n: round(float(np.median(outline_off(skin, st, v, k))), 1) for k, (n, v) in enumerate(zip(names, views))}
+    log("[figure] Read from all sides, outline off by " + ", ".join(f"{v} mm ({n})" for n, v in off.items()))
+    return st, views, off
+
+
+def fit(picture: Path, out: Path, *, more: dict[str, Path] | None = None, threads: int = 6, usual: float = 3e-2, log=lambda s: print(s, flush=True)) -> dict:
     import torch
 
     from ...sculpt.joint.fit import State, _freeze, camera, fit_body, pose_body, seen, view_rotvec
@@ -257,6 +303,11 @@ def fit(picture: Path, out: Path, *, threads: int = 6, usual: float = 3e-2, log=
     v = as_view(labels, normal, 1248, tall)
     st = fit_newton(skin, [v], st, landmarks=face, marks=hands or None, rounds=10, w_shape=2 * usual, w_pose=0.5, log=lambda s: None)
     st = fit_newton(skin, [v], st, landmarks=face, marks=hands or None, rounds=8, w_shape=usual, w_pose=0.3, reach=(16.0, 6.0), log=lambda s: None)
+    sides = {}
+    if more:
+        looks = {n: look(p) for n, p in more.items()}
+        st, views, sides = from_all_sides(skin, st, {"front": (labels, normal), **{n: (l, d) for n, (_, l, d, _) in looks.items()}}, tall, face, hands, usual, log)
+        v = views[0]
     seen_z = cv2.resize(np.nan_to_num(z, nan=-1e6), (v.width, v.height), interpolation=cv2.INTER_NEAREST) * (1000 * v.scale0 / v.width) / (1900 / v.height)
     st = relief(skin, v, st, labels, np.where(seen_z > -1e5, seen_z, np.nan), log=log)
     log(f"[figure] Proportions read, {time.monotonic() - t0:.0f} s")
@@ -287,8 +338,8 @@ def fit(picture: Path, out: Path, *, threads: int = 6, usual: float = 3e-2, log=
     a, b = (widths(m, ys[0], ys[-1], bands) for m in (ours, theirs))
     report = {"outline_mm": round(float(np.median(edge)), 1), "outline_mm_p90": round(float(np.percentile(edge, 90)), 1), "normal_deg": round(float(np.median(lean)), 1),
               "widths": {q: [round(a[q], 3), round(b[q], 3)] for q in BANDS}, "widths_pct": round(100 * max(abs(a[q] / max(1e-6, b[q]) - 1) for q in BANDS if q != "shoulders"), 1),
-              "beta_size": round(float(st.beta[[i for i, q in enumerate(skin.identity) if skin.adapter.identity_names[q].startswith("body")]].pow(2).mean().sqrt()), 2), "seconds": round(time.monotonic() - t0)}
-    report["ok"] = all(report[q] <= limit for q, limit in LIMITS.items())
+              "beta_size": round(float(st.beta[[i for i, q in enumerate(skin.identity) if skin.adapter.identity_names[q].startswith("body")]].pow(2).mean().sqrt()), 2), "seconds": round(time.monotonic() - t0), **({"sides_mm": sides} if sides else {})}
+    report["ok"] = not beyond(report)
     out.parent.mkdir(parents=True, exist_ok=True)
     points, bones = even(skin, (rest + st.offset).numpy().astype(np.float64), joints.numpy().astype(np.float64))
     np.savez(out, beta=st.beta.numpy(), rest=points.astype(np.float32), joints=bones.astype(np.float32))
@@ -310,8 +361,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("picture", type=Path)
     ap.add_argument("out", type=Path)
+    ap.add_argument("--side", type=Path)
+    ap.add_argument("--back", type=Path)
     a = ap.parse_args()
-    r = fit(a.picture, a.out)
+    r = fit(a.picture, a.out, more={n: p for n, p in (("side", a.side), ("back", a.back)) if p})
     print(json.dumps(r))
-    print("GOOD" if r["ok"] else f"NOT GOOD: limits are {LIMITS}")
+    print("GOOD" if r["ok"] else f"NOT GOOD, beyond these limits: {beyond(r)}")
     sys.exit(0)

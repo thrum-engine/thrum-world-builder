@@ -37,8 +37,8 @@ export function createComparator(mountEl, {
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = {
-    itemA: null, // { src, label, sub, sfwHtml, id }
-    itemB: null, // { src, label, sub, sfwHtml, id }
+    itemA: null, // { src, label, sub, id }
+    itemB: null, // { src, label, sub, id }
     mode: defaultMode, // 'blink' | 'flash' | 'wipe' | 'contour' | 'diff' | 'split'
     showingA: false,   // false => showing active/after B; true => peeking baseline/before A
     spaceHeld: false,
@@ -96,20 +96,17 @@ export function createComparator(mountEl, {
           <img class="p1-layer-a" data-p1-img-a alt="Baseline A" draggable="false" hidden>
           <img class="p1-layer-b" data-p1-img-b alt="Active B" draggable="false" hidden>
           <canvas class="p1-overlay-canvas" data-p1-canvas hidden></canvas>
-          <div data-p1-sfw-mount></div>
         </div>
         <div class="p1-split-grid" data-p1-split hidden>
           <div class="p1-split-cell">
             <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;" data-p1-split-wrap-a>
               <img data-p1-split-a alt="Baseline A" draggable="false">
-              <div data-p1-split-sfw-a></div>
             </div>
             <span class="p1-hud-pill" data-p1-split-tag-a>A</span>
           </div>
           <div class="p1-split-cell">
             <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;" data-p1-split-wrap-b>
               <img data-p1-split-b alt="Active B" draggable="false">
-              <div data-p1-split-sfw-b></div>
             </div>
             <span class="p1-hud-pill is-b" data-p1-split-tag-b>B</span>
           </div>
@@ -130,25 +127,141 @@ export function createComparator(mountEl, {
   const stageEl = root.querySelector('[data-p1-stage]');
   const stackEl = root.querySelector('[data-p1-stack]');
   const imgA = root.querySelector('[data-p1-img-a]');
-  const imgB = root.querySelector('[data-p1-img-b]');
+  let imgB = root.querySelector('[data-p1-img-b]');
   const canvasEl = root.querySelector('[data-p1-canvas]');
   const splitEl = root.querySelector('[data-p1-split]');
   const splitImgA = root.querySelector('[data-p1-split-a]');
   const splitImgB = root.querySelector('[data-p1-split-b]');
   const splitWrapA = root.querySelector('[data-p1-split-wrap-a]');
   const splitWrapB = root.querySelector('[data-p1-split-wrap-b]');
-  const splitSfwA = root.querySelector('[data-p1-split-sfw-a]');
-  const splitSfwB = root.querySelector('[data-p1-split-sfw-b]');
   const splitTagA = root.querySelector('[data-p1-split-tag-a]');
   const splitTagB = root.querySelector('[data-p1-split-tag-b]');
   const wipeEl = root.querySelector('[data-p1-wipe]');
   const hudEl = root.querySelector('[data-p1-hud]');
   const metaEl = root.querySelector('[data-p1-meta]');
   const emptyEl = root.querySelector('[data-p1-empty]');
-  const sfwMount = root.querySelector('[data-p1-sfw-mount]');
   const resetBtn = root.querySelector('[data-p1-reset]');
   const alignBar = root.querySelector('.p1-align-bar');
   const winnerMount = root.querySelector('[data-p1-winner-mount]');
+  const cropSeg = root.querySelector('.p1-crop-seg');
+  const usualCrops = cropSeg.innerHTML;
+
+  // A picture may come with `ratio` (width by height), `widths` (copies of several widths), `crops` (parts to zoom in on) and `fields` (where its photographs stand).
+  // Then the bars, the zoom and the sharpness go by the picture itself, not by the stage.
+  const shown = () => st.itemB || st.itemA;
+
+  // How large the picture stands on the stage before any zoom.
+  function standing(item = shown()) {
+    const W = stageEl.clientWidth || 360;
+    const H = stageEl.clientHeight || 360;
+    if (!item?.ratio) return { W, H, w: W, h: H };
+    return W / H > item.ratio ? { W, H, w: H * item.ratio, h: H } : { W, H, w: W, h: W / item.ratio };
+  }
+
+  function maxZoom() {
+    const all = shown()?.widths;
+    return all ? Math.max(8, (3 * all[all.length - 1].w) / (standing().w * (window.devicePixelRatio || 1))) : 8;
+  }
+
+  function zoomOn(box) {
+    const c = standing();
+    st.zoom = Math.max(1, Math.min(maxZoom(), 0.96 * Math.min(c.W / (box.w * c.w), c.H / (box.h * c.h))));
+    st.panX = -st.zoom * (box.x + box.w / 2 - 0.5) * c.w;
+    st.panY = -st.zoom * (box.y + box.h / 2 - 0.5) * c.h;
+  }
+
+  // The place that is looked at, told by the photograph it lies in, so that the next picture can show the same place although its photographs stand a little elsewhere.
+  function placeIn(item) {
+    if (!item?.fields || st.zoom <= 1.01) return null;
+    const c = standing(item);
+    const x = c.w / 2 - st.panX / st.zoom;
+    const y = c.h / 2 - st.panY / st.zoom;
+    const away = (f) => Math.hypot(Math.max(f.x * c.w - x, 0, x - (f.x + f.w) * c.w), Math.max(f.y * c.h - y, 0, y - (f.y + f.h) * c.h));
+    const [name, f] = Object.entries(item.fields).sort((a, b) => away(a[1]) - away(b[1]))[0];
+    return { name, x: (x - (f.x + f.w / 2) * c.w) / (f.h * c.h), y: (y - f.y * c.h) / (f.h * c.h) };
+  }
+
+  function goTo(place, item) {
+    const f = item.fields?.[place.name];
+    if (!f) return;
+    const c = standing(item);
+    st.panX = -st.zoom * ((f.x + f.w / 2) * c.w + place.x * f.h * c.h - c.w / 2);
+    st.panY = -st.zoom * (f.y * c.h + place.y * f.h * c.h - c.h / 2);
+  }
+
+  // ---- copies of several widths: at once what is there already, then what is sharp at this zoom, and the picture itself once the view rests
+  const ready = new Set();
+  let loading = 0;
+  let resting = null;
+
+  function load(src) {
+    const im = new Image();
+    im.src = src;
+    return im.decode().then(() => { ready.add(src); return im; });
+  }
+
+  function put(im, item) {
+    im.className = 'p1-layer-b';
+    im.alt = 'Active B';
+    im.draggable = false;
+    im.dataset.of = item.id;
+    im.style.cssText = imgB.style.cssText;
+    im.hidden = imgB.hidden;
+    imgB.replaceWith(im);
+    imgB = im;
+  }
+
+  function sharp(item, rest) {
+    const need = standing(item).w * st.zoom * (window.devicePixelRatio || 1) * 0.9;
+    const at = item.widths.findIndex((v) => v.w >= need);
+    const i = at < 0 ? item.widths.length - 1 : at;
+    return item.widths[!rest && i === item.widths.length - 1 && i > 0 ? i - 1 : i]; // the picture itself takes a second to open: not while somebody steps through
+  }
+
+  function show(item) {
+    if (!item?.widths) {
+      if (imgB.dataset.of) {
+        delete imgB.dataset.of;
+      }
+      imgB.src = item.src;
+      return;
+    }
+    const mine = ++loading;
+    const now = () => mine === loading && shown() === item;
+    const have = imgB.dataset.of === item.id ? Number(imgB.dataset.w) : 0;
+    if (!have) {
+      const first = [...item.widths].reverse().find((v) => ready.has(v.src) && v.w <= 5504) || item.widths[0];
+      const im = new Image();
+      im.src = first.src;
+      im.dataset.w = first.w;
+      put(im, item);
+      ready.add(first.src);
+    }
+    const better = (v) => {
+      if (v.w <= Number(imgB.dataset.w)) return Promise.resolve();
+      return load(v.src).then((im) => {
+        if (!now() || v.w <= Number(imgB.dataset.w)) return;
+        im.dataset.w = v.w;
+        put(im, item);
+      }).catch(() => {});
+    };
+    clearTimeout(resting);
+    better(sharp(item, false)).then(() => {
+      if (now()) resting = setTimeout(() => now() && better(sharp(item, true)), 500);
+    });
+  }
+
+  let sharpening = null;
+  function sharpenSoon() {
+    if (!shown()?.widths) return;
+    clearTimeout(sharpening);
+    sharpening = setTimeout(() => shown()?.widths && show(shown()), 150);
+  }
+
+  // Pictures that may come next.
+  function preload(items) {
+    for (const item of items) if (item?.widths) load(sharp(item, false).src).catch(() => {});
+  }
 
   function stopFlash() {
     if (st.flashTimer) {
@@ -188,15 +301,16 @@ export function createComparator(mountEl, {
       return;
     }
     const [imA, imB] = await Promise.all([
-      loadCachedImage(st.itemA?.src),
-      loadCachedImage(st.itemB?.src),
+      loadCachedImage(st.itemA?.pairSrc || st.itemA?.src),
+      loadCachedImage(st.itemB?.pairSrc || st.itemB?.src),
     ]);
     if (!imA || !imB) {
       canvasEl.hidden = true;
       return;
     }
-    const w = 360;
-    const h = Math.max(240, Math.round((imB.naturalHeight / Math.max(1, imB.naturalWidth)) * w));
+    const wide = imB.naturalWidth > imB.naturalHeight * 1.3;
+    const w = wide ? 520 : 360;
+    const h = Math.max(wide ? 180 : 240, Math.round((imB.naturalHeight / Math.max(1, imB.naturalWidth)) * w));
     canvasEl.width = w;
     canvasEl.height = h;
     const ctx = canvasEl.getContext('2d', { willReadFrequently: true });
@@ -295,7 +409,7 @@ export function createComparator(mountEl, {
       const only = st.itemB || st.itemA;
       hudEl.className = 'p1-hud-pill is-b';
       hudEl.textContent = only?.label || 'Active Take';
-      metaEl.textContent = only?.sub || 'Two-finger swipe or drag to pan · Pinch (or ⌘/⌥ + scroll) to zoom · Double-click 2.5×';
+      metaEl.textContent = only?.crops ? '← → next roll, same place and zoom' : only?.sub || 'Two-finger swipe or drag to pan · Pinch (or ⌘/⌥ + scroll) to zoom · Double-click 2.5×';
       return;
     }
 
@@ -336,6 +450,12 @@ export function createComparator(mountEl, {
       b.classList.toggle('active', b.dataset.p1Mode === st.mode);
       b.disabled = !hasDistinctPair && b.dataset.p1Mode !== 'blink';
     }
+    root.classList.toggle('is-single', Boolean(shown()) && !hasDistinctPair);
+    const names = (shown()?.crops || []).map((c) => c.id).join();
+    if (cropSeg.dataset.names !== names) {
+      cropSeg.dataset.names = names;
+      cropSeg.innerHTML = names ? `<button type="button" data-p1-crop="full">All</button>${shown().crops.map((c) => `<button type="button" data-p1-crop="${c.id}">${escapeHtml(c.label)}</button>`).join('')}` : usualCrops;
+    }
     for (const b of root.querySelectorAll('[data-p1-crop]')) {
       b.classList.toggle('active', b.dataset.p1Crop === st.activeCrop);
     }
@@ -357,10 +477,9 @@ export function createComparator(mountEl, {
       wipeEl.hidden = true;
       canvasEl.hidden = true;
       imgA.hidden = true;
-      imgB.src = only.src;
       imgB.style.clipPath = 'none';
       imgB.hidden = false;
-      sfwMount.innerHTML = only.sfwHtml || '';
+      show(only);
       applyTransform();
       updateHudText();
       return;
@@ -370,10 +489,8 @@ export function createComparator(mountEl, {
       stackEl.hidden = true;
       wipeEl.hidden = true;
       splitEl.hidden = false;
-      splitImgA.src = st.itemA.src;
-      splitImgB.src = st.itemB.src;
-      if (splitSfwA) splitSfwA.innerHTML = st.itemA.sfwHtml || '';
-      if (splitSfwB) splitSfwB.innerHTML = st.itemB.sfwHtml || '';
+      splitImgA.src = st.itemA.pairSrc || st.itemA.src;
+      splitImgB.src = st.itemB.pairSrc || st.itemB.src;
       applyTransform();
       updateHudText();
       return;
@@ -381,8 +498,9 @@ export function createComparator(mountEl, {
 
     splitEl.hidden = true;
     stackEl.hidden = false;
-    imgA.src = st.itemA.src;
-    imgB.src = st.itemB.src;
+    imgA.src = st.itemA.pairSrc || st.itemA.src;
+    delete imgB.dataset.of;
+    imgB.src = st.itemB.pairSrc || st.itemB.src;
 
     const showBase = st.spaceHeld ? true : st.showingA;
     if (st.mode === 'blink' || st.mode === 'flash') {
@@ -391,7 +509,6 @@ export function createComparator(mountEl, {
       imgB.style.clipPath = 'none';
       imgA.hidden = !showBase;
       imgB.hidden = showBase;
-      sfwMount.innerHTML = (showBase ? st.itemA.sfwHtml : st.itemB.sfwHtml) || '';
     } else if (st.mode === 'wipe') {
       wipeEl.hidden = false;
       canvasEl.hidden = true;
@@ -400,19 +517,16 @@ export function createComparator(mountEl, {
       imgB.style.clipPath = `inset(0 0 0 ${st.wipePct}%)`;
       wipeEl.style.left = `${st.wipePct}%`;
       wipeEl.setAttribute('aria-valuenow', String(Math.round(st.wipePct)));
-      sfwMount.innerHTML = st.itemB.sfwHtml || st.itemA.sfwHtml || '';
     } else if (st.mode === 'contour') {
       wipeEl.hidden = true;
       imgA.hidden = true;
       imgB.hidden = false;
       imgB.style.clipPath = 'none';
-      sfwMount.innerHTML = st.itemB.sfwHtml || '';
       renderCanvasOverlay();
     } else if (st.mode === 'diff') {
       wipeEl.hidden = true;
       imgA.hidden = true;
       imgB.hidden = true;
-      sfwMount.innerHTML = '';
       renderCanvasOverlay();
     }
 
@@ -428,6 +542,14 @@ export function createComparator(mountEl, {
   }
 
   function setCrop(crop) {
+    const part = shown()?.crops?.find((c) => c.id === crop);
+    if (part || (shown()?.crops && crop === 'full')) {
+      st.activeCrop = crop;
+      if (part) zoomOn(part.box);
+      else Object.assign(st, { zoom: 1, panX: 0, panY: 0 });
+      renderVisualState();
+      return;
+    }
     const p = CROP_PRESETS[crop] || CROP_PRESETS.full;
     const h = Math.max(220, stageEl.clientHeight || 360);
     const w = Math.max(220, stageEl.clientWidth || 360);
@@ -439,8 +561,17 @@ export function createComparator(mountEl, {
   }
 
   function setPair(itemA, itemB) {
+    const before = shown();
+    const place = placeIn(before);
     st.itemA = itemA || null;
     st.itemB = itemB || itemA || null;
+    const next = shown();
+    if (before && next && before.id !== next.id) {
+      const part = next.crops?.find((c) => c.id === st.activeCrop);
+      if ((before.ratio || 0) !== (next.ratio || 0)) Object.assign(st, { zoom: 1, panX: 0, panY: 0, activeCrop: 'full' }); // another kind of picture
+      else if (part) zoomOn(part.box);
+      else if (place && next.fields) goTo(place, next);
+    }
     st.showingA = false;
     if (winnerMount) {
       if (typeof onSelectWinner === 'function' && itemA && itemB && itemA.id && itemB.id && itemA.id !== itemB.id) {
@@ -512,7 +643,7 @@ export function createComparator(mountEl, {
     const cx = clientX - (rect.left + rect.width / 2);
     const cy = clientY - (rect.top + rect.height / 2);
     const prevZ = st.zoom;
-    const nextZ = Math.min(8, Math.max(1, targetZoom));
+    const nextZ = Math.min(maxZoom(), Math.max(1, targetZoom));
     if (nextZ <= 1.01) {
       st.zoom = 1;
       st.panX = 0;
@@ -527,6 +658,7 @@ export function createComparator(mountEl, {
     }
     syncCropButtons();
     applyTransform();
+    sharpenSoon();
   }
 
   // Mac trackpad gestures (two-finger pan + pinch-to-zoom) & physical mouse wheel support
@@ -616,7 +748,7 @@ export function createComparator(mountEl, {
   stageEl.addEventListener('dblclick', (e) => {
     if (e.target.closest('button')) return;
     if (st.zoom > 1.15) setCrop('full');
-    else zoomAt(2.5, e.clientX, e.clientY);
+    else zoomAt(shown()?.widths ? 5 : 2.5, e.clientX, e.clientY);
   });
 
   // Curtain wipe drag
@@ -692,9 +824,18 @@ export function createComparator(mountEl, {
     }
   });
 
+  new ResizeObserver(() => {
+    if (!shown()?.ratio || !stageEl.clientWidth) return;
+    const part = shown().crops?.find((c) => c.id === st.activeCrop);
+    if (part) zoomOn(part.box);
+    applyTransform();
+    sharpenSoon();
+  }).observe(stageEl);
+
   renderVisualState();
   return {
     setPair,
+    preload,
     setMode,
     setCrop,
     destroy: stopFlash,

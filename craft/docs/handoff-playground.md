@@ -11,7 +11,12 @@
 .venv/bin/python -m thrum_pipeline.playground
 
 # Run the offline unit & API test suite (zero paid API or RunPod spend)
-THRUM_OFFLINE=1 .venv/bin/python -m unittest tests.test_playground tests.test_sheet_studio tests.test_sheet_maps tests.test_sheets -v
+THRUM_OFFLINE=1 .venv/bin/python -m unittest tests.test_playground tests.test_sheet_studio tests.test_sheet_maps tests.test_sheets tests.test_trial tests.test_gpu_guard tests.test_watchdog -v
+
+# The whole studio with a made-up card and made-up machines: no GPU, no RunPod, no cost. Port 5218, a run through all seven sheets in about three minutes
+.venv/bin/python -m thrum_pipeline.playground.trial
+# The same played through in a headless browser, with a picture of every state in the folder; it ends with 1 if the page has a fault
+.venv/bin/python -m thrum_pipeline.playground.trial --check /tmp/trial
 
 # Run viewer JS test suite
 npm test
@@ -79,18 +84,63 @@ The ten-view turnaround of section 5 drew its pictures one by one, and they cont
 | Proportions | `sheets/figure.py` | The body model is fitted to the locked bare picture (outline, surface directions, face, hands), about a minute on the Mac. MiniMax copies the clay's build to the pixel, so an average mannequin would hand its shoulders and waist to the character. |
 | Clay | `sheets/clay.py` | The figure in the scanning stance as **unpainted bare clay** for Sheet 1 (`body`), seen from every side of the sheet. It gives place, direction and size without baking underwear into normals or depth. |
 | Even light | `sheets/light.py` | Takes a lamp or window out of the reference. Words do not: the light of a sheet follows its reference. |
-| Order | `sheets/sheets.py`, `graph.py` | Seven sheets in `SHEETS`: words, references, fields, sizes. Sheet 1 (`body`) is the bare sculpt & skin source (kept internal to `sheets/body/`, SFW-shielded in UI, defaulting to Normals once mapped); Sheet 2 (`hair`) masks its crop strictly to head+hair on white with a grey T-shirt on the clay; Sheets 3–7 are hands/feet/face/expressions/skin/hair close-ups. A draft of 4 MP proves cheaply that places, words and references work; full size (48 MP) is then drawn anew and in one go. |
-| Close-ups | `sheets/closeups.py` | Sheets 4 to 7 get their layout from pieces of the accepted sheets, each as large as it will be drawn. The words name only what changes: eyes shut, teeth bared, a smile, no freckles. |
+| Order | `sheets/sheets.py`, `graph.py` | Seven sheets in `SHEETS`: words, references, fields, sizes. Sheet 1 (`body`) is the bare sculpt & skin source (kept internal to `sheets/body/`, SFW-shielded in UI, defaulting to Normals once mapped); Sheet 2 (`hair`) masks its crop strictly to head+hair on white with a grey T-shirt on the clay; Sheets 3–7 are hands/feet/face/expressions/skin/hair close-ups. A draft proves cheaply that places, words and references work; full size (Sheet 1: 61 MP) is then drawn anew and in one go. |
+| Skin close up | `sheets/grow.py` | Sheet 6 is no new picture. The accepted views are drawn again, larger, from the character's own casting words: the view's own pixels, noise put back up to sigma .75, then finished by the model. That keeps the person and gives real pores; a close-up drawn with the sheet as a reference comes out retouched and pink. |
+| Close-ups | `sheets/closeups.py` | Sheets 4, 5 and 7 get their layout from pieces of the accepted sheets, each as large as it will be drawn. The words name only what changes: eyes shut, teeth bared, a smile, no freckles. |
 | Checks | `sheets/checks.py`, `cover.py` | Bare skin (no clothing baked into Sheet 1), in place, right way round, the same woman, no hair on Sheet 1, same skin and light, no lamp, build, height, sharp, no blown spots, no 16-pixel lines, white ground. |
 | Normals and depth | `sheets/maps.py`, `parts.py` | Sapiens2 1b per field from the bare Sheet 1, on the rented card or on the Mac (about 5 and 10 minutes for sheet 1). Checked against the mirrored picture, against each other and against the clay. |
+
+**How a rented machine ends (since 1 January 2027).** Both stops are kept by the machine itself, so the Mac may sleep. `watchdog.py` is its first program: it looks every 20 seconds at the card, the processor and the network, and ends the machine through RunPod's own key for that machine after the idle time (15 minutes) or at the latest end (12 hours unless chosen otherwise, 3 days at most). `gpu_guard.py` tells it once a minute what is set, and that the studio still has work. It ends a machine from here only if the watchdog is four minutes overdue. RunPod's own stop time lies ten minutes behind the latest end, as a last net; until the watchdog has shown that it can reach RunPod it is two hours. Machines that the studio did not start are watched from the Mac until somebody presses *Let it end itself*.
 
 **Rules the studio enforces (`sheet_studio.py`), not to be loosened:** a candidate must have a validated **bare** front render before locking identity; full size only after a draft that passed; accepted only when every check passes, with no override; a later sheet needs the accepted earlier ones; a new master or a newly accepted sheet marks what was drawn from it as out of date; bare Sheet 1 images stay strictly inside local gitignored `workspace/playground/<id>/sheets/body/` for normals, depth and skin extraction and are never exported downstream as display art. Failed pictures are drawn again with the next seeds up to the number of tries; "Make everything" also stops at the dollar limit.
 
 **One card for several people:** a picture waits its turn for up to 45 minutes, and only its own drawing counts against the time limit (`providers.py`). *Stop* ends that one picture by its number and never clears the queue. Normals and depth wait until nothing is being drawn, because both at once do not fit on 48 GB.
 
+**What the page says while it works:** `telling.py` keeps, for every sheet of a job, its steps (proportions, draft, full size, grey version, normals and depth), when each began, how long it usually takes on this card, and what became of every try: which checks failed and a picture of it. `sheet_studio.py` only calls `say(...)`; `web/studio/sheet-progress.js` turns it into words. A step that waits for memory on this Mac says so. Learned times lie in `_machines.json` under `times`, those of the Mac's own steps under `this Mac`.
+
+**Try changes on the made-up card, never on a rented one:** `trial.py` runs the real pages, routes, queue, order of work, provider and watchdog against a small ComfyUI that paints grey figures. `--story` chooses what goes wrong: `rough` (tries fail, one sheet never passes), `lost` (the card stops answering), `smooth`. `tests/test_trial.py` plays the same runs in seconds.
+
+**Changed code and running work:** the studio starts again by itself when its Python files change, but only once nothing is being drawn, and only if the new code starts at all (`__main__.py`).
+
 **Keep pictures, not seeds:** the same words, seed and size on another rented machine give another picture.
 
 **When a check is wrong:** set its limit from sheets that were looked at (`LIMITS` in `checks.py` and `maps.py`), and add the bad sheet to `tests/test_sheets.py` or `tests/test_sheet_maps.py`.
+
+## 3b. From the accepted sheets to the finished character (since 31 December 2026)
+
+```sh
+npm --prefix world-builder/craft run dev -- --port 5173 --strictPort          # the page: the last steps look at the character on it
+cd world-builder/craft
+.venv/bin/python -m thrum_pipeline.sculpt.joint.from_studio ciara --list      # what is there, what is missing
+.venv/bin/python -m thrum_pipeline.sculpt.joint.from_studio ciara --to sculpt # her shape alone: needs nothing but Sheet 1, so it can run while the others are drawn
+.venv/bin/python -m thrum_pipeline.sculpt.joint.from_studio ciara             # about 90 minutes on an M-series Mac, longer beside other work; no graphics card rented
+```
+
+It needs Sheet 1 with its normals and depth, Sheet 6 (skin) and Sheet 2 (hair), all accepted. The result is `http://127.0.0.1:5173/lab/playground.html?c=<who>-new-v1`; work and logs lie in `workspace/joint/<who>-new/v1/`. A step runs again only when what it reads has changed; `--from <step>` forces it.
+
+| Step | Module | What it does |
+| --- | --- | --- |
+| views | `from_sheets.py` | Cuts Sheet 1 into views with known cameras. What others may look at comes from its dressed copy, or, as long as there is none, from the sheet with flat grey clothing laid over it. |
+| sculpt | `run.py` | The body: all views at once, every head turned to where it really stands (`stand.py`), then ears, nails, creases, detail. |
+| pictures | `from_studio.py` | Cuts out the pictures in which her eyes, face and hair are measured: her face as cast, the large shaved head, the nine views with hair. |
+| form | `form.py` | The model draws a shaved head rounder than the same person with hair. This step reads the face in the three portraits with hair and gives the sculpt their hollows and cheekbones, up to 2 mm. Pictures of the shaved head are still compared with the shape they show (`shaved.bin`, `head=shaved` on the page) |
+| actor | `actor.py` | Bones, eyes, teeth, one file for the page. |
+| skin | `skin_sheets.py` | Every picture is lined up with the sculpt first, or it lies up to a millimetre beside it. Then colour straight from the pictures with their light taken out, split into melanin, blood and lightness; pores and lines by our own reader (`skin_reader.py`), which ignores freckles. Lashes are told from the folds of the lids by the way they run: lashes go, folds stay. |
+| eyes | `eyes_make.py` | Lids, irises, every lash along its stroke, brows. |
+| hair, locks, loose | `hair.py`, `hair_lay.py`, `hair_waves.py`, `hair_stray.py` | Hairline, parting, volume; then every lock laid as in the pictures with curls of the size read there (`hair_waves.py <id> --ours` reads our own with the same ruler); then loose single hairs. The more the hair curls, the further inside the outline the locks end (`loose` in `lay.mjs`), because the page lets whole tufts stand off from them (`tufts` in `long.js`). Views without a face are placed by their outline, never further than 9 degrees from where a turnaround has them (`hair_round.py`). |
+| light, lamps | `portrait.py`, `skin_light_page.py` | Camera and light of the character's own pictures, found with the page itself. Skin says nothing about light from behind, so the wall is taken from the picture (`wall_behind`): without it hair was a third too dark at its outline. |
+| heads, tents, white | the same with `--book close_ups`, `white.py --noted` | The same for the six large heads of Sheet 6, which show the skin best. What tint their lamps share goes into the skin. |
+| shine | `skin_shine.py` | How strongly the skin mirrors, whole and place by place; lips and upper lids by themselves. |
+| down | `down.py` | Peach fuzz: how it lies and how strong it is, read from the large heads. |
+| tone | `skin_meter.py` | The page as a light meter: what all large heads ask for alike, place by place, goes into the colour of the skin, and pores are set as strong as in the pictures, the ready-made ones for skin that no picture shows as well. |
+| mirror, colours | `eye_mirror.py`, `settle_face.py` | The lamp in the eyes; then irises, whites, brows, lashes and lids are corrected until photograph and character agree. On the lids each picture is asked by itself what the skin between its own lashes looks like. |
+| lustre, count | `hair_shine.py`, `hair_stray.py --beside` | Pigment and shine of the hair, how much skin shows through its roots, and how many loose hairs there are. |
+
+`--from <step>` makes a step and all after it again. `--done form,skin` takes what you made by hand for those steps as made. Afterwards `python -m thrum_pipeline.sculpt.joint.whole <id>` draws every portrait beside the page and changes one part after another over, so that you see which part gives the head away.
+
+**How to judge it:** `http://127.0.0.1:5173/lab/beside.html?c=<id>&photo=<picture>&light=Photograph&only=skin,eyes,hair` shows photograph and character through the same camera in the same light. `settle_face <id> --check` gives the same in numbers. For a close look, `close_ups <id>` puts every area of the head beside its full-size picture, with the maps it was drawn from below it, and `light_truth <id>` compares the page's light with a path tracer. The skill `thrum-likeness-pass` says how to get from a difference to the step that makes it.
+
+**Proven** on a dressed test person (`rehearsal`), sheets drawn at full size. **Not yet** on a bare master. Not part of the command: clothing, mouth colours, motion, soft body.
 
 ---
 
@@ -195,3 +245,18 @@ No lighting check fails any more, and shadow depth fell in all ten views. H3 sti
 ### Ciara's new source picture: candidates (30 December 2026)
 
 `scripts/make_source_picture.py` redraws a dressed picture of a character in base underwear, in the scan pose and even light. Six candidates (three seeds, LCM and Euler, about $1) are in `workspace/playground/cohort_ciara/source_candidates/` with `prompt.txt`, `report.json` and `choice.png`. All six hold the pose, and left/right light is 0.17 to 0.27 stops. The audit's `neck_shadow_depth` failure on them (4 stops) is hair beside the neck. Nothing uses them until the owner picks one; `CIARA_HERO_PATH` in the runner then has to point at it, and her baseline has to be made again.
+
+## What was measured for the sheets (1 January 2027)
+
+48 paid pictures of one character on an RTX PRO 6000. They decide how the sheets are wired and when one is drawn again by itself (`sheets.RIGHT`).
+
+| Question | Result | What was done |
+| --- | --- | --- |
+| Does the hair sheet need her hair from behind? | Without it 2 of 5 had flat clay for hair and the other 3 loose waves; with it 5 of 5 had her curls | It is sent as the fourth picture |
+| Should the clay hair be as long as in the photograph from behind? | One picture: flat clay hair again, on a seed that was right before | Not done |
+| Shave her first, or shave and turn in one step? | Face shape off by 1.4 % against 2.6 % (medians of five) | Shaved portraits first, then the body sheet. Not yet drawn as a real body sheet |
+| Can words alone shave her on a locked seed? | Face 0.39 to 0.50 alike: another person, 3 of 3 | Never done |
+| Do hands and feet get better when the sides are drawn apart? | 0 of 5 right; together 3 of 7 | Left together |
+| Do they when the side cameras are turned a little, and the words say what is seen from each side? | 7 of 7 right, among them three seeds that had failed | Done. Each row has to be spelled out: with "in the same four ways" for the right hand, its palm came out as its back |
+
+A sheet is drawn again by itself once where at least 8 of 10 came out right, twice where at least half did, and not at all below that or where nobody measured. Count anew when its words or references change.

@@ -20,7 +20,6 @@ import {
 } from './studio/ui-kit.js';
 import { createComparator } from './studio/comparator.js';
 import {
-  mountPromptRecipeBar,
   assembleOrderedTraitProse,
   evaluateScopedTraits,
   loadRecipePrefs,
@@ -30,16 +29,20 @@ import {
 import {
   createTweakThreadsStudio,
   applyContiguousSelection,
+  renderWordDiffHtml,
 } from './studio/threads.js';
 import {
   createSculptStageController,
   matchBakedSculptCharacter,
 } from './studio/sculpt-bridge.js';
 import { createSheetsPage } from './studio/sheets.js';
-import { SHEETS, styleOf, lightLabel, rollLineHtml, showInWorkbench, lockedText } from './studio/sheet-casting.js';
+import { SHEETS, lookFor, lightLabel, lampWarning, rollLineHtml, checkHtml, showInWorkbench, lockedText, statusHtml, masterOf } from './studio/sheet-casting.js';
+import { createBoard } from './studio/board.js';
+import { bannerLine } from './studio/sheet-progress.js';
+import { createMachines, doing, short as cardName } from './studio/machines.js';
+import { SHEET, isSheet, sized, SIZES, tierOf, estimateText, slowAfter, cropsOf, fieldsOf, widthsOf } from './studio/casting.js';
 
 let themeController = null;
-let promptRecipeController = null;
 let threadsStudio = null;
 let wbComparator = null;
 let compareModalComparator = null;
@@ -47,6 +50,8 @@ let wardrobeComparator = null;
 let turnComparator = null;
 let sculptController = null;
 let sheetsPage = null;
+let board = null;
+let machinesPanel = null;
 
 const HAIR_COLOR_SWATCHES = [
   { label: 'Deep Mahogany', hex: '#3d1e17', value: 'deep mahogany brown with warm copper highlights' },
@@ -80,9 +85,10 @@ const state = {
   sfwMode: localStorage.getItem('thrum_sfw_mode') !== '0',
   newVersionSourceId: null,
   stage: 'explore', // explore | confirm | wardrobe | turnaround | handoff
-  framing: 'full_body', // portrait | full_body (Explore & Confirm)
+  framing: SHEET, // Casting always draws the whole character: five photographs in one picture
   wardrobeFraming: 'full_body', // portrait | full_body (Looks)
-  quality: 'draft', // draft | confirm | master
+  quality: 'master', // Casting: master (default) | draft; the older stages have more sizes
+  castCost: null, // what a roll takes on the machine in use
   exploreFilter: 'all',
   groupByPrompt: localStorage.getItem('thrum_group_by_prompt') !== '0',
   selectMode: false,
@@ -120,6 +126,9 @@ const state = {
   hiddenLookIds: new Set(),
   hiddenRefIds: new Set(),
   pendingThreadByJobId: new Map(),
+  pendingWorkbenchTweakByJobId: new Map(),
+  boardBaselines: new Map(), // job -> the roll its picture is laid beside
+  castOld: false, // the page of single pictures instead of the board
   activeJobId: null,
   activeJob: null,
   activeJobs: [],
@@ -127,7 +136,6 @@ const state = {
   lastJobErrorObj: null,
   saveTimer: null,
   runpodOverview: null,
-  runpodCatalog: null,
   runpodPollTimer: null,
   wasBootstrapping: false,
   lastGpuError: null,
@@ -153,8 +161,16 @@ function toast(msg, kind = 'info') {
   pushToast(msg, kind);
 }
 
+// What shows a bare body comes from the server with its cover painted in (shield.py). Only with SFW off is the picture itself asked for, and only here.
 function fileUrl(charId, relpath) {
-  return `/api/files/${encodeURIComponent(charId)}/${relpath.split('/').map(encodeURIComponent).join('/')}`;
+  const url = `/api/files/${encodeURIComponent(charId)}/${relpath.split('/').map(encodeURIComponent).join('/')}`;
+  return state.sfwMode ? url : `${url}?bare=1`;
+}
+
+// A picture for a small place: a casting sheet has 61 megapixels, and a copy of it is enough there.
+function thumbUrl(charId, g) {
+  const url = fileUrl(charId, g.image_relpath);
+  return isSheet(g) ? sized(url, 1100) : url;
 }
 
 function guideUrl(style, viewId) {
@@ -350,7 +366,7 @@ function applySfwMode({ rerender = false } = {}) {
       renderConfirm();
     }
     if (state.stage === 'overview') renderOverview();
-    if (state.activeCandidateId) renderWorkbench();
+    if (state.castOld && state.activeCandidateId) renderWorkbench();
     renderExplore();
   }
 }
@@ -412,6 +428,43 @@ function buildExploreRollGroups(proj) {
   return order.reverse();
 }
 
+// The rolls of the board: casting sheets only. `gen` is what was drawn from the words, `shown` what may be seen of it.
+function sheetRolls() {
+  const proj = state.project;
+  if (!proj) return [];
+  const lockedId = getLockedCandidate(proj)?.id;
+  return buildExploreRollGroups(proj).filter((grp) => isSheet(grp.active)).map((grp) => {
+    const gen = grp.nsfw || grp.sfw;
+    const cand = findCandidateForGen(gen.id);
+    return { gen, shown: grp.active, ids: grp.allIds, cand, starred: Boolean(grp.sfw?.starred || grp.nsfw?.starred || cand?.status === 'shortlisted'), locked: Boolean(cand && cand.id === lockedId) };
+  });
+}
+
+// What is still to come, as the board shows it. The grey version of a roll is no roll of its own.
+function pendingRolls() {
+  const proj = state.project;
+  const jobs = (state.activeJobs || []).filter((j) => proj && j.character_id === proj.id && j.stage === 'explore' && isSheet(j._framing || j.framing));
+  return jobs.flatMap((j) => (j.items || []).filter((it) => ['queued', 'running'].includes(it.status) && it.cov_override !== 'minimal_neutral_cover')
+    .map((it) => ({ job: j.id, item: it.id, seed: it.seed, words: j._prompt ?? j.raw_prompt ?? '', tier: j.quality_tier, running: it.status === 'running' })));
+}
+
+// True if something can be drawn now; if not it says what is missing and opens it.
+function providerReady() {
+  const prov = getProviderMeta(state.project?.active_provider);
+  if (!prov || prov.status?.ready || prov.id === 'mock_studio') return true;
+  toast(`${prov.name} isn't running yet. Start its GPU first.`, 'info');
+  openProvidersDrawer(prov.id === 'minimax_h3' ? 'runpod' : 'providers');
+  return false;
+}
+
+function showOldCasting(yes) {
+  state.castOld = yes;
+  state.activeCandidateId = null;
+  updateStageLayout();
+  renderExplore();
+  syncStudioUrl({ push: false });
+}
+
 function findPairGroupForGen(genId) {
   if (!state.project || !genId) return null;
   return buildExploreRollGroups(state.project).find((grp) => grp.allIds.includes(genId)) || null;
@@ -425,20 +478,11 @@ async function generateOppositePair(genId) {
     });
     const label = res.target_coverage === 'unobstructed_anatomy' ? 'bare anatomy' : 'grey studio wear';
     toast(`Queued matching ${label} layer (same seed)…`, 'ok');
-    if (res.job) watchJob(res.job, { framing: 'full_body' });
+    if (res.job) watchJob(res.job);
     refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
   }
-}
-
-function sfwBarsHtml(g) {
-  if (!isSensitiveGen(g)) return '';
-  const v = g.view || 'front';
-  const viewCls = (v === 'back' || v === 'back_west' || v === 'back_east')
-    ? 'view-rear'
-    : (v === 'above' ? 'view-above' : (v === 'below' ? 'view-below' : ''));
-  return `<div class="sfw-bars ${viewCls}" aria-hidden="true"><div class="sfw-bar sfw-bar-top"></div><div class="sfw-bar sfw-bar-pelvis"></div></div>`;
 }
 
 const STAGE_TO_SLUG = {
@@ -456,7 +500,7 @@ const SLUG_TO_STAGE = {
   casting: 'explore',
   concept: 'explore',
   'high-res': 'explore',
-  looks: 'wardrobe',
+  looks: 'explore', // put away for now
   sheets: 'sheets',
   turnaround: 'turnaround',
   sculpt: 'sculpt',
@@ -568,43 +612,18 @@ async function init() {
   state.projects = state.bootstrap.projects || [];
   state.characters = state.bootstrap.characters || [];
 
-  promptRecipeController = mountPromptRecipeBar({
-    containerEl: $('#promptRecipeMount'),
-    textareaEl: $('#positiveInput'),
-    getProject: () => state.project,
-    getFraming: () => state.framing,
-    getDualWear: () => {
-      const useSw = state.project?.default_studio_wear !== false;
-      const dual = Boolean($('#dualGreyNudeToggle')?.checked);
-      return dual ? 'Grey + Bare' : (useSw ? 'Studio Grey' : 'Bare');
+  machinesPanel = createMachines({
+    mountEl: $('#machinesMount'),
+    api,
+    toast,
+    confirmAction: confirmActionModal,
+    refresh: async () => {
+      await refreshRunpodOverview({ quiet: true });
+      await refreshDiagnostics();
     },
-    getPoseLabel: () => {
-      const pm = (state.bootstrap?.pose_presets || []).find((p) => p.id === state.project?.active_pose);
-      return pm?.short_label || 'Forward-W';
-    },
-    onSyncPromptText: async (text, { isTraitRecipe = false } = {}) => {
-      const ta = $('#positiveInput');
-      if (ta) {
-        ta.value = text;
-        if (!ta.dataset.userResized) {
-          ta.style.height = 'auto';
-          ta.style.height = `${Math.min(180, Math.max(54, ta.scrollHeight))}px`;
-        }
-      }
-      await patchProject({ positive_template: isTraitRecipe ? '' : text });
-      renderHeaderAndRail();
-    },
-    onOpenVariablesTab: (dnaField = '') => {
-      openCastingToolsDrawer('dna');
-      if (dnaField) {
-        setTimeout(() => {
-          const inp = document.querySelector(`[data-dna="${dnaField}"]`);
-          if (inp) {
-            inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            inp.focus();
-          }
-        }, 60);
-      }
+    onBound: async () => {
+      if (state.project && state.project.active_provider !== 'minimax_h3') await patchProject({ active_provider: 'minimax_h3' });
+      await renderProvidersTab();
     },
   });
 
@@ -619,6 +638,43 @@ async function init() {
     confirmAction: confirmActionModal,
     openGpu: () => openProvidersDrawer('runpod'),
     onJob: () => refreshJobsQueue({ quiet: true }),
+    getGpu: () => (state.runpodOverview?.pods || []).find((p) => p.drawn_here && p.status === 'RUNNING') || null,
+    gpuChanged: () => refreshRunpodOverview({ quiet: true }),
+  });
+
+  board = createBoard({
+    mountEl: $('#castingBoard'),
+    getProject: () => state.project,
+    getRolls: sheetRolls,
+    getPending: pendingRolls,
+    getCost: () => state.castCost,
+    oldCount: () => buildExploreRollGroups(state.project).filter((grp) => !isSheet(grp.active)).length,
+    lastError: () => state.lastJobError || '',
+    clearError: () => { state.lastJobError = null; state.lastJobErrorObj = null; },
+    fileUrl,
+    api,
+    toast,
+    roll: async (body, { baseline }) => {
+      if (!providerReady()) return;
+      const job = await runGeneration(body);
+      if (job && baseline) state.boardBaselines.set(job.id, baseline);
+    },
+    cancel: async (jobId, itemId) => {
+      try {
+        await api(`/api/jobs/${encodeURIComponent(jobId)}${itemId ? `/items/${encodeURIComponent(itemId)}` : ''}`, { method: 'DELETE' });
+        refreshJobsQueue({ quiet: true });
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    },
+    star: async (r) => { await patchGeneration(r.gen.id, { starred: !r.starred }); renderExplore(); },
+    lock: (r) => lockRoll(r),
+    remove: (r) => deleteRoll(r),
+    openOld: () => showOldCasting(true),
+    onOpen: (id) => {
+      state.activeCandidateId = (id && findCandidateForGen(id)?.id) || null;
+      if (state.stage === 'explore') syncStudioUrl({ push: false });
+    },
   });
 
   threadsStudio = createTweakThreadsStudio({
@@ -626,7 +682,7 @@ async function init() {
     getProject: () => state.project,
     getRollGroups: () => buildExploreRollGroups(state.project),
     fileUrlFn: fileUrl,
-    sfwBarsFn: sfwBarsHtml,
+    viewerItemFn: (g, lbl, grp) => viewerItem(g, lbl, grp),
     onOpenWorkbench: (genId) => {
       const cand = findCandidateForGen(genId);
       if (cand) openCandidateWorkbench(cand.id, { genId });
@@ -641,25 +697,28 @@ async function init() {
       usePoseGuide,
       parentId,
       prompt,
+      negativePrompt,
     }) => {
       if (!state.project) return;
+      const sheetRoll = isSheet(framing);
       const job = await runGeneration({
         stage: 'explore',
         framing: framing || 'full_body',
         views: ['front'],
         count: 1,
-        quality_tier: qualityTier || state.quality || 'draft',
+        quality_tier: sheetRoll ? tierOf(qualityTier || state.quality) : (qualityTier || state.quality || 'draft'),
         seed,
         seed_locked: true,
         seed_mode: 'same',
-        pose_preset: posePreset || undefined,
-        parent_id: parentId,
-        use_pose_guide: Boolean(usePoseGuide),
-        include_studio_wear: Boolean($('#studioWearToggle')?.checked ?? true),
-        dual_grey_and_nude: Boolean($('#dualGreyNudeToggle')?.checked),
-        style_preset: parentId ? styleOf(getGen(parentId)) : undefined,
+        pose_preset: sheetRoll ? undefined : (posePreset || undefined),
+        parent_id: sheetRoll ? undefined : parentId,
+        use_pose_guide: sheetRoll ? false : Boolean(usePoseGuide),
+        coverage_mode: sheetRoll ? 'unobstructed_anatomy' : undefined,
+        include_studio_wear: false,
+        dual_grey_and_nude: false,
+        style_preset: sheetRoll ? undefined : (parentId ? lookFor(getGen(parentId), state.project) : undefined),
         custom_positive: prompt,
-        custom_negative: $('#negativeInput')?.value || '',
+        custom_negative: negativePrompt !== undefined ? negativePrompt : ($('#negativeInput')?.value || ''),
       });
       if (job?.id && threadId) {
         state.pendingThreadByJobId.set(job.id, threadId);
@@ -721,7 +780,6 @@ async function init() {
 
   // Silently preload live RunPod overview, GPU catalog, and any in-flight backend jobs
   refreshRunpodOverview({ quiet: true });
-  loadRunpodCatalog();
   resumeRunningJobs();
 }
 
@@ -811,7 +869,7 @@ function renderCharacterLibrary() {
     const coverRel = primaryVer?.thumb_relpath || ch.thumb_relpath;
     const coverSens = primaryVer?.thumb_relpath ? Boolean(primaryVer.thumb_sensitive) : Boolean(ch.thumb_sensitive);
     const coverHtml = (coverRel && coverProjId)
-      ? `<img src="${fileUrl(coverProjId, coverRel)}" alt="${escapeHtml(ch.name)}" loading="lazy" class="${coverSens ? 'sfw-blur' : ''}">`
+      ? `<img src="${fileUrl(coverProjId, coverRel)}" alt="${escapeHtml(ch.name)}" loading="lazy">`
       : `<div class="char-card-placeholder">${escapeHtml(initials)}</div>`;
 
     const verLabelCount = `${ch.version_count} version${ch.version_count === 1 ? '' : 's'}`;
@@ -894,7 +952,10 @@ function renderCharacterLibrary() {
 
 function openNewCharModal() {
   $('#newCharName').value = '';
-  $('#newCharVersionLabel').value = 'v1';
+  for (const b of $$('#newCharFrameSeg button')) {
+    b.classList.remove('active');
+    b.setAttribute('aria-checked', 'false');
+  }
   openManagedOverlay($('#newCharModal'), { initialFocusSelector: '#newCharName' });
 }
 
@@ -927,15 +988,6 @@ function renderTopModelPill() {
 }
 
 function populateStaticControls() {
-  const presetSel = $('#newCharPreset');
-  presetSel.innerHTML = '';
-  for (const p of Object.values(state.bootstrap.starter_presets)) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = p.label;
-    presetSel.appendChild(opt);
-  }
-
   for (const selId of ['#poseSelect', '#turnPoseSelect']) {
     const sel = $(selId);
     sel.innerHTML = '';
@@ -945,15 +997,6 @@ function populateStaticControls() {
       opt.textContent = pose.short_label || pose.label;
       sel.appendChild(opt);
     }
-  }
-
-  const varSel = $('#insertVarSelect');
-  varSel.innerHTML = '<option value="">+ Insert variable…</option>';
-  for (const tk of state.bootstrap.prompt_tokens) {
-    const opt = document.createElement('option');
-    opt.value = tk.token;
-    opt.textContent = `${tk.token} — ${tk.label}`;
-    varSel.appendChild(opt);
   }
 
   const swWrap = $('#hairColorSwatches');
@@ -1247,51 +1290,24 @@ function renderContextualReadiness(prov) {
 
   if (prov.id === 'minimax_h3') {
     const ov = state.runpodOverview;
-    const runningPod = (ov?.pods || []).find((p) => p.status === 'RUNNING');
-    const stoppedPod = (ov?.pods || []).find((p) => p.actions?.includes('start'));
+    const running = (ov?.pods || []).filter((p) => p.status === 'RUNNING');
+    const here = running.find((p) => p.drawn_here);
     const boot = ov?.bootstrap;
-
-    if (prov.status?.ready && runningPod) {
+    if (here && prov.status?.ready) {
       isLive = true;
-      const telem = ov?.gpu_telemetry;
-      const vramTxt = telem?.reachable ? ` · VRAM ${Math.round(telem.vram_pct)}%` : '';
-      const vramWarn = telem?.vram_pressure === 'critical';
-      html = `
+      html = (here.users || []).length ? `
         <div class="row-between">
-          <strong>● ${runningPod.gpu} Ready · $${runningPod.total_per_hr.toFixed(2)}/hr${vramTxt}</strong>
-          <button type="button" class="link-btn" data-open-runpod>Stop / Manage</button>
+          <span>${escapeHtml(here.users.join(' and '))} also uses this ${escapeHtml(cardName(here.gpu))}, so your pictures may wait.</span>
+          <button type="button" class="link-btn" data-open-runpod>Choose another GPU</button>
         </div>
-        ${vramWarn ? '<div class="readiness-inline-actions"><button type="button" class="btn btn-sm" data-quick-free-vram>🧹 Reset Tight VRAM</button></div>' : ''}
-      `;
+      ` : ''; // the button at the top names the card
     } else if (boot?.active) {
       html = `
-        <div><strong>Preparing MiniMax H3…</strong> ${boot.message || 'Starting model on GPU…'}</div>
-        <div class="readiness-inline-actions">
-          <button type="button" class="btn btn-sm" data-open-runpod>View Progress</button>
-        </div>
-      `;
-    } else if (runningPod) {
-      html = `
-        <div><strong>${runningPod.gpu} is running</strong> ($${runningPod.total_per_hr.toFixed(2)}/hr) — connect MiniMax H3 to generate.</div>
-        <div class="readiness-inline-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-quick-connect="${runningPod.id}">⚡ Connect MiniMax H3</button>
-          <button type="button" class="btn btn-sm" data-open-runpod>Stop / Manage</button>
-        </div>
-      `;
-    } else if (stoppedPod) {
-      html = `
-        <div><strong>MiniMax H3 GPU is off.</strong> Ready to start ${stoppedPod.gpu} ($${stoppedPod.cost_per_hr.toFixed(2)}/hr · 60m auto-stop).</div>
-        <div class="readiness-inline-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-quick-start="${stoppedPod.id}">▶ Start GPU (60m)</button>
-          <button type="button" class="btn btn-sm" data-open-runpod>Options</button>
-        </div>
+        <div class="row-between"><span><strong>Setting up a GPU…</strong> ${escapeHtml(boot.message || '')}</span><button type="button" class="link-btn" data-open-runpod>Show</button></div>
       `;
     } else {
       html = `
-        <div><strong>MiniMax H3 needs a cloud GPU</strong> ($0.59/hr · auto-stops in 60m).</div>
-        <div class="readiness-inline-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-open-runpod>Start Cloud GPU…</button>
-        </div>
+        <div class="row-between"><span><strong>No GPU chosen.</strong> ${running.length ? `${running.length} running already.` : 'MiniMax H3 draws on a rented one.'}</span><button type="button" class="btn btn-sm btn-primary" data-open-runpod>Choose a GPU…</button></div>
       `;
     }
   } else if (!prov.status?.ready && prov.id !== 'mock_studio') {
@@ -1315,73 +1331,6 @@ function renderContextualReadiness(prov) {
 
     box.querySelector('[data-open-runpod]')?.addEventListener('click', () => openProvidersDrawer('runpod'));
     box.querySelector('[data-open-providers]')?.addEventListener('click', () => openProvidersDrawer('providers'));
-    const qStart = box.querySelector('[data-quick-start]');
-    if (qStart) {
-      qStart.addEventListener('click', async () => {
-        qStart.disabled = true;
-        qStart.textContent = 'Starting GPU…';
-        await startH3GpuOneClick({ openDrawer: true });
-      });
-    }
-    const qConnect = box.querySelector('[data-quick-connect]');
-    if (qConnect) {
-      qConnect.addEventListener('click', async () => {
-        qConnect.disabled = true;
-        qConnect.textContent = 'Connecting…';
-        await smartConnectPod(qConnect.dataset.quickConnect, { openDrawerOnSetup: true });
-      });
-    }
-    const qFree = box.querySelector('[data-quick-free-vram]');
-    if (qFree) {
-      qFree.addEventListener('click', async () => {
-        qFree.disabled = true;
-        qFree.textContent = 'Clearing VRAM…';
-        await resetGpuVram({ interrupt: false });
-      });
-    }
-  }
-}
-
-async function startH3GpuOneClick({ openDrawer = false, leaseMinutes = 60, tier = 'fast_80gb' } = {}) {
-  state.lastGpuError = null;
-  try {
-    if (openDrawer) openProvidersDrawer('runpod');
-    const hero = $('#rpSimpleStatusCard');
-    const tierDesc = tier === 'fast_80gb' ? '80 GB GPU (A100 · no model swaps)' : '48 GB GPU (from $0.59/hr)';
-    if (hero) {
-      hero.className = 'gpu-hero-card is-busy';
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="spinner"></span><span>Starting MiniMax H3 GPU…</span></div>
-        </div>
-        <div class="muted-xs">Finding an available ${tierDesc} and setting up MiniMax H3 (auto-stops after ${leaseMinutes}m)…</div>
-      `;
-    }
-    const res = await api('/api/runpod/start-h3', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lease_minutes: leaseMinutes, tier }),
-    });
-    if (res.note) toast(res.note, 'info');
-    if (res.ready) {
-      if (state.project) await patchProject({ active_provider: 'minimax_h3' });
-      toast('MiniMax H3 is connected and ready!', 'ok');
-    } else {
-      const gpuLabel = res.pod?.gpu || 'cloud GPU';
-      toast(
-        res.action === 'launched'
-          ? `Launched ${gpuLabel} — preparing MiniMax H3 (~2–4 min)…`
-          : `Resuming ${gpuLabel} — preparing MiniMax H3…`,
-        'ok'
-      );
-    }
-    await refreshRunpodOverview({ quiet: true });
-    await refreshDiagnostics();
-  } catch (err) {
-    state.lastGpuError = err.message;
-    toast(err.message, 'err');
-    await refreshRunpodOverview({ quiet: true });
-    await refreshDiagnostics();
   }
 }
 
@@ -1401,24 +1350,6 @@ async function resetGpuVram({ interrupt = false } = {}) {
   }
 }
 
-async function smartConnectPod(podId, { openDrawerOnSetup = false } = {}) {
-  try {
-    const res = await api(`/api/runpod/pods/${encodeURIComponent(podId)}/connect`, { method: 'POST' });
-    if (res.ready) {
-      if (state.project) await patchProject({ active_provider: 'minimax_h3' });
-      toast('MiniMax H3 is connected and ready!', 'ok');
-      await refreshRunpodOverview();
-      await renderProvidersTab();
-    } else {
-      toast('Preparing MiniMax H3 on your GPU…', 'ok');
-      if (openDrawerOnSetup) openProvidersDrawer('runpod');
-      await refreshRunpodOverview();
-    }
-  } catch (err) {
-    toast(err.message, 'err');
-  }
-}
-
 // ---------- Rendering ----------
 
 function renderAll() {
@@ -1434,7 +1365,6 @@ function renderAll() {
   renderHandoff();
   if (state.stage === 'sculpt') sculptController?.render?.();
   if (state.stage === 'sheets') sheetsPage?.show();
-  promptRecipeController?.refresh?.();
   if ($('#compiledDetails')?.open) refreshCompiledPrompt();
   if ($('#turnCompiledDetails')?.open) refreshTurnCompiledPrompt();
 }
@@ -1465,6 +1395,7 @@ function updateStageLayout() {
   $('#viewTurnaround').hidden = stage !== 'turnaround';
   $('#viewSheets').hidden = stage !== 'sheets';
   if (stage !== 'sheets') sheetsPage?.hide();
+  if (stage !== 'explore' || state.castOld) board?.hide();
   const sculptEl = $('#viewSculpt');
   if (sculptEl) sculptEl.hidden = stage !== 'sculpt';
   $('#viewHandoff').hidden = true;
@@ -1472,15 +1403,42 @@ function updateStageLayout() {
   // Side-by-side Docked Candidate Workbench alongside Casting Grid!
   const gridView = $('#castingGridView');
   const wbView = $('#candidateWorkbench');
+  $('#castingBoard').hidden = state.castOld;
   if (gridView && wbView) {
-    const showWb = stage === 'explore' && Boolean(state.activeCandidateId);
+    const showWb = stage === 'explore' && state.castOld && Boolean(state.activeCandidateId);
     exploreEl.classList.toggle('wb-open', showWb);
     exploreEl.classList.toggle('wb-maximized', showWb && state.wbMaximized);
-    gridView.hidden = false;
+    gridView.hidden = !state.castOld;
     wbView.hidden = !showWb;
     const expBtn = $('#wbToggleExpandBtn');
-    if (expBtn) expBtn.textContent = state.wbMaximized ? '◫ Split' : '⤢ Expand';
+    if (expBtn) {
+      expBtn.textContent = state.wbMaximized ? '◫' : '⤢';
+      expBtn.dataset.tip = state.wbMaximized ? 'Show the rolls beside it' : 'Use the whole width';
+    }
   }
+}
+
+// The words the character is drawn from. Characters from before there was one description box keep what their variables said.
+function descriptionOf(proj) {
+  return (proj.positive_template || '').trim() || ((proj.generations || []).length ? buildAssembledVariablesText(proj) : '');
+}
+
+function renderCastControls() {
+  const tier = tierOf(state.quality);
+  for (const b of $$('#castSizeSeg button')) {
+    b.classList.toggle('active', b.dataset.castSize === tier);
+    b.dataset.tip = `${SIZES[b.dataset.castSize].size}. ${SIZES[b.dataset.castSize].why}`;
+  }
+  if ($('#castCost')) $('#castCost').textContent = estimateText(state.castCost, tier, 4, false);
+}
+
+async function refreshCastCost() {
+  try {
+    state.castCost = await api('/api/casting/cost');
+  } catch (_) {
+    state.castCost = null;
+  }
+  renderCastControls();
 }
 
 function renderHeaderAndRail() {
@@ -1499,8 +1457,6 @@ function renderHeaderAndRail() {
   if (pipSculpt) {
     pipSculpt.hidden = !matchBakedSculptCharacter(proj, state.bootstrap?.sculpt_characters || []);
   }
-  promptRecipeController?.refresh?.();
-  $('#refCountBadge').textContent = String(proj.references.filter((r) => r.enabled).length);
 
   // Unified Top-Right Engine Pill
   const prov = getProviderMeta(proj.active_provider) || state.bootstrap.providers[0];
@@ -1521,8 +1477,22 @@ function renderHeaderAndRail() {
     setGenerationButtonsReady(prov);
 
     // Negative prompt badge
-    $('#negModeBadge').textContent = prov.supports_negative_prompt ? 'Native' : 'Woven';
-    $('#negModeBadge').className = `mini-badge ${prov.supports_negative_prompt ? 'ok' : ''}`;
+    const negBadge = $('#negModeBadge');
+    if (negBadge) {
+      if (prov.supports_negative_prompt) {
+        negBadge.textContent = 'Native';
+        negBadge.className = 'mini-badge ok';
+        negBadge.dataset.tip = `${prov.name} supports a native negative prompt field`;
+      } else if (prov.id === 'minimax_h3') {
+        negBadge.textContent = 'H3 omits (CFG 1.0)';
+        negBadge.className = 'mini-badge warn';
+        negBadge.dataset.tip = 'MiniMax H3 runs at CFG=1.0 without negative conditioning, so negative terms are omitted on H3 and used on providers that support them';
+      } else {
+        negBadge.textContent = 'Woven';
+        negBadge.className = 'mini-badge';
+        negBadge.dataset.tip = `${prov.name} has no separate negative field — exclusions are woven into the prompt as "Strictly avoid: …"`;
+      }
+    }
 
     // Dynamic framing-aware Quality dropdowns (Explore uses state.framing, Turnaround is always full_body)
     const populateQualitySel = (sel, framingForLabels) => {
@@ -1536,7 +1506,6 @@ function renderHeaderAndRail() {
       }
       sel.value = prevQ in (prov.quality_presets || {}) ? prevQ : 'draft';
     };
-    populateQualitySel($('#qualitySelect'), state.framing);
     populateQualitySel($('#turnQualitySelect'), 'full_body');
 
     // Dynamic Stage 2 Confirm & Master button labels (compact so both fit cleanly in the rail)
@@ -1560,17 +1529,8 @@ function renderHeaderAndRail() {
     $('#confirm4kBtn').textContent = compactTier('Master', mastPreset);
     $('#confirm4kBtn').title = `Render ${mastFull}`;
 
-    // Hide full-body Pose & Studio Grey Wear controls when Portrait framing is selected
-    $('#poseDetails').hidden = state.framing === 'portrait';
-    const swWrap = $('#studioWearControls');
-    if (swWrap) {
-      swWrap.hidden = state.framing === 'portrait';
-      const isMale = (proj.dna?.frame || 'female').toLowerCase() === 'male';
-      if ($('#studioWearLabel')) $('#studioWearLabel').textContent = isMale ? '+ SFW Grey (1-pc)' : '+ SFW Grey';
-      if ($('#studioWearToggle')) $('#studioWearToggle').checked = false;
-      const dualPref = localStorage.getItem('thrum_dual_grey_nude');
-      if ($('#dualGreyNudeToggle')) $('#dualGreyNudeToggle').checked = dualPref === null ? true : dualPref === '1';
-    }
+    $('#poseDetails').hidden = true;
+    renderCastControls();
 
     // Stage 4 model compatibility notes for Bare Anatomy (cobalt pigment is strictly an automatic fallback on restricted hosts)
     const isRestrictedHost = prov.id === 'nano_banana' || prov.id === 'openai_imagegen';
@@ -1619,52 +1579,6 @@ function renderHeaderAndRail() {
     }
   }
 
-  // One unified prompt box: show assembled variables right inside #positiveInput when no custom prompt is set,
-  // plus a single slim "+ Harness: ... ▾" disclosure line below it.
-  const dna = proj.dna || {};
-  const varKeys = ['age', 'gender_presentation', 'ancestry_complexion', 'build', 'face_structure', 'eyes', 'nose_lips', 'distinctive_marks'];
-  const filledVars = varKeys.filter((k) => String(dna[k] || '').trim().length > 0);
-  $('#varsCountBadge').textContent = String(filledVars.length);
-  const recipePrefs = loadRecipePrefs(proj.id);
-  const hasCustomPrompt = Boolean((proj.positive_template || '').trim().length > 0);
-  const isPromptOverridingVars = hasCustomPrompt && recipePrefs.mode === 'override' && filledVars.length > 0;
-  const clearPromptBtn = $('#clearPromptForVarsBtn');
-  const jumpDnaBtn = $('#jumpToDnaBtn');
-  const varsLabel = $('#activeVarsLabel');
-  if (filledVars.length > 0) {
-    if (varsLabel) {
-      varsLabel.textContent = isPromptOverridingVars ? 'Custom prompt' : 'Synced from Variables';
-    }
-    if (clearPromptBtn) clearPromptBtn.hidden = !isPromptOverridingVars;
-    if (jumpDnaBtn) jumpDnaBtn.hidden = false;
-  } else {
-    if (varsLabel) varsLabel.textContent = '';
-    if (clearPromptBtn) clearPromptBtn.hidden = true;
-    if (jumpDnaBtn) jumpDnaBtn.hidden = true;
-  }
-  const hSummary = $('#harnessSummaryText');
-  if (hSummary) {
-    const poseMeta2 = (state.bootstrap?.pose_presets || []).find((p) => p.id === proj.active_pose);
-    const parts = [];
-    if (state.framing === 'full_body') {
-      parts.push(poseMeta2?.short_label || 'Forward-W');
-      const useSw = proj.default_studio_wear !== false;
-      const dual = Boolean($('#dualGreyNudeToggle')?.checked);
-      parts.push(dual ? 'Grey + Bare' : (useSw ? 'Grey' : 'Bare'));
-    } else {
-      parts.push('Portrait');
-    }
-    parts.push(lightLabel(proj.style_preset, '85mm f/8'));
-    hSummary.textContent = `+ Harness: ${parts.join(' · ')}`;
-  }
-  const sheetsHint = $('#sheetsHint');
-  if (sheetsHint) {
-    sheetsHint.textContent = proj.style_preset !== SHEETS
-      ? 'This look has a lamp at one side. The character sheets want “For the Sheets”.'
-      : (state.quality === SHEETS ? 'Choose and lock one of these rolls. They are large enough for the character sheets.' : 'Find the words at Draft size, then roll at the size “For the Sheets” and lock one of those.');
-  }
-  const dnaOverrideBanner = $('#dnaOverrideBanner');
-  if (dnaOverrideBanner) dnaOverrideBanner.hidden = !isPromptOverridingVars;
   if (!$('#livePromptPeek')?.hidden) {
     refreshLivePromptPeek();
   }
@@ -1717,18 +1631,6 @@ function renderHeaderAndRail() {
   lockBtn.classList.toggle('locked', proj.seed_locked);
   $('#seedStateHint').textContent = proj.seed_locked ? 'Locked (repeatable)' : 'Random each roll';
 
-  // Visual Style Picker (Photorealism default; Anime queued for later)
-  const styleSel = $('#stylePresetSelect');
-  if (styleSel) {
-    const presets = state.bootstrap?.style_presets || [];
-    if (presets.length && styleSel.options.length !== presets.length) {
-      styleSel.innerHTML = presets.map((sp) => (
-        `<option value="${sp.id}" ${sp.status === 'coming_soon' ? 'disabled' : ''}>${escapeHtml(sp.label)}</option>`
-      )).join('');
-    }
-    styleSel.value = proj.style_preset || 'photoreal';
-  }
-
   // Pose & guide controls
   $('#poseSelect').value = proj.active_pose;
   $('#turnPoseSelect').value = proj.active_pose;
@@ -1741,8 +1643,7 @@ function renderHeaderAndRail() {
   if (!state.pendingSaveBuilder) {
     const posEl = $('#positiveInput');
     if (posEl && document.activeElement !== posEl) {
-      const raw = (proj.positive_template || '').trim();
-      const serverDefault = raw || buildAssembledVariablesText(proj);
+      const serverDefault = descriptionOf(proj);
       const draftPos = loadDraftText(`pos:${proj.id}`, serverDefault);
       posEl.value = draftPos !== null ? draftPos : serverDefault;
       posEl.style.height = 'auto';
@@ -1864,11 +1765,14 @@ function renderReferences() {
 function renderExplore() {
   const proj = state.project;
   if (!proj) return;
+  if (!state.castOld) {
+    if (state.stage === 'explore') board?.show();
+    return;
+  }
   threadsStudio?.render?.();
-  let groups = buildExploreRollGroups(proj);
+  let groups = buildExploreRollGroups(proj).filter((grp) => !isSheet(grp.active));
   if (state.exploreFilter === 'starred') groups = groups.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
-  else if (state.exploreFilter === 'portrait') groups = groups.filter((grp) => grp.active.framing === 'portrait');
-  else if (state.exploreFilter === 'full_body') groups = groups.filter((grp) => grp.active.framing === 'full_body');
+  else if (state.exploreFilter === 'master') groups = groups.filter((grp) => isSheet(grp.active) && grp.active.quality_tier === 'master');
   const items = groups.map((grp) => grp.active);
 
   const exploreJobs = (state.activeJobs || []).filter(
@@ -1887,13 +1791,32 @@ function renderExplore() {
   let firstRenderingShown = false;
   for (const job of exploreJobs) {
     const elapsedSec = Math.max(1, Math.round((Date.now() - (job._itemStartedAt || job._startedAt || Date.now())) / 1000));
-    const provName = job.provider === 'minimax_h3'
-      ? 'MiniMax H3'
-      : (job.provider === 'nano_banana' ? 'Nano Banana 3' : job.provider);
     const isPortraitJob = (job._framing || job.framing) === 'portrait';
-    const frameTag = isPortraitJob ? 'Portrait' : 'Full Body';
-    const cleanDetail = (job.progress_detail || '').replace(/Rendering on \d+\s+/i, 'Rendering on ');
-    const isHighVram = /critical|99\.\d%|100%/i.test(cleanDetail);
+    const isSheetJob = isSheet(job._framing || job.framing);
+    const slowAt = isSheetJob ? slowAfter(job.quality_tier, state.castCost) : 95;
+    const usualBase = isSheetJob ? state.castCost?.[tierOf(job.quality_tier)]?.seconds : null;
+    const greyUsual = isSheetJob ? state.castCost?.grey?.seconds : null;
+    // On < 80 GB cards, changing prompt words (or running the paired Grey pass) swaps 46 GB of models;
+    // use `grey` (swap-inclusive draft time) rather than warm same-seed `draft` so the estimate matches real interactive rolls!
+    const usual = isSheetJob && tierOf(job.quality_tier) === 'draft' && greyUsual
+      ? Math.round((usualBase + greyUsual) / 2)
+      : usualBase;
+    const said = (job.progress_detail || '').replace(/Rendering on \d+\s+/i, 'Rendering on ');
+    const stepPrefix = (job.total || 0) > 1 ? `Step ${Math.min((job.completed || 0) + 1, job.total)}/${job.total} · ` : '';
+    const pendingHtml = (current, slow, layer) => {
+      const coldHint = usual && !layer && elapsedSec > usual + 5 ? ' (loading 47 GB models into GPU…)' : (usual && !layer ? ` of about ${Math.round(usual)} s` : '');
+      return `
+      <div class="roll-skeleton-thumb">
+        ${current ? '<span class="spinner"></span>' : '<span class="roll-queue-dot"></span>'}
+        <div class="roll-skeleton-title">${current ? `${layer || 'Drawing'} · ${elapsedSec} s${coldHint}` : 'Waiting'}</div>
+        <div class="roll-skeleton-sub">${current ? escapeHtml(`${stepPrefix}${said || 'Preparing render on GPU…'}`) : ''}</div>
+        ${current ? `
+          <div class="roll-skeleton-actions">
+            <button type="button" class="btn btn-sm" data-card-unstick="${job.id}" title="Stop what the GPU draws and clear its memory" ${slow ? '' : 'hidden'}>⚡ Unstick GPU</button>
+            <button type="button" class="btn btn-sm" data-card-cancel="${job.id}" title="Cancel this batch">✕ Cancel</button>
+          </div>` : ''}
+      </div>`;
+    };
 
     const jobItems = Array.isArray(job.items) ? job.items.filter((it) => it.status !== 'cancelled') : [];
     if (jobItems.length > 0) {
@@ -1932,8 +1855,7 @@ function renderExplore() {
             isRunning,
             targetLabel,
             elapsedSec,
-            isHighVram,
-            isSlow: isRunning && (isHighVram || elapsedSec >= 95),
+            isSlow: isRunning && elapsedSec >= slowAt,
           });
           return;
         }
@@ -1941,39 +1863,16 @@ function renderExplore() {
         const isCurrent = Boolean(runningItem) || (!firstRenderingShown && slot.items.every((it) => it.status !== 'done'));
         if (isCurrent) firstRenderingShown = true;
         const isPairedSlot = slot.items.length > 1;
-        const isSlow = isCurrent && (isHighVram || elapsedSec >= 95);
-        const layerTag = covLabel(nextItem.cov_override);
-        const titleTxt = isCurrent
-          ? `Generating ${sIdx + 1} of ${totalSlots}${layerTag ? ` (${layerTag})` : ''}…`
-          : `Queued (${sIdx + 1} of ${totalSlots}${isPairedSlot ? ' · Bare → SFW Grey' : ''})`;
-        const liveSub = isCurrent && cleanDetail
-          ? `${cleanDetail}\n${elapsedSec}s elapsed`
-          : `${frameTag} · ${provName}${isPairedSlot ? '\nBare first, then SFW Grey' : ''}`;
-        const footStatus = isCurrent
-          ? (isHighVram ? 'VRAM CRITICAL' : (isPairedSlot ? `RENDERING ${(layerTag || 'BARE').toUpperCase()} (1/2)` : 'RENDERING ON GPU'))
-          : (isPairedSlot ? 'WAITING · BARE → GREY' : 'WAITING IN QUEUE');
-
+        const isSlow = isCurrent && elapsedSec >= slowAt;
+        const layer = covLabel(nextItem.cov_override) === 'Grey' ? 'Grey version' : '';
         const sk = document.createElement('div');
-        sk.className = `roll-card is-generating ${isCurrent ? 'is-active-render' : ''} ${isSlow ? 'is-stalled' : ''} ${isPortraitJob ? 'is-portrait' : ''}`;
-        if (isCurrent) sk.dataset.activeJobCard = job.id;
-        sk.innerHTML = `
-          <div class="roll-skeleton-thumb">
-            ${isCurrent ? '<span class="spinner"></span>' : '<span class="roll-queue-dot"></span>'}
-            <div class="roll-skeleton-title">${titleTxt}</div>
-            <div class="roll-skeleton-sub" style="white-space:pre-line;">${liveSub}</div>
-            ${isCurrent ? `
-              <div class="roll-skeleton-actions">
-                <button type="button" class="btn btn-sm" data-card-unstick="${job.id}" title="Interrupt stuck GPU render and clear VRAM" ${isSlow ? '' : 'hidden'}>⚡ Unstick GPU</button>
-                <button type="button" class="btn btn-sm" data-card-cancel="${job.id}" title="Cancel this render batch">✕ Cancel</button>
-              </div>
-            ` : ''}
-          </div>
-          <div class="roll-foot">
-            <div class="roll-foot-top">
-              <span class="muted-xs mono">${footStatus}</span>
-            </div>
-          </div>
-        `;
+        sk.className = `roll-card is-generating ${isCurrent ? 'is-active-render' : ''} ${isSlow ? 'is-stalled' : ''} ${isPortraitJob ? 'is-portrait' : ''} ${isSheetJob ? 'is-sheet' : ''}`;
+        if (isCurrent) {
+          sk.dataset.activeJobCard = job.id;
+          sk.dataset.layer = layer;
+          sk.dataset.usual = usual && !layer ? String(Math.round(usual)) : '';
+        }
+        sk.innerHTML = pendingHtml(isCurrent, isSlow, layer);
         sk.querySelector('[data-card-unstick]')?.addEventListener('click', async (e) => {
           const b = e.currentTarget;
           b.disabled = true;
@@ -2002,31 +1901,16 @@ function renderExplore() {
         const idx = completed + i + 1;
         const isCurrent = !firstRenderingShown && i === 0;
         if (isCurrent) firstRenderingShown = true;
-        const isSlow = isCurrent && (isHighVram || elapsedSec >= 95);
-        const liveSub = isCurrent && cleanDetail
-          ? `${cleanDetail}\n${elapsedSec}s elapsed`
-          : `${frameTag} · ${provName}`;
+        const isSlow = isCurrent && elapsedSec >= slowAt;
+        const layer = '';
         const sk = document.createElement('div');
-        sk.className = `roll-card is-generating ${isCurrent ? 'is-active-render' : ''} ${isSlow ? 'is-stalled' : ''} ${isPortraitJob ? 'is-portrait' : ''}`;
-        if (isCurrent) sk.dataset.activeJobCard = job.id;
-        sk.innerHTML = `
-          <div class="roll-skeleton-thumb">
-            ${isCurrent ? '<span class="spinner"></span>' : '<span class="roll-queue-dot"></span>'}
-            <div class="roll-skeleton-title">${isCurrent ? `Generating ${idx} of ${total}…` : `Queued (${idx} of ${total})`}</div>
-            <div class="roll-skeleton-sub" style="white-space:pre-line;">${liveSub}</div>
-            ${isCurrent ? `
-              <div class="roll-skeleton-actions">
-                <button type="button" class="btn btn-sm" data-card-unstick="${job.id}" title="Interrupt stuck GPU render and clear VRAM" ${isSlow ? '' : 'hidden'}>⚡ Unstick GPU</button>
-                <button type="button" class="btn btn-sm" data-card-cancel="${job.id}" title="Cancel this render batch">✕ Cancel</button>
-              </div>
-            ` : ''}
-          </div>
-          <div class="roll-foot">
-            <div class="roll-foot-top">
-              <span class="muted-xs mono">${isCurrent ? (isHighVram ? 'VRAM CRITICAL' : 'RENDERING ON GPU') : 'WAITING IN QUEUE'}</span>
-            </div>
-          </div>
-        `;
+        sk.className = `roll-card is-generating ${isCurrent ? 'is-active-render' : ''} ${isSlow ? 'is-stalled' : ''} ${isPortraitJob ? 'is-portrait' : ''} ${isSheetJob ? 'is-sheet' : ''}`;
+        if (isCurrent) {
+          sk.dataset.activeJobCard = job.id;
+          sk.dataset.layer = layer;
+          sk.dataset.usual = usual && !layer ? String(Math.round(usual)) : '';
+        }
+        sk.innerHTML = pendingHtml(isCurrent, isSlow, layer);
         sk.querySelector('[data-card-unstick]')?.addEventListener('click', async (e) => {
           const b = e.currentTarget;
           b.disabled = true;
@@ -2138,7 +2022,8 @@ function renderExplore() {
     const pairKey = grp.sfw?.pair_id || grp.nsfw?.pair_id || null;
     const pendingPartner = pairKey ? pendingPartnerByPairId.get(pairKey) : null;
     const card = document.createElement('div');
-    card.className = `roll-card ${g.framing === 'portrait' ? 'is-portrait' : ''} ${isHero ? 'is-hero' : ''} ${isWbSelected ? 'is-wb-selected' : ''} ${isPicked ? 'compare-picked' : ''} ${isBulkPicked ? 'bulk-picked' : ''} ${pendingPartner?.isRunning ? 'is-partner-rendering' : (pendingPartner ? 'is-partner-queued' : '')}`;
+    if (candForCard) card.dataset.cand = candForCard.id;
+    card.className = `roll-card ${g.framing === 'portrait' ? 'is-portrait' : ''} ${isSheet(g) ? 'is-sheet' : ''} ${isHero ? 'is-hero' : ''} ${isWbSelected ? 'is-wb-selected' : ''} ${isPicked ? 'compare-picked' : ''} ${isBulkPicked ? 'bulk-picked' : ''} ${pendingPartner?.isRunning ? 'is-partner-rendering' : (pendingPartner ? 'is-partner-queued' : '')}`;
     if (pendingPartner?.isRunning) {
       card.dataset.activePairJob = pendingPartner.job.id;
       card.dataset.pairTargetLabel = pendingPartner.targetLabel;
@@ -2158,40 +2043,61 @@ function renderExplore() {
       ? `<button class="tiny-btn pair-pill" data-toggle-sfw-pair title="Paired SFW/NSFW roll — click or press Shift+P to toggle outfit">${state.sfwMode ? '◐ SFW' : '◑ Bare'}</button>`
       : (pendingPartner
         ? `<span class="tiny-btn pair-pill is-pending" title="${pendingPartner.targetLabel} layer is on its way">${pendingPartner.isRunning ? `◌ ${pendingPartner.targetLabel}…` : `◷ ${pendingPartner.targetLabel}`}</span>`
-        : (g.framing === 'full_body'
+        : (g.framing === 'full_body' || (isSheet(g) && isSensitiveGen(g))
           ? `<button class="tiny-btn" data-make-pair="${g.id}" title="Render matching ${isSensitiveGen(g) ? 'grey studio wear' : 'bare anatomy'} layer with the exact same seed">${isSensitiveGen(g) ? '+ Grey' : '+ Bare'}</button>`
           : ''));
-    const awaitingSfwGrey = Boolean(
-      state.sfwMode && !grp.hasPair && isSensitiveGen(g) && pendingPartner && pendingPartner.targetLabel === 'Grey'
-    );
     card.innerHTML = `
       <div class="roll-thumb-wrap" tabindex="0" role="button" data-inspect="${g.id}">
-        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${g.stage} roll" loading="lazy" class="${awaitingSfwGrey ? 'sfw-blur' : ''}">
-        ${grp.hasPair || awaitingSfwGrey ? '' : sfwBarsHtml(g)}
-        ${awaitingSfwGrey ? `<div class="roll-awaiting-sfw-pill">🛡 Bare ready · rendering SFW Grey…</div>` : ''}
+        <img src="${thumbUrl(proj.id, g)}" alt="${g.stage} roll" loading="lazy">
         ${partnerBadgeHtml}
         ${bulkBadge}
         <div class="roll-hover-bar">
           ${isHero ? '<span class="hero-tag">★ LOCKED</span>' : '<span></span>'}
         </div>
       </div>
+      ${isSheet(g) ? `
+      <div class="roll-foot">
+        <div class="roll-foot-top">
+          <button class="tiny-btn mono" data-use-seed="${g.seed}" title="Lock this seed">🔒 ${g.seed}</button>
+          ${(() => {
+            const bareCanon = grp.nsfw || g;
+            const srcG = bareCanon.parent_id && bareCanon.parent_id !== bareCanon.id ? getGen(bareCanon.parent_id) : null;
+            if (srcG && !grp.allIds.includes(srcG.id)) {
+              const sLbl = isSheet(srcG) ? SIZES[tierOf(srcG.quality_tier)].label : 'Ref';
+              return `<span class="mini-badge accent" data-tip="Refined from ${escapeHtml(sLbl)} Seed ${srcG.seed} (${srcG.width}×${srcG.height})">📎 From ${escapeHtml(sLbl)}</span>`;
+            }
+            if ((bareCanon.reference_ids || []).length > 0) {
+              return `<span class="mini-badge accent" data-tip="Created with ${bareCanon.reference_ids.length} reference image(s)">📎 ${bareCanon.reference_ids.length} Ref</span>`;
+            }
+            return '';
+          })()}
+          ${state.groupByPrompt ? '' : `<span class="muted-xs">${SIZES[tierOf(g.quality_tier)].label}</span>`}
+          ${tierOf(g.quality_tier) === 'master' ? rollLineHtml([grp.nsfw, grp.sfw, g].find((x) => x?.sheet_check)) : ''}
+          <span class="roll-foot-end">
+            ${pairControl}
+            <button type="button" class="tiny-btn" data-pin-thread="${g.id}" data-tip="Pin seed &amp; prompt as an iterative Tweak Thread">⇄</button>
+            <button type="button" class="tiny-btn ${isStarred ? 'starred' : ''}" data-star="${g.id}" data-tip="Add to Shortlist">★</button>
+            <button type="button" class="tiny-btn" data-del-roll="${g.id}" data-tip="Delete roll (Undo with ⌘Z)">🗑</button>
+          </span>
+        </div>
+      </div>` : `
       <div class="roll-foot">
         <div class="roll-foot-top">
           <span class="muted-xs mono">${provShort.toUpperCase()} · ${g.width}×${g.height}</span>
           <div style="display:flex;align-items:center;gap:4px;">
             ${pairControl}
-            <button type="button" class="tiny-btn" data-pin-thread="${g.id}" data-tip="Pin seed & prompt as an iterative Tweak Thread">⇄</button>
+            ${isSheet(g) ? '' : `<button type="button" class="tiny-btn" data-pin-thread="${g.id}" data-tip="Pin seed & prompt as an iterative Tweak Thread">⇄</button>`}
             <button type="button" class="tiny-btn ${isStarred ? 'starred' : ''}" data-star="${g.id}" data-tip="Add to Shortlist">★</button>
             <button type="button" class="tiny-btn" data-del-roll="${g.id}" data-tip="Delete roll (Undo with ⌘Z)">🗑</button>
           </div>
         </div>
         <div class="roll-foot-bot">
           <button class="tiny-btn mono" data-use-seed="${g.seed}" title="Lock this seed">🔒 ${g.seed}</button>
-          <span class="muted-xs mono">${g.duration_s ? `${Number(g.duration_s).toFixed(1)}s · ` : ''}${g.quality_tier}</span>
+          <span class="muted-xs mono">${g.duration_s ? `${Number(g.duration_s).toFixed(isSheet(g) ? 0 : 1)}s · ` : ''}${isSheet(g) ? SIZES[tierOf(g.quality_tier)].label : g.quality_tier}</span>
         </div>
         ${sentLineHtml(g)}
         ${rollLineHtml([grp.nsfw, grp.sfw, g].find((x) => x?.sheet_check))}
-      </div>
+      </div>`}
     `;
     card.querySelector('[data-card-cancel]')?.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -2207,6 +2113,7 @@ function renderExplore() {
     return card;
   };
 
+  grid.classList.toggle('has-sheets', groups.some((grp) => isSheet(grp.active)) || pendingCards.some((pc) => pc.el.classList.contains('is-sheet')));
   if (state.groupByPrompt) {
     // One deterministic grouping key shared by both completed rolls and server-snapshotted jobs:
     //   displayPrompt (canonical subject) + framing + quality + sorted reference_ids.
@@ -2225,13 +2132,18 @@ function renderExplore() {
       `${displayPrompt.toLowerCase()}||${framing}||${quality}||refs:${refKey || ''}||parent:${parentId || ''}`
     );
 
-    // 1. Place every completed roll group using its canonical anchor layer (sfw || nsfw)
-    //    so toggling SFW On/Off NEVER moves a card between groups.
+    // 1. Place every completed roll group using its canonical original layer (nsfw || sfw)
+    //    and original creation time so a late-arriving Grey backfill NEVER jumps a bucket
+    //    above newer rolls or splits it into another group.
     for (const grp of groups) {
-      const anchor = grp.sfw || grp.nsfw || grp.active;
+      const anchor = grp.nsfw || grp.sfw || grp.active;
       const { rawPrompt, displayPrompt } = extractDisplayPrompt(anchor);
       const refKey = genRefKey(anchor);
       const refCount = refKey ? refKey.split(',').length : 0;
+      const pairTimes = [grp.nsfw?.created_at, grp.sfw?.created_at]
+        .map((ts) => Date.parse(ts || '') || 0)
+        .filter((t) => t > 0);
+      const origTs = pairTimes.length ? Math.min(...pairTimes) : (Date.parse(anchor.created_at || '') || 0);
       // One layer of a pair is drawn from the other. That is no enlargement: the pair stays with the rolls it was drawn with.
       const twin = [grp.sfw, grp.nsfw].find((x) => x && x.id === anchor.parent_id);
       const parentId = (twin || anchor).parent_id || '';
@@ -2246,12 +2158,16 @@ function renderExplore() {
           refKey,
           refCount,
           parentId,
-          createdAt: anchor.created_at,
+          createdAt: origTs ? new Date(origTs).toISOString() : anchor.created_at,
+          latestAt: origTs,
           rolls: [],
           pending: [],
         };
         bucketMap.set(bKey, b);
         promptBuckets.push(b);
+      } else if (origTs > (bucketMap.get(bKey).latestAt || 0)) {
+        bucketMap.get(bKey).latestAt = origTs;
+        bucketMap.get(bKey).createdAt = new Date(origTs).toISOString();
       }
       bucketMap.get(bKey).rolls.push(grp);
     }
@@ -2308,7 +2224,7 @@ function renderExplore() {
     for (const b of orderedBuckets) {
       const sec = document.createElement('div');
       sec.className = 'prompt-group';
-      const frameLbl = b.framing === 'portrait' ? 'Portrait' : 'Full Body';
+      const frameLbl = isSheet(b.framing) ? SIZES[tierOf(b.quality)].label : (b.framing === 'portrait' ? 'Portrait' : 'Full Body');
       const timeLbl = b.createdAt ? new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       const refLbl = b.refCount > 0 ? `· ${b.refCount} ref${b.refCount === 1 ? '' : 's'}` : '';
       const parentLbl = b.parentId ? `· upscale of ${b.parentId.slice(-6)}` : '';
@@ -2329,19 +2245,20 @@ function renderExplore() {
             <div class="prompt-group-meta">
               <span class="mini-badge ${isBucketActive ? 'accent' : ''}">${countBadge}</span>
               <span>${frameLbl}</span>
-              <span>· ${b.quality}</span>
+              ${isSheet(b.framing) ? '' : `<span>· ${b.quality}</span>`}
               ${refLbl ? `<span>${refLbl}</span>` : ''}
               ${parentLbl ? `<span>${parentLbl}</span>` : ''}
               ${timeLbl ? `<span>· ${timeLbl}</span>` : ''}
             </div>
           </div>
           <div class="prompt-group-actions">
-            ${b.rolls.length > 0 ? '<button type="button" class="btn btn-sm" data-pg-pin-thread data-tip="Pin this prompt group into the Tweak Thread Studio">⇄ Tweak Thread</button>' : ''}
+            ${isSheet(b.framing) && tierOf(b.quality) === 'draft' && b.rolls.length > 0 ? '<button type="button" class="btn btn-sm" data-pg-master data-tip="The same words at full size. Other people come out than in the drafts, so this makes four to choose from.">Roll 4× at Master</button>' : ''}
+            ${!isSheet(b.framing) && b.rolls.length > 0 ? '<button type="button" class="btn btn-sm" data-pg-pin-thread data-tip="Pin this prompt group into the Tweak Thread Studio">⇄ Tweak Thread</button>' : ''}
             ${b.rawPrompt ? '<button type="button" class="btn btn-sm" data-pg-use-prompt data-tip="Load this prompt into the composer">↑ Use Prompt</button>' : ''}
             ${b.rolls.length > 0 ? '<button type="button" class="btn btn-sm" data-pg-del-all data-tip="Delete rolls in this prompt group (Undo with ⌘Z)">🗑 Delete</button>' : ''}
           </div>
         </div>
-        <div class="prompt-group-grid"></div>
+        <div class="prompt-group-grid ${isSheet(b.framing) ? 'is-sheets' : ''}"></div>
       `;
       const txtEl = sec.querySelector('.prompt-group-text');
       txtEl.textContent = b.displayPrompt;
@@ -2355,12 +2272,8 @@ function renderExplore() {
           toast(`Pinned Seed ${firstGen.seed} into Tweak Thread Studio`, 'ok');
         }
       });
-      sec.querySelector('[data-pg-use-prompt]')?.addEventListener('click', async () => {
-        $('#positiveInput').value = b.rawPrompt;
-        await patchProject({ positive_template: b.rawPrompt });
-        promptRecipeController?.refresh?.();
-        toast('Prompt loaded into composer', 'ok');
-      });
+      sec.querySelector('[data-pg-master]')?.addEventListener('click', () => rollCasting(4, { quality: 'master', words: b.rawPrompt }));
+      sec.querySelector('[data-pg-use-prompt]')?.addEventListener('click', () => useWords(b.rawPrompt));
       sec.querySelector('[data-pg-del-all]')?.addEventListener('click', () => {
         const allIds = b.rolls.flatMap((r) => r.allIds);
         const count = b.rolls.length;
@@ -2392,9 +2305,9 @@ function renderExplore() {
       });
 
       const pgGrid = sec.querySelector('.prompt-group-grid');
-      // Pending cards reversed so the rightmost one (next to completed rolls) swaps in place as each image arrives!
-      for (const sk of b.pending.slice().reverse()) pgGrid.appendChild(sk);
+      // Show completed rolls first so newly finished images stay immediately visible above Waiting cards.
       for (const grp of b.rolls) pgGrid.appendChild(makeRollCardEl(grp));
+      for (const sk of b.pending) pgGrid.appendChild(sk);
       grid.appendChild(sec);
     }
   } else {
@@ -2549,6 +2462,20 @@ function renderExplore() {
 function openCompareModal() {
   const [a, b] = state.compareIds.map(getGen);
   if (!a || !b) return;
+  const diffBox = $('#compareModalDiff');
+  if (diffBox) {
+    const pA = (a.prompt || '').trim();
+    const pB = (b.prompt || '').trim();
+    const sameSeed = a.seed === b.seed;
+    diffBox.hidden = false;
+    diffBox.innerHTML = `
+      <div class="row-between">
+        <span class="section-kicker">WORDING DIFF (OPTION A → OPTION B)</span>
+        <span class="mini-badge ${sameSeed ? 'ok' : ''}">${sameSeed ? `🔒 Same seed ${a.seed}` : `Seed ${a.seed} → ${b.seed}`}</span>
+      </div>
+      <div class="tweak-diff-box">${renderWordDiffHtml(pA, pB)}</div>
+    `;
+  }
   const body = $('#compareModalBody');
   compareModalComparator?.destroy?.();
   compareModalComparator = createComparator(body, {
@@ -2567,20 +2494,8 @@ function openCompareModal() {
     },
   });
   compareModalComparator.setPair(
-    {
-      id: a.id,
-      src: fileUrl(state.project.id, a.image_relpath),
-      label: `Option A · Seed ${a.seed}`,
-      sub: `${a.width}×${a.height} · ${a.provider}`,
-      sfwHtml: sfwBarsHtml(a),
-    },
-    {
-      id: b.id,
-      src: fileUrl(state.project.id, b.image_relpath),
-      label: `Option B · Seed ${b.seed}`,
-      sub: `${b.width}×${b.height} · ${b.provider}`,
-      sfwHtml: sfwBarsHtml(b),
-    }
+    viewerItem(a, `Option A · Seed ${a.seed}`),
+    viewerItem(b, `Option B · Seed ${b.seed}`)
   );
   openManagedOverlay($('#compareModal'));
 }
@@ -2686,14 +2601,12 @@ function renderWardrobe() {
           src: fileUrl(proj.id, heroGen.image_relpath),
           label: `Base Identity · Seed ${heroGen.seed}`,
           sub: `${heroGen.width}×${heroGen.height}`,
-          sfwHtml: sfwBarsHtml(heroGen),
         } : null,
         {
           id: selLookGen.id,
           src: fileUrl(proj.id, selLookGen.image_relpath),
           label: `Look · ${lkName}`,
           sub: `Seed ${selLookGen.seed} · ${selLookGen.width}×${selLookGen.height}`,
-          sfwHtml: sfwBarsHtml(selLookGen),
         }
       );
     }
@@ -2792,7 +2705,6 @@ function renderTurnaround() {
       sub: rec
         ? `${rec.width}×${rec.height} · Seed ${rec.seed}${decodedQc ? ` · ${decodedQc.label}` : ''}`
         : `${curSpec.label} Reference Guide`,
-      sfwHtml: (rec && state.turnChannel === 'photo') ? sfwBarsHtml(rec) : '',
     } : null;
 
     let itemA = null;
@@ -2802,7 +2714,6 @@ function renderTurnaround() {
         src: guideUrl(proj.guide_style, curSpec.id),
         label: `3D Pose Guide · ${curSpec.short_label}`,
         sub: 'Standard MakeHuman rig camera silhouette',
-        sfwHtml: '',
       };
     } else if (itemB && state.turnCompareTarget === 'hero') {
       const locked = getLockedCandidate(proj);
@@ -2813,7 +2724,6 @@ function renderTurnaround() {
           src: fileUrl(proj.id, hGen.image_relpath),
           label: `Hero Front (0°) · Seed ${hGen.seed}`,
           sub: `${hGen.width}×${hGen.height}`,
-          sfwHtml: sfwBarsHtml(hGen),
         };
       }
     }
@@ -2913,7 +2823,7 @@ function renderTurnaround() {
     tile.innerHTML = `
       <div class="turn-tile-img">
         ${vrec
-          ? `<img src="${fileUrl(proj.id, vrec.image_relpath)}" alt="${v.label}" loading="lazy">${sfwBarsHtml(vrec)}`
+          ? `<img src="${fileUrl(proj.id, vrec.image_relpath)}" alt="${v.label}" loading="lazy">`
           : `<img class="ghost-guide" src="${guideUrl('mono', v.id)}" alt="${v.label} guide" loading="lazy">`
         }
         ${busyOverlay}
@@ -2945,7 +2855,6 @@ function renderHandoff() {
 
   const checks = [
     { label: 'Locked Hero Front', ok: Boolean(proj.hero_front_id), detail: proj.hero_front_id ? 'Locked' : 'Lock in High-Res →', jump: 'confirm' },
-    { label: 'Wardrobe & Hair Looks', ok: proj.looks.length > 0, detail: `${proj.looks.length} look(s)`, jump: 'wardrobe' },
     { label: '10-Point Turnaround Sheet', ok: viewsDone === 10, detail: viewsDone === 10 ? '10/10 ready' : `${viewsDone}/10 · Finish →`, jump: 'turnaround' },
     { label: 'Normal & Depth Maps', ok: mapsDone >= 4, detail: mapsDone >= 4 ? `${mapsDone}/10 mapped` : `${mapsDone}/10 · Predict →`, jump: 'turnaround' },
   ];
@@ -2993,7 +2902,8 @@ function switchStage(stage, { pushUrl = true } = {}) {
   if (stage === 'overview') renderOverview();
   if (stage === 'explore') {
     renderExplore();
-    if (state.activeCandidateId) renderWorkbench();
+    if (state.castOld && state.activeCandidateId) renderWorkbench();
+    else if (state.activeCandidateId) openRollOf(state.activeCandidateId);
   }
   if (stage === 'confirm') renderConfirm();
   if (stage === 'wardrobe') renderWardrobe();
@@ -3034,6 +2944,110 @@ function switchRailTab(target) {
 
 // ---------- Generation & Job Polling ----------
 
+async function growDraftToMaster(gen, cand = null) {
+  const proj = state.project;
+  if (!proj || !gen) return null;
+  const prov = getProviderMeta(proj.active_provider);
+  if (prov && !prov.status?.ready && prov.id !== 'mock_studio') {
+    toast(`${prov.name} isn't running yet. Start its GPU first.`, 'info');
+    openProvidersDrawer(prov.id === 'minimax_h3' ? 'runpod' : 'providers');
+    return null;
+  }
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(proj.id)}/generations/${encodeURIComponent(gen.id)}/grow-master`, {
+      method: 'POST',
+    });
+    if (res.job) {
+      watchJob(res.job, {
+        framing: SHEET,
+        views: ['front'],
+        prompt: gen.prompt || proj.positive_template || '',
+        parentId: res.source_gen_id || gen.id,
+      });
+      if (cand?.id) {
+        state.pendingWorkbenchTweakByJobId.set(res.job.id, {
+          baselineGenId: gen.id,
+          baselineCandId: cand.id,
+        });
+      }
+    }
+    refreshJobsQueue({ quiet: true });
+    toast('Growing Draft → Master (11008 × 5504, keeping the same person)…', 'ok');
+    return res.job || null;
+  } catch (err) {
+    toast(err.message, 'err');
+    return null;
+  }
+}
+
+// One roll of the casting: words and a seed, nothing else. Bare first, and the grey version from that.
+function rollCasting(count, { quality = state.quality, words = $('#positiveInput').value } = {}) {
+  const proj = state.project;
+  if (!proj) return null;
+  const text = String(words || '').trim();
+  if (!text) {
+    toast('Describe your character first', 'err');
+    $('#positiveInput')?.focus();
+    return null;
+  }
+  const prov = getProviderMeta(proj.active_provider);
+  if (prov && !prov.status?.ready && prov.id !== 'mock_studio') {
+    toast(`${prov.name} isn't running yet. Start its GPU first.`, 'info');
+    openProvidersDrawer(prov.id === 'minimax_h3' ? 'runpod' : 'providers');
+    return null;
+  }
+  return runGeneration({
+    stage: 'explore',
+    framing: SHEET,
+    views: ['front'],
+    count,
+    quality_tier: tierOf(quality),
+    seed: Number($('#seedInput').value) || proj.seed,
+    seed_locked: proj.seed_locked,
+    seed_mode: 'increment',
+    use_pose_guide: false,
+    coverage_mode: 'unobstructed_anatomy',
+    include_studio_wear: false,
+    dual_grey_and_nude: false,
+    custom_positive: text,
+    custom_negative: $('#negativeInput')?.value || '',
+  });
+}
+
+// Puts the words (and optional locked setup: negative, seed, size) of a roll into the main composer.
+async function useWords(input) {
+  const opts = typeof input === 'string' ? { words: input } : (input || {});
+  const text = String(opts.words || '').trim();
+  if (!text || !state.project) return;
+  const box = $('#positiveInput');
+  box.value = text;
+  clearDraftText(`pos:${state.project.id}`);
+  const patch = { positive_template: text };
+  if (opts.negative !== undefined) {
+    const negBox = $('#negativeInput');
+    if (negBox) negBox.value = String(opts.negative || '');
+    clearDraftText(`neg:${state.project.id}`);
+    patch.negative_template = String(opts.negative || '');
+  }
+  if (opts.seed != null && Number.isFinite(Number(opts.seed))) {
+    const s = Number(opts.seed);
+    const seedEl = $('#seedInput');
+    if (seedEl) seedEl.value = String(s);
+    patch.seed = s;
+    if (opts.lockSeed) patch.seed_locked = true;
+  }
+  if (opts.quality) {
+    state.quality = tierOf(opts.quality);
+    for (const b of $$('#castSizeSeg button[data-cast-size]')) {
+      b.classList.toggle('active', b.dataset.castSize === state.quality);
+    }
+  }
+  await patchProject(patch);
+  box.dispatchEvent(new Event('input'));
+  box.focus();
+  toast(opts.lockSeed ? `Loaded prompt & locked Seed ${patch.seed} into Main Composer` : 'These words are in the description now', 'ok');
+}
+
 async function runGeneration(payload) {
   await flushProjectSave();
   const proj = state.project;
@@ -3056,7 +3070,7 @@ async function runGeneration(payload) {
     });
     refreshJobsQueue({ quiet: true });
     const n = payload.count || payload.views?.length || 1;
-    toast(
+    if (state.stage !== 'explore') toast( // in Casting the cards show it
       state.activeJobs.length > 1
         ? `Queued ${n} more image(s)`
         : `Started rendering ${n} ${payload.stage === 'turnaround' ? 'turnaround view' : 'image'}${n === 1 ? '' : 's'}…`,
@@ -3271,7 +3285,7 @@ function renderQueueDrawer() {
       : 'Queue is idle · new renders appear here automatically';
   }
   if (!jobs.length) {
-    container.innerHTML = '<div class="muted-xs">Queue is empty. Start a render from 1 · Casting, 2 · Looks, or 3 · Turnaround.</div>';
+    container.innerHTML = '<div class="muted-xs">Queue is empty. Start a render from 1 · Casting or 2 · Sheets.</div>';
     return;
   }
 
@@ -3394,7 +3408,7 @@ async function resumeRunningJobs() {
   await refreshJobsQueue({ quiet: true });
 }
 
-function watchJob(initialJob, { framing = 'full_body', views = null, prompt = undefined, refKey = undefined, parentId = '' } = {}) {
+function watchJob(initialJob, { framing = initialJob.framing || 'full_body', views = null, prompt = undefined, refKey = undefined, parentId = '' } = {}) {
   const parsedStart = initialJob.created_at ? Date.parse(initialJob.created_at) : NaN;
   const startedAt = Number.isFinite(parsedStart) ? parsedStart : Date.now();
   const initialItemStart = (initialJob.completed || 0) > 0 ? Date.now() : startedAt;
@@ -3415,6 +3429,49 @@ function watchJob(initialJob, { framing = 'full_body', views = null, prompt = un
   renderHeaderAndRail();
   renderExplore();
   if (initialJob.stage === 'turnaround' || initialJob.stage === 'maps') renderTurnaround();
+
+  const updateActiveExploreCardDom = () => {
+    if (state.stage !== 'explore') return;
+    const curEntry = state.activeJobs.find((j) => j.id === initialJob.id);
+    if (!curEntry) return;
+    const itemStart = curEntry._itemStartedAt || startedAt;
+    const elapsedSec = Math.max(1, Math.round((Date.now() - itemStart) / 1000));
+    const activeCardWrap = document.querySelector(`[data-active-job-card="${initialJob.id}"]`);
+    if (activeCardWrap) {
+      const layer = activeCardWrap.dataset.layer || '';
+      const usualNum = Number(activeCardWrap.dataset.usual || 0);
+      const titleEl = activeCardWrap.querySelector('.roll-skeleton-title');
+      if (titleEl) {
+        const suffix = usualNum > 0
+          ? (elapsedSec > usualNum + 5 ? ' (loading 47 GB models into GPU…)' : ` of about ${usualNum} s`)
+          : '';
+        titleEl.textContent = `${layer || 'Drawing'} · ${elapsedSec} s${suffix}`;
+      }
+      const subEl = activeCardWrap.querySelector('.roll-skeleton-sub');
+      const cleanDetail = (curEntry.progress_detail || '').replace(/Rendering on \d+\s+/i, 'Rendering on ');
+      const stepPrefix = (curEntry.total || 0) > 1
+        ? `Step ${Math.min((curEntry.completed || 0) + 1, curEntry.total)}/${curEntry.total} · `
+        : '';
+      if (subEl) {
+        const provName = curEntry.provider === 'minimax_h3' ? 'MiniMax H3' : (curEntry.provider === 'nano_banana' ? 'Nano Banana 3' : curEntry.provider);
+        const frameTag = isSheet(framing) ? SIZES[tierOf(curEntry.quality_tier)].label : (framing === 'portrait' ? 'Portrait' : 'Full Body');
+        subEl.textContent = `${stepPrefix}${cleanDetail || `${frameTag} · ${provName}`}`;
+      }
+      const isHighVram = /critical|99\.\d%|100%/i.test(cleanDetail);
+      const isSlow = isHighVram || elapsedSec >= (isSheet(framing) ? slowAfter(curEntry.quality_tier, state.castCost) : 95);
+      activeCardWrap.classList.toggle('is-stalled', isSlow);
+      const unstickBtn = activeCardWrap.querySelector('[data-card-unstick]');
+      if (unstickBtn) unstickBtn.hidden = !isSlow;
+    }
+    const activePairCard = document.querySelector(`[data-active-pair-job="${initialJob.id}"]`);
+    const pairTxt = activePairCard?.querySelector('.pair-pending-text');
+    if (pairTxt) {
+      const lbl = activePairCard.dataset.pairTargetLabel || 'Pair';
+      pairTxt.textContent = `${lbl} rendering · ${elapsedSec}s`;
+    }
+  };
+
+  const tickTimer = setInterval(updateActiveExploreCardDom, 1000);
 
   const timer = setInterval(async () => {
     try {
@@ -3454,35 +3511,14 @@ function watchJob(initialJob, { framing = 'full_body', views = null, prompt = un
           renderAll();
         }
       } else if (state.stage === 'explore') {
-        // Update active card status text in place so CSS spinner & pulse never reset or jump!
-        const curEntry = state.activeJobs.find((j) => j.id === initialJob.id);
-        const itemStart = curEntry?._itemStartedAt || startedAt;
-        const elapsedSec = Math.max(1, Math.round((Date.now() - itemStart) / 1000));
-        const activeCardWrap = document.querySelector(`[data-active-job-card="${job.id}"]`);
-        const activeCard = activeCardWrap?.querySelector('.roll-skeleton-sub');
-        if (activeCard) {
-          const cleanDetail = (job.progress_detail || '').replace(/Rendering on \d+\s+/i, 'Rendering on ');
-          const provName = job.provider === 'minimax_h3' ? 'MiniMax H3' : (job.provider === 'nano_banana' ? 'Nano Banana 3' : job.provider);
-          const frameTag = framing === 'portrait' ? 'Portrait' : 'Full Body';
-          activeCard.textContent = cleanDetail ? `${cleanDetail}\n${elapsedSec}s elapsed` : `${frameTag} · ${provName}\n${elapsedSec}s elapsed`;
-          const isHighVram = /critical|99\.\d%|100%/i.test(cleanDetail);
-          const isSlow = isHighVram || elapsedSec >= 95;
-          activeCardWrap.classList.toggle('is-stalled', isSlow);
-          const unstickBtn = activeCardWrap.querySelector('[data-card-unstick]');
-          if (unstickBtn) unstickBtn.hidden = !isSlow;
-        }
-        const activePairCard = document.querySelector(`[data-active-pair-job="${job.id}"]`);
-        const pairTxt = activePairCard?.querySelector('.pair-pending-text');
-        if (pairTxt) {
-          const lbl = activePairCard.dataset.pairTargetLabel || 'Pair';
-          pairTxt.textContent = `${lbl} rendering · ${elapsedSec}s`;
-        }
+        updateActiveExploreCardDom();
       } else if (state.stage === 'turnaround') {
         renderHeaderAndRail();
         renderTurnaround();
       }
 
       if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {
+        clearInterval(tickTimer);
         clearInterval(timer);
         state.activeJobs = state.activeJobs.filter((j) => j.id !== initialJob.id);
         syncActiveJobState();
@@ -3505,7 +3541,22 @@ function watchJob(initialJob, { framing = 'full_body', views = null, prompt = un
             state.pendingThreadByJobId.delete(initialJob.id);
             threadsStudio?.registerGeneratedStep(thrId, state.selectedGenId);
           }
-          toast(`Generated ${job.generated_ids.length} image(s)`, 'ok');
+          const baseline = state.boardBaselines.get(initialJob.id);
+          if (baseline && state.stage === 'explore') {
+            state.boardBaselines.delete(initialJob.id);
+            board?.came(job.generated_ids[0], baseline);
+          }
+          const wbTweak = state.pendingWorkbenchTweakByJobId.get(initialJob.id);
+          if (wbTweak) {
+            state.pendingWorkbenchTweakByJobId.delete(initialJob.id);
+            const newGenId = job.generated_ids[job.generated_ids.length - 1];
+            const newCand = findCandidateForGen(newGenId);
+            if (newCand && state.stage === 'explore' && state.activeCandidateId === wbTweak.baselineCandId) {
+              openCandidateWorkbench(newCand.id, { genId: newGenId, baselineKey: `gen:${wbTweak.baselineGenId}` });
+              toast('Tweak finished — hold Space to blink against baseline', 'ok');
+            }
+          }
+          if (state.stage !== 'explore') toast(`Generated ${job.generated_ids.length} image(s)`, 'ok');
         }
         if (job.errors?.length && job.stage !== 'sheets') { // the Sheets page says it itself
           toast(`Error: ${job.errors[0]}`, 'err');
@@ -3513,6 +3564,7 @@ function watchJob(initialJob, { framing = 'full_body', views = null, prompt = un
         renderAll();
       }
     } catch (err) {
+      clearInterval(tickTimer);
       clearInterval(timer);
       state.activeJobs = state.activeJobs.filter((j) => j.id !== initialJob.id);
       syncActiveJobState();
@@ -3527,6 +3579,8 @@ function updateJobBanner() {
   const jobs = state.activeJobs || [];
   if (!jobs.length) return;
   const banner = $('#jobBanner');
+  const ours = (j) => j.stage === 'sheets' && j.character_id === state.project?.id;
+  banner.classList.toggle('is-told', state.stage === 'explore' || (state.stage === 'sheets' && jobs.every(ours))); // those pages say it themselves
   banner.hidden = false;
   const primary = jobs[0];
   const totalAll = jobs.reduce((a, j) => a + (j.total || 0), 0);
@@ -3536,7 +3590,10 @@ function updateJobBanner() {
   const provLabel = primary.provider === 'minimax_h3' ? 'MiniMax H3' : (primary.provider === 'nano_banana' ? 'Nano Banana 3' : primary.provider);
   const queueSuffix = jobs.length > 1 ? ` · ${jobs.length} batches queued` : '';
   $('#jobBannerTitle').textContent = `Generating · ${provLabel}${queueSuffix}`;
-  $('#jobBannerDetail').textContent = primary.progress_detail
+  if (primary.stage === 'sheets') {
+    $('#jobBannerTitle').textContent = `${primary.character_title || 'Character'}’s sheets${queueSuffix}`;
+    $('#jobBannerDetail').textContent = bannerLine(primary);
+  } else $('#jobBannerDetail').textContent = primary.progress_detail
     ? `${primary.progress_detail} (${doneAll}/${totalAll}) · ${elapsed}s`
     : (primary.current_view
       ? `Rendering ${primary.current_view} (${doneAll}/${totalAll}) · ${elapsed}s`
@@ -3632,8 +3689,7 @@ function getInspectableRolls() {
   }
   let groups = buildExploreRollGroups(proj);
   if (state.exploreFilter === 'starred') groups = groups.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
-  else if (state.exploreFilter === 'portrait') groups = groups.filter((grp) => grp.active.framing === 'portrait');
-  else if (state.exploreFilter === 'full_body') groups = groups.filter((grp) => grp.active.framing === 'full_body');
+  else if (state.exploreFilter === 'master') groups = groups.filter((grp) => isSheet(grp.active) && grp.active.quality_tier === 'master');
   return groups.map((grp) => grp.active);
 }
 
@@ -3679,8 +3735,6 @@ function openInspectModal(genId, { preserveZoom = false } = {}) {
   $('#inspectMeta').textContent = `${g.width}×${g.height} · ${g.provider} · Seed ${g.seed} · ${g.duration_s}s`;
   $('#inspectImg').src = fileUrl(state.project.id, g.image_relpath);
   const stage = $('#inspectImgStage');
-  stage.querySelectorAll('.sfw-bars').forEach((el) => el.remove());
-  if (isSensitiveGen(g)) stage.insertAdjacentHTML('beforeend', sfwBarsHtml(g));
 
   // Populate interactive Seed & Prompt editor
   $('#inspectSeedInput').value = g.seed;
@@ -3721,7 +3775,7 @@ async function openProvidersDrawer(defaultTab = 'runpod') {
   toggleModelPopover(false);
   switchDrawerTab(defaultTab);
   openManagedOverlay($('#providersModal'));
-  await Promise.all([renderProvidersTab(), refreshRunpodOverview(), loadRunpodCatalog()]);
+  await Promise.all([renderProvidersTab(), refreshRunpodOverview(), machinesPanel?.loadCards()]);
 }
 
 function switchDrawerTab(tab) {
@@ -3814,45 +3868,6 @@ async function renderProvidersTab() {
   }
 }
 
-async function loadRunpodCatalog() {
-  if (state.runpodCatalog) {
-    updateCostEstimate();
-    return;
-  }
-  try {
-    const cat = await api('/api/runpod/catalog');
-    state.runpodCatalog = cat;
-    const sel = $('#rpGpuSelect');
-    sel.innerHTML = '';
-    for (const g of cat.gpus || []) {
-      const priceStr = g.secure_price_hr ? `$${g.secure_price_hr.toFixed(2)}/hr` : 'quote on launch';
-      const apprTag = g.approval === 'explicit' ? ' · ⚠ Explicit Approval' : (g.approval === 'auto_burst' ? ' · 48MP Burst' : '');
-      const opt = document.createElement('option');
-      opt.value = g.id;
-      opt.textContent = `${g.name} · ${priceStr}${apprTag}`;
-      sel.appendChild(opt);
-    }
-    updateCostEstimate();
-  } catch (err) {
-    $('#rpCostEstimate').textContent = `Catalog error: ${err.message}`;
-  }
-}
-
-function updateCostEstimate() {
-  const gpuId = $('#rpGpuSelect').value;
-  const leaseMin = Number($('#rpLeaseSelect').value) || 60;
-  const diskGb = Number($('#rpDiskInput').value) || 180;
-  const g = (state.runpodCatalog?.gpus || []).find((x) => x.id === gpuId);
-  const diskHr = (diskGb * 0.10) / 720.0;
-  if (g?.secure_price_hr) {
-    const totalHr = g.secure_price_hr + diskHr;
-    const maxLease = totalHr * (leaseMin / 60.0);
-    $('#rpCostEstimate').textContent = `$${totalHr.toFixed(3)}/hr ($${g.secure_price_hr.toFixed(2)} GPU + $${diskHr.toFixed(3)} disk) · Max $${maxLease.toFixed(2)} for ${leaseMin}m`;
-  } else {
-    $('#rpCostEstimate').textContent = `${gpuId || 'GPU'} · ${diskGb} GB disk · ${leaseMin}m auto-stop lease`;
-  }
-}
-
 async function refreshDiagnostics() {
   try {
     const data = await api('/api/diagnostics');
@@ -3904,12 +3919,16 @@ async function refreshRunpodOverview({ quiet = false } = {}) {
         state.bootstrap.providers = pdata.providers;
       }
       if (wasBoot && !isBoot && ov.tunnel?.connected) {
-        toast('MiniMax H3 GPU is ready to generate!', 'ok');
+        toast('The GPU is ready. This studio draws there now.', 'ok');
       }
     }
 
     renderRunpodUI(ov);
     renderHeaderAndRail();
+    const here = (ov.pods || []).find((p) => p.drawn_here && p.status === 'RUNNING')?.id || '';
+    if (here !== (state.drawnOn ?? here)) sheetsPage?.gpu();
+    state.drawnOn = here;
+    if (state.stage === 'explore') refreshCastCost();
     if (!$('#providersModal').hidden) {
       refreshDiagnostics();
     }
@@ -3927,530 +3946,17 @@ async function refreshRunpodOverview({ quiet = false } = {}) {
 }
 
 function renderRunpodUI(ov) {
-  const topPill = $('#runpodTopPill');
-  const topDot = $('#runpodTopDot');
-  const topLabel = $('#runpodTopLabel');
-  const tun = ov.tunnel || {};
+  const pill = $('#runpodTopPill');
+  const running = (ov.pods || []).filter((p) => p.status === 'RUNNING');
+  const here = running.find((p) => p.drawn_here);
   const boot = ov.bootstrap || {};
-  const pods = ov.pods || [];
-  const runningPod = pods.find((p) => p.status === 'RUNNING');
-  const stoppedPod = pods.find((p) => p.actions?.includes('start'));
-  const h3ProvReady = Boolean(getProviderMeta('minimax_h3')?.status?.ready);
-  const isH3Connected = Boolean(tun.connected || h3ProvReady);
-
-  if (!ov.configured) {
-    topDot.className = 'status-dot';
-    topLabel.textContent = 'Cloud GPU';
-    topPill.classList.remove('burning');
-  } else if (boot.active) {
-    const phaseLabel = {
-      waiting_ssh: 'Booting GPU',
-      uploading: 'Preparing H3',
-      downloading: 'Loading Model',
-      starting_comfy: 'Starting Engine',
-      connecting_tunnel: 'Connecting',
-    }[boot.phase] || 'Starting H3';
-    const es = Number(boot.elapsed_s || 0);
-    const timeStr = es >= 60 ? `${Math.floor(es / 60)}m ${es % 60}s` : (es > 0 ? `${es}s` : '');
-    topDot.className = 'status-dot warn';
-    topLabel.textContent = timeStr ? `${phaseLabel} · ${timeStr}` : `${phaseLabel}…`;
-    topPill.classList.add('burning');
-  } else if (ov.running_count > 0) {
-    const aso = ov.auto_shutoff || {};
-    const idleRemMin = aso.idle_remaining_min;
-    const hardRemMin = runningPod?.remaining_min;
-    const soonestIdle = !aso.busy && idleRemMin != null && aso.idle_timeout_min > 0;
-    const lowIdle = soonestIdle && idleRemMin <= 3;
-    const lowHard = hardRemMin != null && hardRemMin <= 10;
-    topDot.className = `status-dot ${isH3Connected ? (lowIdle || lowHard ? 'warn' : 'ready') : 'warn'}`;
-    if (isH3Connected) {
-      if (aso.busy) {
-        topLabel.textContent = `H3 Ready · $${ov.active_hourly_usd.toFixed(2)}/hr`;
-      } else if (soonestIdle && (hardRemMin == null || idleRemMin <= hardRemMin)) {
-        topLabel.textContent = `H3 Ready · Idle off ${Math.max(1, Math.ceil(idleRemMin))}m`;
-      } else if (hardRemMin != null) {
-        topLabel.textContent = `H3 Ready · Off in ${Math.max(1, Math.ceil(hardRemMin))}m`;
-      } else {
-        topLabel.textContent = `H3 Ready · $${ov.active_hourly_usd.toFixed(2)}/hr`;
-      }
-    } else {
-      topLabel.textContent = `GPU Running · $${ov.active_hourly_usd.toFixed(2)}/hr`;
-    }
-    topPill.classList.add('burning');
-  } else {
-    topDot.className = `status-dot ${ov.online ? 'ready' : ''}`;
-    topLabel.textContent = ov.balance_usd != null ? `GPU Off · $${ov.balance_usd.toFixed(2)}` : 'GPU Off';
-    topPill.classList.remove('burning');
-  }
-
-  $('#runpodConnNote').textContent = ov.note
-    || (ov.online ? `RunPod connected · ${ov.running_count} active GPU${ov.running_count === 1 ? '' : 's'}` : (ov.errors?.[0] || 'RunPod offline'));
-  $('#rpBalanceVal').textContent = ov.balance_usd != null ? `$${ov.balance_usd.toFixed(2)}` : '—';
-  $('#rpBillingMode').textContent = ov.billing_mode || 'RunPod Account';
-
-  const curBurn = Math.max(ov.spend_rate?.current || 0, ov.active_hourly_usd || 0);
-  const lim = ov.spend_rate?.limit;
-  $('#rpBurnVal').textContent = `$${curBurn.toFixed(2)}/hr`;
-  $('#rpLimitLabel').textContent = lim ? `Quota limit $${lim.toFixed(0)}/hr` : 'Quota limit —';
-  $('#rpQuotaFill').style.width = lim ? `${Math.min(100, (curBurn / lim) * 100)}%` : '0%';
-  $('#rpTodayVal').textContent = `$${(ov.spend_today_usd || 0).toFixed(2)}`;
-  $('#rp30dVal').textContent = `$${(ov.spend_30d_usd || 0).toFixed(2)}`;
-  $('#rp30dBreak').textContent = `GPU $${(ov.spend_gpu_30d_usd || 0).toFixed(2)} · Disk $${(ov.spend_disk_30d_usd || 0).toFixed(2)}`;
-
-  // Simple-First Primary GPU Hero Card (one clear state, zero jargon)
-  const hero = $('#rpSimpleStatusCard');
-  if (hero) {
-    hero.className = 'gpu-hero-card';
-    if (!ov.configured) {
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="status-dot"></span><span>RunPod API key not configured</span></div>
-        </div>
-        <div class="muted-xs">Add <code>RUNPOD_API_KEY</code> to <code>world-builder/craft/.env</code> to run MiniMax H3 on a cloud GPU.</div>
-      `;
-    } else if (boot.active) {
-      hero.classList.add('is-busy');
-      const phaseOrder = ['waiting_ssh', 'uploading', 'downloading', 'starting_comfy', 'connecting_tunnel', 'ready'];
-      const curIdx = Math.max(0, phaseOrder.indexOf(boot.phase || 'waiting_ssh'));
-      const stepMark = (idx) => (curIdx > idx ? '✓' : (curIdx === idx ? '●' : '○'));
-      const es = Number(boot.elapsed_s || 0);
-      const elapsedTag = es >= 60 ? `${Math.floor(es / 60)}m ${es % 60}s` : (es > 0 ? `${es}s` : '');
-      const stopBtn = runningPod
-        ? `<button class="btn btn-sm" data-hero-stop="${runningPod.id}">⏸ Stop GPU</button>`
-        : '';
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="spinner"></span><span>Starting MiniMax H3…</span></div>
-          <span class="mono muted-xs">${elapsedTag}${runningPod ? ` · $${runningPod.total_per_hr.toFixed(2)}/hr` : ''}</span>
-        </div>
-        <div class="muted-xs">${boot.message || 'Starting MiniMax H3 on your cloud GPU…'}</div>
-        <div class="gpu-steps-strip">
-          <span class="${curIdx >= 0 ? 'active' : ''}">${stepMark(0)} Boot GPU</span>
-          <span class="${curIdx >= 2 ? 'active' : ''}">${stepMark(2)} Load Model</span>
-          <span class="${curIdx >= 3 ? 'active' : ''}">${stepMark(3)} Start Engine</span>
-          <span class="${curIdx >= 4 ? 'active' : ''}">${stepMark(4)} Connect</span>
-        </div>
-        <div class="gpu-hero-actions">${stopBtn}</div>
-      `;
-    } else if (isH3Connected && runningPod) {
-      hero.classList.add('is-ready');
-      const is80gb = Number(runningPod.gpu_memory_gb || 0) >= 80;
-      const switchTier = is80gb ? 'budget_48gb' : 'fast_80gb';
-      const switchLabel = is80gb ? '⇄ Switch to Budget 48 GB' : '⇄ Switch to Fast 80 GB (A100)';
-      const t = ov.gpu_telemetry;
-      const aso = ov.auto_shutoff || {};
-      const idleMin = Number(aso.idle_timeout_min ?? 15);
-      const idleAct = aso.idle_action || 'terminate';
-      const idleStatus = aso.busy
-        ? 'Working — the idle time starts when it stops'
-        : (idleMin > 0 && aso.idle_remaining_min != null
-          ? `${idleAct === 'stop' ? 'Pauses' : 'Shuts down'} in ${Math.max(1, Math.ceil(aso.idle_remaining_min))}m if unused`
-          : 'Disabled');
-      const hardClock = runningPod.stop_at
-        ? new Date(runningPod.stop_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : '';
-      const hardStatus = runningPod.remaining_min != null
-        ? `Hard stop at ${hardClock} (${Math.max(1, Math.ceil(runningPod.remaining_min))}m left)`
-        : 'No hard cutoff set';
-      const vramHtml = t?.reachable
-        ? `
-          <div class="vram-strip">
-            <div class="vram-row">
-              <span>VRAM ${t.vram_used_gb} / ${t.vram_total_gb} GB (${t.vram_pct}%)${t.queue_running ? ` · ${t.queue_running} rendering` : ''}</span>
-              <span class="mono">${t.vram_free_gb} GB free</span>
-            </div>
-            <div class="vram-bar"><div class="vram-fill ${t.vram_pressure === 'critical' ? 'is-critical' : (t.vram_pressure === 'high' ? 'is-high' : '')}" style="width:${Math.min(100, t.vram_pct)}%"></div></div>
-          </div>
-        `
-        : '';
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="status-dot ready"></span><span>MiniMax H3 Ready</span></div>
-          <span class="mono muted-xs">$${runningPod.total_per_hr.toFixed(2)}/hr</span>
-        </div>
-        <div class="muted-xs">${runningPod.gpu} (${runningPod.gpu_memory_gb || '?'} GB) · Connected and ready to generate.</div>
-        ${vramHtml}
-        <div class="shutoff-panel">
-          <div class="shutoff-row">
-            <div>
-              <strong>Idle Auto-Off</strong>
-              <div class="muted-xs">${idleStatus}</div>
-            </div>
-            <div class="shutoff-controls">
-              <select class="select-clean" data-idle-min-sel style="width:auto;padding:3px 7px;font-size:11.5px;">
-                ${[0, 5, 10, 15, 20, 30, 45, 60].map((m) => `<option value="${m}" ${m === idleMin ? 'selected' : ''}>${m === 0 ? 'Off' : `${m}m idle`}</option>`).join('')}
-              </select>
-              <select class="select-clean" data-idle-act-sel style="width:auto;padding:3px 7px;font-size:11.5px;">
-                <option value="terminate" ${idleAct === 'terminate' ? 'selected' : ''}>Shut down ($0/hr)</option>
-                <option value="stop" ${idleAct === 'stop' ? 'selected' : ''}>Pause</option>
-              </select>
-              ${idleMin > 0 && !aso.busy ? '<button class="btn btn-sm" data-hero-keepalive title="Reset idle countdown">Keep Alive</button>' : ''}
-            </div>
-          </div>
-          <div class="shutoff-row">
-            <div>
-              <strong>Final Hard Cutoff</strong>
-              <div class="muted-xs">${hardStatus}</div>
-            </div>
-            <div class="shutoff-controls">
-              <select class="select-clean" data-hero-lease-sel="${runningPod.id}" style="width:auto;padding:3px 7px;font-size:11.5px;">
-                <option value="30">30m</option>
-                <option value="60">60m</option>
-                <option value="90">90m</option>
-                <option value="120" selected>2 hours</option>
-                <option value="180">3 hours</option>
-                <option value="360">6 hours</option>
-              </select>
-              <button class="btn btn-sm" data-hero-lease-apply="${runningPod.id}" title="Update server-side hard cutoff without restarting GPU">Set Cutoff</button>
-            </div>
-          </div>
-        </div>
-        <div class="gpu-hero-actions">
-          ${state.project && state.project.active_provider !== 'minimax_h3' ? '<button class="btn btn-sm btn-primary" data-hero-use-h3>Use MiniMax H3</button>' : ''}
-          <button class="btn btn-sm" data-hero-free-vram title="Clear GPU VRAM cache without stopping the pod">🧹 Reset VRAM</button>
-          <button class="btn btn-sm btn-accent" data-hero-switch="${switchTier}" title="Shut down this pod and launch a ${is80gb ? '48 GB' : '80 GB A100'} GPU">${switchLabel}</button>
-          <button class="btn btn-sm" data-hero-stop="${runningPod.id}" title="Pause GPU billing (keeps pod disk for ~$0.01/hr)">⏸ Pause</button>
-          <button class="btn btn-sm btn-danger" data-hero-terminate="${runningPod.id}" title="Shut down and delete this pod ($0.00/hr)">✕ Shut Down</button>
-        </div>
-      `;
-    } else if (runningPod) {
-      hero.classList.add('is-warn');
-      const leaseNote = runningPod.remaining_min != null ? ` · Auto-stops in ${runningPod.remaining_min}m` : '';
-      const is80gb = Number(runningPod.gpu_memory_gb || 0) >= 80;
-      const switchTier = is80gb ? 'budget_48gb' : 'fast_80gb';
-      const switchLabel = is80gb ? '⇄ Switch to Budget 48 GB' : '⇄ Switch to Fast 80 GB (A100)';
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="status-dot warn"></span><span>${runningPod.gpu} is running</span></div>
-          <span class="mono muted-xs">$${runningPod.total_per_hr.toFixed(2)}/hr</span>
-        </div>
-        <div class="muted-xs">GPU is active${leaseNote}, but MiniMax H3 isn't connected yet.</div>
-        <div class="gpu-hero-actions">
-          <button class="btn btn-sm btn-primary" data-hero-connect="${runningPod.id}">⚡ Connect MiniMax H3</button>
-          <button class="btn btn-sm btn-accent" data-hero-switch="${switchTier}">${switchLabel}</button>
-          <button class="btn btn-sm" data-hero-stop="${runningPod.id}">⏸ Pause</button>
-          <button class="btn btn-sm btn-danger" data-hero-terminate="${runningPod.id}">✕ Shut Down</button>
-        </div>
-      `;
-    } else {
-      const errBanner = state.lastGpuError
-        ? `<div class="gpu-inline-alert">${state.lastGpuError}</div>`
-        : '';
-      hero.innerHTML = `
-        <div class="gpu-hero-top">
-          <div class="gpu-hero-title"><span class="status-dot"></span><span>MiniMax H3 GPU is off</span></div>
-          <span class="mono muted-xs">$0.59–$2.19/hr when on</span>
-        </div>
-        <div class="muted-xs">No GPU charges right now. Pick <strong>Fast 80 GB</strong> (keeps both models in VRAM for ~8–10s renders even on prompt edits) or <strong>Budget 48 GB</strong>.</div>
-        ${errBanner}
-        <div class="gpu-hero-actions">
-          <select class="select-clean" data-hero-start-tier style="width:auto;padding:5px 8px;font-size:12px;" title="Choose GPU speed & VRAM tier">
-            <option value="fast_80gb" selected>Fast 80 GB (A100 · ~$2.09/hr)</option>
-            <option value="budget_48gb">Budget 48 GB (A40/A6000 · from $0.59/hr)</option>
-          </select>
-          <select class="select-clean" data-hero-start-lease style="width:auto;padding:5px 8px;font-size:12px;" title="Auto-stop safety timer">
-            <option value="30">30 min</option>
-            <option value="60" selected>60 min</option>
-            <option value="90">90 min</option>
-            <option value="120">2 hours</option>
-            <option value="180">3 hours</option>
-            <option value="360">6 hours</option>
-          </select>
-          <button class="btn btn-sm btn-primary" data-hero-quick-launch>▶ Start MiniMax H3 GPU</button>
-        </div>
-      `;
-    }
-
-    hero.querySelector('[data-hero-connect]')?.addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      b.textContent = 'Connecting…';
-      await smartConnectPod(b.dataset.heroConnect);
-    });
-    hero.querySelector('[data-hero-use-h3]')?.addEventListener('click', async () => {
-      if (state.project) await patchProject({ active_provider: 'minimax_h3' });
-      $('#providersModal').hidden = true;
-      renderAll();
-      toast('Selected MiniMax H3', 'ok');
-    });
-    const saveIdleCfg = async () => {
-      const mins = Number(hero.querySelector('[data-idle-min-sel]')?.value ?? 15);
-      const act = hero.querySelector('[data-idle-act-sel]')?.value || 'terminate';
-      try {
-        await api('/api/runpod/auto-shutoff', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idle_timeout_min: mins, idle_action: act }),
-        });
-        toast(mins > 0 ? `Idle auto-off set to ${mins}m (${act === 'stop' ? 'pause' : 'shut down'})` : 'Idle auto-off disabled', 'ok');
-        await refreshRunpodOverview({ quiet: true });
-      } catch (err) {
-        toast(err.message, 'err');
-      }
-    };
-    hero.querySelector('[data-idle-min-sel]')?.addEventListener('change', saveIdleCfg);
-    hero.querySelector('[data-idle-act-sel]')?.addEventListener('change', saveIdleCfg);
-    hero.querySelector('[data-hero-keepalive]')?.addEventListener('click', async () => {
-      await api('/api/runpod/keep-alive', { method: 'POST' });
-      toast('Idle time starts again', 'ok');
-      await refreshRunpodOverview({ quiet: true });
-    });
-    hero.querySelector('[data-hero-lease-apply]')?.addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      const pid = b.dataset.heroLeaseApply;
-      const sel = hero.querySelector(`[data-hero-lease-sel="${pid}"]`);
-      const mins = Number(sel?.value || 60);
-      b.disabled = true;
-      b.textContent = 'Saving…';
-      try {
-        await api(`/api/runpod/pods/${encodeURIComponent(pid)}/lease`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lease_minutes: mins }),
-        });
-        toast(`Auto-stop updated to ${mins}m from now`, 'ok');
-        await refreshRunpodOverview({ quiet: true });
-      } catch (err) {
-        toast(err.message, 'err');
-        b.disabled = false;
-        b.textContent = 'Set Timer';
-      }
-    });
-    hero.querySelector('[data-hero-free-vram]')?.addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      b.textContent = 'Clearing…';
-      await resetGpuVram({ interrupt: false });
-    });
-    hero.querySelector('[data-hero-stop]')?.addEventListener('click', async (e) => {
-      const pid = e.currentTarget.dataset.heroStop;
-      hero.className = 'gpu-hero-card is-busy';
-      hero.innerHTML = `
-        <div class="gpu-hero-top"><div class="gpu-hero-title"><span class="spinner"></span><span>Pausing GPU…</span></div></div>
-        <div class="muted-xs">Stopping GPU compute billing (pod disk stays saved for quick resume)…</div>
-      `;
-      try {
-        await api(`/api/runpod/pods/${encodeURIComponent(pid)}/action`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'stop' }),
-        });
-        toast('GPU paused — compute billing stopped', 'ok');
-        await refreshRunpodOverview({ quiet: true });
-        await renderProvidersTab();
-      } catch (err) {
-        toast(err.message, 'err');
-        await refreshRunpodOverview({ quiet: true });
-      }
-    });
-    hero.querySelector('[data-hero-terminate]')?.addEventListener('click', async (e) => {
-      const pid = e.currentTarget.dataset.heroTerminate;
-      const ok = await confirmActionModal({
-        title: 'Shut Down Cloud GPU Pod?',
-        body: 'This will terminate the cloud pod completely ($0.00/hr). Your characters and generated images are saved locally and unaffected.',
-        confirmLabel: 'Shut Down GPU',
-        danger: true,
-      });
-      if (!ok) return;
-      hero.className = 'gpu-hero-card is-busy';
-      hero.innerHTML = `
-        <div class="gpu-hero-top"><div class="gpu-hero-title"><span class="spinner"></span><span>Shutting down GPU…</span></div></div>
-        <div class="muted-xs">Terminating cloud pod so all GPU &amp; disk charges stop completely…</div>
-      `;
-      try {
-        await api(`/api/runpod/pods/${encodeURIComponent(pid)}/action`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'terminate' }),
-        });
-        toast('GPU shut down ($0.00/hr)', 'ok');
-        await refreshRunpodOverview({ quiet: true });
-        await renderProvidersTab();
-      } catch (err) {
-        toast(err.message, 'err');
-        await refreshRunpodOverview({ quiet: true });
-      }
-    });
-    hero.querySelector('[data-hero-switch]')?.addEventListener('click', async (e) => {
-      const nextTier = e.currentTarget.dataset.heroSwitch;
-      const tierName = nextTier === 'fast_80gb' ? 'Fast 80 GB (A100 · ~$2.09/hr)' : 'Budget 48 GB (from $0.59/hr)';
-      const ok = await confirmActionModal({
-        title: 'Switch Cloud GPU Tier?',
-        body: `Shut down your current GPU pod and launch ${tierName}?`,
-        confirmLabel: `Switch to ${nextTier === 'fast_80gb' ? '80 GB' : '48 GB'}`,
-      });
-      if (!ok) return;
-      hero.className = 'gpu-hero-card is-busy';
-      hero.innerHTML = `
-        <div class="gpu-hero-top"><div class="gpu-hero-title"><span class="spinner"></span><span>Switching to ${tierName}…</span></div></div>
-        <div class="muted-xs">Shutting down current pod and launching your new GPU…</div>
-      `;
-      try {
-        const res = await api('/api/runpod/switch-gpu', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tier: nextTier, lease_minutes: 60, terminate_old: true }),
-        });
-        if (res.note) toast(res.note, 'info');
-        toast(`Switched to ${res.pod?.gpu || tierName} — preparing MiniMax H3…`, 'ok');
-        await refreshRunpodOverview({ quiet: true });
-        await refreshDiagnostics();
-      } catch (err) {
-        state.lastGpuError = err.message;
-        toast(err.message, 'err');
-        await refreshRunpodOverview({ quiet: true });
-        await refreshDiagnostics();
-      }
-    });
-    hero.querySelector('[data-hero-quick-launch]')?.addEventListener('click', async (e) => {
-      const leaseSel = hero.querySelector('[data-hero-start-lease]');
-      const tierSel = hero.querySelector('[data-hero-start-tier]');
-      const mins = Number(leaseSel?.value || 60);
-      const tier = tierSel?.value || 'fast_80gb';
-      e.currentTarget.disabled = true;
-      e.currentTarget.textContent = 'Starting GPU…';
-      await startH3GpuOneClick({ leaseMinutes: mins, tier });
-    });
-  }
-
-  // Only show the raw setup/error box when there is an error or live logs
-  const bootBox = $('#rpBootstrapBox');
-  const showBoot = boot.phase === 'error' || (boot.active && Boolean(boot.logs));
-  bootBox.hidden = !showBoot;
-  if (showBoot) {
-    bootBox.classList.toggle('is-error', boot.phase === 'error');
-    $('#rpBootSpinner').hidden = !boot.active;
-    $('#rpBootTitle').textContent = boot.phase === 'error' ? 'MiniMax H3 Setup Issue' : 'Setup Progress';
-    $('#rpBootMsg').textContent = boot.message || '';
-    $('#rpUseH3NowBtn').hidden = true;
-    $('#rpDisconnectTunnelBtn').hidden = !tun.connected;
-    if (boot.logs) {
-      $('#rpBootLogs').hidden = false;
-      $('#rpBootLogs').textContent = boot.logs;
-    } else {
-      $('#rpBootLogs').hidden = true;
-    }
-  }
-
-  $('#rpPodCountBadge').textContent = `${pods.length} pod${pods.length === 1 ? '' : 's'}`;
-  const list = $('#runpodPodsList');
-  if (!pods.length) {
-    list.innerHTML = '<div class="muted-xs">No pods on your RunPod account yet.</div>';
-    return;
-  }
-  list.innerHTML = '';
-  const guard = ov.auto_shutoff || {};
-  for (const pod of pods) {
-    const isRunning = pod.status === 'RUNNING';
-    const isTunneled = (tun.connected && tun.pod_id === pod.id) || (isRunning && isH3Connected);
-    const isBootingThis = boot.active && boot.pod_id === pod.id;
-    const row = document.createElement('div');
-    row.className = `runpod-row ${isRunning ? 'is-running' : ''}`;
-    const canStart = pod.actions.includes('start');
-    const canStop = pod.actions.includes('stop');
-    const leaseSelMin = Number($('#rpLeaseSelect')?.value) || 60;
-    const leaseNote = pod.remaining_min != null ? ` · Auto-stop in ${pod.remaining_min}m` : '';
-    const sessionNote = isRunning ? ` · Up ${pod.elapsed_min}m (~$${pod.est_session_usd.toFixed(2)})` : '';
-    // Each machine is judged by its own work, whoever rented it.
-    const own = guard.machines?.[pod.id];
-    const everybody = Number(guard.idle_timeout_min ?? 15);
-    const limitSet = guard.pods?.[pod.id];
-    const workNote = !isRunning || everybody === 0 ? '' : {
-      working: 'Working',
-      idle: own?.remaining_min == null ? `Idle for ${Math.round(own?.idle_min || 0)}m` : `Idle for ${Math.round(own.idle_min)}m, ${guard.idle_action === 'stop' ? 'paused' : 'shut down'} in ${Math.max(1, Math.ceil(own.remaining_min))}m`,
-      unknown: "Can't be checked for work, so it is left running",
-      new: 'Checking for work…',
-    }[own?.state || 'new'];
-    row.innerHTML = `
-      <div class="row-between">
-        <div>
-          <strong>${pod.name}</strong>
-          <span class="mini-badge ${isRunning ? 'ok' : ''}">${pod.status}</span>
-          ${isTunneled ? '<span class="mini-badge accent">Connected</span>' : ''}
-          ${isBootingThis ? '<span class="mini-badge warn">Preparing…</span>' : ''}
-        </div>
-        <span class="mono muted-xs">$${pod.cost_per_hr.toFixed(2)}/hr + $${pod.disk_per_hr.toFixed(3)}/hr disk</span>
-      </div>
-      <div class="muted-xs">${pod.gpu} (${pod.gpu_memory_gb || '?'} GB) · ${pod.datacenter} · ${pod.disk_gb} GB disk${sessionNote}${leaseNote}</div>
-      ${workNote ? `<div class="muted-xs">${workNote}</div>` : ''}
-      <div class="runpod-row-actions">
-        ${isRunning && everybody > 0 ? `<select class="select-clean" data-rp-idle="${pod.id}" title="How long this machine may do nothing before it is shut down" style="width:auto;padding:3px 7px;font-size:11.5px;">
-          <option value="" ${limitSet == null ? 'selected' : ''}>Idle limit ${everybody}m (as all)</option>
-          ${[5, 15, 30, 45, 60, 120].map((m) => `<option value="${m}" ${m === limitSet ? 'selected' : ''}>Idle limit ${m}m</option>`).join('')}
-          <option value="0" ${limitSet === 0 ? 'selected' : ''}>Never when idle</option>
-        </select>` : ''}
-        ${canStart ? `<button class="btn btn-sm btn-ok" data-rp-act="start" data-rp-id="${pod.id}">▶ Start (${leaseSelMin}m)</button>` : ''}
-        ${isRunning && !isTunneled && !isBootingThis ? `<button class="btn btn-sm btn-primary" data-rp-connect="${pod.id}">⚡ Connect MiniMax H3</button>` : ''}
-        ${isRunning && pod.ssh_ready ? `<button class="btn btn-sm" data-rp-logs="${pod.id}">Logs</button>` : ''}
-        ${canStop ? `<button class="btn btn-sm" data-rp-act="stop" data-rp-id="${pod.id}">⏸ Stop</button>` : ''}
-        <button class="btn btn-sm btn-danger" data-rp-act="terminate" data-rp-id="${pod.id}">✕ Terminate</button>
-      </div>
-    `;
-    list.appendChild(row);
-  }
-
-  for (const sel of $$('[data-rp-idle]')) {
-    sel.addEventListener('change', async () => {
-      try {
-        await api('/api/runpod/auto-shutoff', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pods: { [sel.dataset.rpIdle]: sel.value === '' ? null : Number(sel.value) } }),
-        });
-        toast('Idle limit saved for this machine', 'ok');
-        await refreshRunpodOverview({ quiet: true });
-      } catch (err) {
-        toast(err.message, 'err');
-      }
-    });
-  }
-  for (const b of $$('[data-rp-act]')) {
-    b.addEventListener('click', async () => {
-      const act = b.dataset.rpAct;
-      const pid = b.dataset.rpId;
-      if (act === 'terminate') {
-        const ok = await confirmActionModal({
-          title: `Terminate Pod ${pid}?`,
-          body: 'Its temporary cloud disk will be deleted and all RunPod billing for this pod will stop.',
-          confirmLabel: 'Terminate Pod',
-          danger: true,
-        });
-        if (!ok) return;
-      }
-      const lease = Number($('#rpLeaseSelect').value) || 60;
-      try {
-        await api(`/api/runpod/pods/${encodeURIComponent(pid)}/action`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: act, lease_minutes: lease }),
-        });
-        toast(`Pod ${pid}: ${act} requested`, 'ok');
-        await refreshRunpodOverview();
-        await renderProvidersTab();
-      } catch (err) {
-        toast(err.message, 'err');
-      }
-    });
-  }
-  for (const b of $$('[data-rp-connect]')) {
-    b.addEventListener('click', async () => {
-      b.disabled = true;
-      b.textContent = 'Connecting…';
-      await smartConnectPod(b.dataset.rpConnect);
-    });
-  }
-  for (const b of $$('[data-rp-logs]')) {
-    b.addEventListener('click', async () => {
-      $('#rpLogsWrap').hidden = false;
-      $('#rpPodLogsPre').textContent = 'Fetching GPU logs…';
-      try {
-        const res = await api(`/api/runpod/pods/${encodeURIComponent(b.dataset.rpLogs)}/logs`);
-        $('#rpPodLogsPre').textContent = res.logs || '(No logs yet)';
-      } catch (err) {
-        $('#rpPodLogsPre').textContent = `Could not fetch logs: ${err.message}`;
-      }
-    });
-  }
+  $('#runpodTopDot').className = `status-dot ${boot.active ? 'warn' : (here ? 'ready' : (running.length ? 'warn' : ''))}`;
+  $('#runpodTopLabel').textContent = !ov.configured ? 'Cloud GPU'
+    : (boot.active ? 'Setting up a GPU…'
+      : (here ? `${cardName(here.gpu)} · $${here.total_per_hr.toFixed(2)}/h`
+        : 'Choose a GPU'));
+  pill.classList.toggle('burning', running.length > 0);
+  machinesPanel?.show(ov);
 }
 
 // ---------- Event Bindings ----------
@@ -4527,7 +4033,27 @@ function bindEvents() {
       switchStage('explore');
     }
   });
+  $('#castBackBtn')?.addEventListener('click', () => showOldCasting(false));
   $('#wbBackBtn')?.addEventListener('click', closeCandidateWorkbench);
+  const showDetails = (on) => {
+    localStorage.setItem('thrum_wb_panel_open', on ? '1' : '0');
+    $('#candidateWorkbench').classList.toggle('show-details', on);
+  };
+  showDetails(localStorage.getItem('thrum_wb_panel_open') !== '0');
+  $('#wbStatus').addEventListener('click', (e) => {
+    if (e.target.closest('[data-wb-details]')) showDetails(!$('#candidateWorkbench').classList.contains('show-details'));
+    const grey = e.target.closest('[data-cast-grey]');
+    if (grey) {
+      grey.disabled = true;
+      generateOppositePair(getActiveWorkbenchGen().id);
+    }
+  });
+  for (const b of $$('#wbToMaster [data-cast-master]')) b.addEventListener('click', () => rollCasting(Number(b.dataset.castMaster), { quality: 'master', words: $('#wbToMaster').dataset.words }));
+  $('#wbToMaster [data-cast-grow]')?.addEventListener('click', () => {
+    const g = getActiveWorkbenchGen();
+    const cand = getActiveWorkbenchCandidate();
+    if (g) growDraftToMaster(g, cand);
+  });
   $('#wbAcceptPromoBtn')?.addEventListener('click', () => reviewWorkbenchPromotion('accept'));
   $('#wbRejectPromoBtn')?.addEventListener('click', () => reviewWorkbenchPromotion('reject'));
   $('#wbPrevCandBtn')?.addEventListener('click', () => stepWorkbenchCandidate(-1));
@@ -4538,10 +4064,6 @@ function bindEvents() {
   $('#wbCompareBtn')?.addEventListener('click', () => {
     state.wbCompare = !state.wbCompare;
     renderWorkbench();
-  });
-  $('#wbJumpLooksBtn')?.addEventListener('click', () => {
-    closeCandidateWorkbench();
-    switchStage('wardrobe');
   });
   $('#wbStageEditTraitsBtn')?.addEventListener('click', () => {
     openCastingToolsDrawer('dna');
@@ -4582,36 +4104,9 @@ function bindEvents() {
       }
     });
   }
-  $('#wbUsePromptBtn')?.addEventListener('click', async () => {
+  $('#wbUsePromptBtn')?.addEventListener('click', () => {
     const cand = getActiveWorkbenchCandidate();
-    const g = getActiveWorkbenchGen();
-    if (!cand || !state.project) return;
-    const text = ($('#wbPromptSnapshot')?.value || g?.prompt || cand.prompt_snapshot || '').trim();
-    const framing = g?.framing || 'full_body';
-    const seedVal = g?.seed ?? cand.seed;
-    const patch = {
-      seed: seedVal,
-      seed_locked: true,
-    };
-    if (text) {
-      $('#positiveInput').value = text;
-      patch.positive_template = text;
-      clearDraftText(`pos:${state.project.id}`);
-    }
-    if (g?.pose_preset) patch.active_pose = g.pose_preset;
-    if (g && framing === 'full_body') {
-      patch.default_studio_wear = g.coverage_mode === 'minimal_neutral_cover';
-    }
-    if (g) patch.style_preset = $('#wbStageStyle')?.value || styleOf(g);
-    state.framing = framing;
-    for (const x of $$('#framingSeg button')) {
-      x.classList.toggle('active', x.dataset.framing === framing);
-    }
-    await patchProject(patch);
-    closeCandidateWorkbench();
-    renderHeaderAndRail();
-    $('#positiveInput')?.focus();
-    toast(`Loaded ${cand.label || 'candidate'} prompt, seed & setup into Casting Composer`, 'ok');
+    useWords($('#wbPromptSnapshot')?.value || getActiveWorkbenchGen()?.prompt || cand?.prompt_snapshot || '');
   });
   $('#wbStageStyle')?.addEventListener('change', () => {
     if ($('#wbStageCompiledDetails')?.open) refreshWorkbenchStagePreview();
@@ -4641,14 +4136,6 @@ function bindEvents() {
   for (const tab of $$('.rail-tab')) {
     tab.addEventListener('click', () => switchRailTab(tab.dataset.rail));
   }
-  $('#jumpToDnaBtn')?.addEventListener('click', () => openCastingToolsDrawer('dna'));
-  $('#jumpToRefsBtn')?.addEventListener('click', () => openCastingToolsDrawer('refs'));
-  $('#insertVarSelect').addEventListener('change', (e) => {
-    if (e.target.value) {
-      insertToken(e.target.value);
-      e.target.value = '';
-    }
-  });
   $('#deleteProjectBtn').addEventListener('click', async () => {
     if (!state.project) return;
     const verLabel = state.project.version_label || 'v1';
@@ -4715,7 +4202,6 @@ function bindEvents() {
   for (const t of $$('.drawer-tab')) {
     t.addEventListener('click', () => switchDrawerTab(t.dataset.drawerTab));
   }
-  $('#refreshRunpodBtn').addEventListener('click', () => refreshRunpodOverview());
   $('#clearDiagBtn')?.addEventListener('click', async (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -4724,65 +4210,6 @@ function bindEvents() {
     await refreshDiagnostics();
     if (state.runpodOverview) renderRunpodUI(state.runpodOverview);
   });
-  $('#rpGpuSelect').addEventListener('change', updateCostEstimate);
-  $('#rpLeaseSelect').addEventListener('change', () => {
-    updateCostEstimate();
-    if (state.runpodOverview) renderRunpodUI(state.runpodOverview);
-  });
-  $('#rpDiskInput').addEventListener('input', updateCostEstimate);
-  $('#rpCloseLogsBtn').addEventListener('click', () => { $('#rpLogsWrap').hidden = true; });
-  $('#rpUseH3NowBtn').addEventListener('click', async () => {
-    await patchProject({ active_provider: 'minimax_h3' });
-    $('#providersModal').hidden = true;
-    toast('Active model set to MiniMax H3 Image (RunPod)', 'ok');
-  });
-  $('#rpDisconnectTunnelBtn').addEventListener('click', async () => {
-    await api('/api/runpod/tunnel', { method: 'DELETE' });
-    toast('Closed SSH tunnel');
-    refreshRunpodOverview();
-  });
-  $('#rpLaunchBtn').addEventListener('click', async () => {
-    const gpuId = $('#rpGpuSelect').value;
-    const dcId = $('#rpDcSelect').value;
-    const leaseMin = Number($('#rpLeaseSelect').value) || 60;
-    const diskGb = Number($('#rpDiskInput').value) || 80;
-    const autoBoot = $('#rpAutoBootCheck').checked;
-    const est = $('#rpCostEstimate').textContent;
-    const gpuInfo = (state.runpodCatalog?.gpus || []).find((x) => x.id === gpuId);
-    const needsExplicit = gpuInfo?.approval === 'explicit';
-    const warnLine = needsExplicit ? '\n\n⚠️ PREMIUM / EXPERIMENTAL GPU — EXPLICIT APPROVAL REQUIRED.' : '';
-    const ok = await confirmActionModal({
-      title: 'Launch Billable RunPod GPU?',
-      body: `${gpuId} in ${dcId}\n${est}${warnLine}\n\nPod will automatically stop after ${leaseMin} min.`,
-      confirmLabel: 'Launch GPU Pod',
-    });
-    if (!ok) {
-      return;
-    }
-    try {
-      $('#rpLaunchBtn').disabled = true;
-      const res = await api('/api/runpod/pods', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gpu_id: gpuId,
-          datacenter_id: dcId,
-          lease_minutes: leaseMin,
-          disk_gb: diskGb,
-          auto_bootstrap: autoBoot,
-          global_volume_id: 'auto',
-          confirm_explicit_gpu: needsExplicit,
-        }),
-      });
-      toast(`Launched ${res.pod.name} (${res.pod.gpu})`, 'ok');
-      await refreshRunpodOverview();
-    } catch (err) {
-      toast(err.message, 'err');
-    } finally {
-      $('#rpLaunchBtn').disabled = false;
-    }
-  });
-
   // Project select + New character
   // Library & Version navigation
   $('#brandHomeBtn').addEventListener('click', () => {
@@ -4807,7 +4234,8 @@ function bindEvents() {
   $('#confirmNewCharBtn').addEventListener('click', async () => {
     const title = $('#newCharName').value.trim();
     if (!title) return toast('Enter a character name', 'err');
-    const versionLabel = $('#newCharVersionLabel').value.trim() || 'v1';
+    const frame = $('#newCharFrameSeg .active')?.dataset.newFrame;
+    if (!frame) return toast('Choose woman or man', 'err');
     try {
       const created = await api('/api/projects', {
         method: 'POST',
@@ -4815,17 +4243,28 @@ function bindEvents() {
         body: JSON.stringify({
           title,
           character_name: title,
-          version_label: versionLabel,
-          preset_id: $('#newCharPreset').value,
+          version_label: 'v1',
+          preset_id: 'blank_slate',
+          dna_override: { frame },
         }),
       });
       $('#newCharModal').hidden = true;
       await loadProject(created.id);
-      toast(`Created ${created.character_name || created.title} (${created.version_label})`, 'ok');
+      switchStage('explore');
+      $('#positiveInput')?.focus();
     } catch (err) {
       toast(err.message, 'err');
     }
   });
+
+  for (const b of $$('#newCharFrameSeg button')) {
+    b.addEventListener('click', () => {
+      for (const x of $$('#newCharFrameSeg button')) {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-checked', String(x === b));
+      }
+    });
+  }
 
   // New Version / Branch modal
   $('#closeNewVersionBtn').addEventListener('click', () => { closeManagedOverlay($('#newVersionModal')); });
@@ -4850,17 +4289,10 @@ function bindEvents() {
   });
 
   // Composer controls
-  $('#stylePresetSelect')?.addEventListener('change', (e) => {
-    patchProject({ style_preset: e.target.value }).then(() => {
-      if ($('#compiledDetails').open) refreshCompiledPrompt();
-    });
-  });
-  for (const b of $$('#framingSeg button')) {
+  for (const b of $$('#castSizeSeg button')) {
     b.addEventListener('click', () => {
-      state.framing = b.dataset.framing;
-      for (const x of $$('#framingSeg button')) x.classList.toggle('active', x === b);
-      renderHeaderAndRail();
-      if ($('#compiledDetails').open) refreshCompiledPrompt();
+      state.quality = b.dataset.castSize;
+      renderCastControls();
     });
   }
   for (const b of $$('#wardrobeFramingSeg button')) {
@@ -4871,11 +4303,9 @@ function bindEvents() {
   }
   const onQualityChange = (val) => {
     state.quality = val;
-    $('#qualitySelect').value = val;
     $('#turnQualitySelect').value = val;
     renderHeaderAndRail();
   };
-  $('#qualitySelect').addEventListener('change', (e) => onQualityChange(e.target.value));
   $('#turnQualitySelect').addEventListener('change', (e) => onQualityChange(e.target.value));
 
   $('#seedLockBtn').addEventListener('click', () => patchProject({ seed_locked: !state.project.seed_locked }));
@@ -4910,7 +4340,7 @@ function bindEvents() {
   $('#positiveInput').addEventListener('input', () => {
     autoSizePrompt();
     if (state.project) {
-      const serverBase = (state.project.positive_template || '').trim() || buildAssembledVariablesText(state.project);
+      const serverBase = descriptionOf(state.project);
       saveDraftText(`pos:${state.project.id}`, $('#positiveInput').value, serverBase);
     }
     scheduleProjectSave(() => {
@@ -4935,7 +4365,7 @@ function bindEvents() {
     if (state.project) {
       const posEl = $('#positiveInput');
       if (posEl) {
-        const serverBase = (state.project.positive_template || '').trim() || buildAssembledVariablesText(state.project);
+        const serverBase = descriptionOf(state.project);
         saveDraftText(`pos:${state.project.id}`, posEl.value, serverBase);
       }
       const cand = getActiveWorkbenchCandidate();
@@ -4954,7 +4384,6 @@ function bindEvents() {
     if ($('#compiledDetails').open) refreshCompiledPrompt();
     toast('Cleared custom prompt — now using Variables', 'ok');
   };
-  $('#clearPromptForVarsBtn')?.addEventListener('click', clearPromptAndUseVars);
   $('#dnaClearPromptBtn')?.addEventListener('click', clearPromptAndUseVars);
 
   $('#refreshCompileBtn').addEventListener('click', (e) => {
@@ -4989,7 +4418,6 @@ function bindEvents() {
           const posEl = $('#positiveInput');
           if (posEl && document.activeElement !== posEl) posEl.value = assembled;
         }
-        promptRecipeController?.refresh?.();
       }
       scheduleProjectSave(() => {
         const prefs = state.project ? loadRecipePrefs(state.project.id) : { mode: 'auto' };
@@ -5038,43 +4466,20 @@ function bindEvents() {
     applySfwMode({ rerender: true });
     toast(state.sfwMode ? 'SFW mode on (showing grey studio wear)' : 'SFW mode off (showing bare layers)');
   });
-  $('#studioWearToggle').addEventListener('change', async (e) => {
+  $('#studioWearToggle')?.addEventListener('change', async (e) => {
     await patchProject({ default_studio_wear: e.target.checked });
     if ($('#compiledDetails').open) refreshCompiledPrompt();
   });
-  $('#dualGreyNudeToggle').addEventListener('change', (e) => {
-    try { localStorage.setItem('thrum_dual_grey_nude', e.target.checked ? '1' : '0'); } catch (_) {}
-  });
+
+  // Poll server queue periodically while idle so background grey backfill jobs appear automatically.
+  setInterval(() => {
+    if (!document.hidden && state.activeJobs.length === 0) {
+      refreshJobsQueue({ quiet: true });
+    }
+  }, 4000);
 
   // Stage 1: Explore Rolls & Compare Mode
-  const rollExplore = (count) => {
-    const prov = getProviderMeta(state.project?.active_provider);
-    if (prov && !prov.status?.ready && prov.id !== 'mock_studio') {
-      toast(`${prov.name} isn't running yet — start its GPU or configure credentials to roll.`, 'info');
-      openProvidersDrawer(prov.id === 'minimax_h3' ? 'runpod' : 'providers');
-      return;
-    }
-    const prefs = loadRecipePrefs(state.project?.id);
-    const rawVal = ($('#positiveInput').value || '').trim();
-    const varsVal = buildAssembledVariablesText(state.project).trim();
-    const effectiveCustom = (prefs.mode !== 'override' && rawVal === varsVal) ? '' : rawVal;
-    return runGeneration({
-      stage: 'explore',
-      framing: state.framing,
-      views: ['front'],
-      count,
-      quality_tier: state.quality,
-      seed: Number($('#seedInput').value) || state.project.seed,
-      seed_locked: state.project.seed_locked,
-      seed_mode: 'increment',
-      use_pose_guide: $('#usePoseGuideToggle').checked,
-      coverage_mode: state.framing === 'full_body' && !$('#dualGreyNudeToggle').checked ? 'unobstructed_anatomy' : undefined,
-      include_studio_wear: false,
-      dual_grey_and_nude: $('#dualGreyNudeToggle').checked,
-      custom_positive: effectiveCustom,
-      custom_negative: $('#negativeInput').value,
-    });
-  };
+  const rollExplore = (count) => rollCasting(count);
   $('#roll1Btn').addEventListener('click', () => rollExplore(1));
   $('#roll2Btn').addEventListener('click', () => rollExplore(2));
   $('#roll4Btn').addEventListener('click', () => rollExplore(4));
@@ -5110,16 +4515,14 @@ function bindEvents() {
   $('#bulkSelectAllBtn').addEventListener('click', () => {
     let grps = buildExploreRollGroups(state.project);
     if (state.exploreFilter === 'starred') grps = grps.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
-    else if (state.exploreFilter === 'portrait') grps = grps.filter((grp) => grp.active.framing === 'portrait');
-    else if (state.exploreFilter === 'full_body') grps = grps.filter((grp) => grp.active.framing === 'full_body');
+    else if (state.exploreFilter === 'master') grps = grps.filter((grp) => isSheet(grp.active) && grp.active.quality_tier === 'master');
     state.selectedRollIds = grps.flatMap((grp) => grp.allIds);
     renderExplore();
   });
   $('#bulkSelectUnstarredBtn').addEventListener('click', () => {
     let grps = buildExploreRollGroups(state.project);
     if (state.exploreFilter === 'starred') grps = grps.filter((grp) => grp.sfw?.starred || grp.nsfw?.starred);
-    else if (state.exploreFilter === 'portrait') grps = grps.filter((grp) => grp.active.framing === 'portrait');
-    else if (state.exploreFilter === 'full_body') grps = grps.filter((grp) => grp.active.framing === 'full_body');
+    else if (state.exploreFilter === 'master') grps = grps.filter((grp) => isSheet(grp.active) && grp.active.quality_tier === 'master');
     state.selectedRollIds = grps.filter((grp) => !(grp.sfw?.starred || grp.nsfw?.starred)).flatMap((grp) => grp.allIds);
     renderExplore();
   });
@@ -5195,8 +4598,8 @@ function bindEvents() {
     seed_locked: true,
     parent_id: state.selectedGenId,
     use_pose_guide: $('#usePoseGuideToggle').checked,
-    include_studio_wear: $('#studioWearToggle').checked,
-    dual_grey_and_nude: $('#dualGreyNudeToggle').checked,
+    include_studio_wear: false,
+    dual_grey_and_nude: false,
     custom_positive: $('#positiveInput').value,
     custom_negative: $('#negativeInput').value,
   });
@@ -5573,9 +4976,9 @@ function bindEvents() {
       seed_locked: locked,
       seed_mode: 'increment',
       use_pose_guide: $('#usePoseGuideToggle').checked,
-      coverage_mode: state.framing === 'full_body' && !$('#dualGreyNudeToggle').checked ? 'unobstructed_anatomy' : undefined,
+      coverage_mode: state.framing === 'full_body' ? 'unobstructed_anatomy' : undefined,
       include_studio_wear: false,
-      dual_grey_and_nude: $('#dualGreyNudeToggle').checked,
+      dual_grey_and_nude: false,
       custom_positive: p,
       custom_negative: $('#negativeInput').value,
     });
@@ -5654,7 +5057,7 @@ function bindEvents() {
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-      if (!inField && state.view === 'studio' && state.stage === 'explore' && !state.activeCandidateId) {
+      if (!inField && state.view === 'studio' && state.stage === 'explore' && state.castOld && !state.activeCandidateId) {
         e.preventDefault();
         state.selectMode = true;
         state.compareMode = false;
@@ -5680,7 +5083,8 @@ function bindEvents() {
       return;
     }
     const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-    if (inInput || e.target?.closest?.('.p1-comparator, .tweak-thread-card')) return;
+    const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (inInput || e.target?.closest?.(isArrow ? '.tweak-thread-card' : '.p1-comparator, .tweak-thread-card')) return; // the curtain of the comparator keeps the arrows for itself
     if (e.shiftKey && e.key.toLowerCase() === 'p') {
       e.preventDefault();
       state.sfwMode = !state.sfwMode;
@@ -5705,7 +5109,7 @@ function bindEvents() {
       }
       return;
     }
-    if (state.stage === 'explore' && state.activeCandidateId && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (state.stage === 'explore' && state.castOld && state.activeCandidateId && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       stepWorkbenchCandidate(e.key === 'ArrowRight' ? 1 : -1);
       return;
@@ -5744,17 +5148,15 @@ function renderPromptBreakdownChips(proj, isOverridden) {
   const poseMeta = (state.bootstrap?.pose_presets || []).find((p) => p.id === proj.active_pose);
   if (state.framing === 'full_body') {
     chips.push({ key: 'Harness · Pose', val: poseMeta?.short_label || proj.active_pose || 'Forward-W', harness: true });
-    const useSw = proj.default_studio_wear !== false;
-    const dual = Boolean($('#dualGreyNudeToggle')?.checked);
     chips.push({
       key: 'Harness · Layer',
-      val: dual ? 'Grey + Bare pair' : (useSw ? 'Studio Grey' : 'Clothed / Bare'),
+      val: 'Bare first · Grey auto',
       harness: true,
     });
   } else {
     chips.push({ key: 'Harness · Framing', val: '105mm Portrait Bust', harness: true });
   }
-  const styleLbl = lightLabel(proj.style_preset, '85mm f/8 Studio Light');
+  const styleLbl = lightLabel(proj.style_preset);
   chips.push({ key: 'Harness · Optics', val: styleLbl, harness: true });
 
   row.innerHTML = chips.map((c, idx) => `
@@ -5809,28 +5211,30 @@ async function refreshLivePromptPeek() {
   const proj = state.project;
   const body = $('#livePromptPeekBody');
   if (!proj || !body) return;
-  body.textContent = 'Compiling exact prompt…';
+  body.textContent = 'Loading…';
   try {
     const res = await api(`/api/projects/${encodeURIComponent(proj.id)}/compile-prompt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         stage: 'explore',
-        framing: state.framing,
+        framing: SHEET,
         view_id: 'front',
         provider_id: proj.active_provider,
-        pose_preset: state.framing === 'portrait' ? 'portrait_bust' : proj.active_pose,
-        use_pose_guide: Boolean($('#usePoseGuideToggle')?.checked),
-        include_studio_wear: proj.default_studio_wear !== false,
+        coverage_mode: 'unobstructed_anatomy',
+        custom_positive: '[your description]',
+        custom_negative: $('#negativeInput')?.value || '',
+        use_pose_guide: false,
+        include_studio_wear: false,
+        style_preset: SHEETS,
       }),
     });
-    const paras = String(res.positive || '').split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
-    const harnessParas = (paras.length > 1 ? paras.slice(1) : paras).map((p) => (
-      p.replace(/<Picture\s+(\d+)>/gi, '[Ref $1]').replace(/<Subject\s+\d+>/gi, '[Character]')
-    ));
-    body.textContent = harnessParas.join('\n\n') || '(No harness additions)';
+    const parts = [res.positive];
+    if (res.negative) parts.push(`[NEGATIVE]\n${res.negative}`);
+    if (res.warnings?.length) parts.push(`[NOTE]\n${res.warnings.join('\n')}`);
+    body.textContent = parts.join('\n\n');
   } catch (err) {
-    body.textContent = `Could not compile prompt: ${err.message}`;
+    body.textContent = `Could not load the words: ${err.message}`;
   }
 }
 
@@ -5945,9 +5349,8 @@ function renderOverview() {
       proj.dna?.face_structure || '',
     ].filter(Boolean).join(', ')).trim();
     idCard.innerHTML = `
-      <div class="overview-id-media" id="ovHeroMediaBtn" title="Open in Candidate Workbench">
-        <img src="${fileUrl(proj.id, heroGen.image_relpath)}" alt="${escapeHtml(proj.title)}">
-        ${sfwBarsHtml(heroGen)}
+      <div class="overview-id-media ${isSheet(heroGen) ? 'is-sheet' : ''}" id="ovHeroMediaBtn" title="Open in Candidate Workbench">
+        <img src="${thumbUrl(proj.id, heroGen)}" alt="${escapeHtml(proj.title)}">
       </div>
       <div class="overview-id-body">
         <div style="display:flex;flex-direction:column;gap:8px;">
@@ -6086,7 +5489,6 @@ function renderOverview() {
       tile.innerHTML = `
         <div class="overview-ref-tile-img">
           <img src="${fileUrl(proj.id, t.g.image_relpath)}" alt="${escapeHtml(viewLbl)}" loading="lazy">
-          ${sfwBarsHtml(t.g)}
         </div>
         <div class="overview-ref-tile-meta">
           <strong>${escapeHtml(lyrLbl)}</strong>
@@ -6189,6 +5591,7 @@ function getActiveWorkbenchCandidate() {
 function getActiveWorkbenchGen() {
   const cand = getActiveWorkbenchCandidate();
   if (!cand) return null;
+  if (isSheet(getGen(cand.root_generation_id))) return getCandidateDisplayGen(cand); // bare or grey, as the SFW switch says
   const slots = cand.slots || {};
   const vmap = slots[state.wbView] || {};
   const picked = state.wbPicked && getGen(state.wbPicked.id);
@@ -6200,14 +5603,23 @@ function getActiveWorkbenchGen() {
   return getCandidateDisplayGen(cand, { view: state.wbView });
 }
 
-function openCandidateWorkbench(candId, { genId = null, view = null, layer = null } = {}) {
+function openCandidateWorkbench(candId, { genId = null, view = null, layer = null, step = false, baselineKey = null } = {}) {
   const proj = state.project;
   if (!proj) return;
   const cand = (proj.candidates || []).find((c) => c.id === candId);
   if (!cand) return;
+  state.castOld = !isSheet(getGen(cand.root_generation_id));
+  if (!state.castOld) {
+    state.stage = 'explore';
+    updateStageLayout();
+    renderExplore();
+    openRollOf(cand.id, genId);
+    return;
+  }
   state.stage = 'explore';
   state.activeCandidateId = cand.id;
   state.wbPicked = null;
+  state.wbBaselineKey = baselineKey || 'auto';
 
   if (view && layer) {
     state.wbView = view;
@@ -6238,10 +5650,31 @@ function openCandidateWorkbench(candId, { genId = null, view = null, layer = nul
     state.wbLayer = g?.layer || Object.keys(cand.slots?.front || {})[0] || 'studio_grey';
   }
 
-  syncStudioUrl({ push: true });
+  syncStudioUrl({ push: !step });
   resetWorkbenchStageToActiveView();
   updateStageLayout();
   renderWorkbench();
+  markOpenRoll();
+}
+
+function openRollOf(candId, genId = null) {
+  const cand = (state.project?.candidates || []).find((c) => c.id === candId);
+  const id = genId || cand?.root_generation_id;
+  if (id && board?.picked() !== id) board?.pick(id);
+}
+
+// The roll in the panel is the marked one in the grid.
+function markOpenRoll() {
+  for (const el of $$('#exploreGrid .roll-card')) {
+    const open = Boolean(state.activeCandidateId) && el.dataset.cand === state.activeCandidateId;
+    el.classList.toggle('is-wb-selected', open);
+    if (open) requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  }
+}
+
+// The rolls in the order the grid shows them.
+function rollsInView() {
+  return [...new Set($$('#exploreGrid [data-cand]').map((el) => el.dataset.cand))];
 }
 
 function closeCandidateWorkbench() {
@@ -6253,11 +5686,24 @@ function closeCandidateWorkbench() {
 }
 
 function stepWorkbenchCandidate(dir) {
-  const cands = (state.project?.candidates || []).slice().reverse();
-  if (cands.length <= 1 || !state.activeCandidateId) return;
-  const idx = Math.max(0, cands.findIndex((c) => c.id === state.activeCandidateId));
-  const next = cands[(idx + dir + cands.length) % cands.length];
-  if (next) openCandidateWorkbench(next.id);
+  const ids = rollsInView();
+  const next = ids[ids.indexOf(state.activeCandidateId) + dir];
+  if (next) openCandidateWorkbench(next, { step: true });
+}
+
+// A picture for the viewer. Casting sheets come in several widths, and with the places of their five photographs.
+function viewerItem(g, label, grp = null) {
+  const src = fileUrl(state.project.id, g.image_relpath);
+  const item = { id: g.id, src, label, sub: `${g.width}×${g.height} · Seed ${g.seed}` };
+  if (!isSheet(g)) return { ...item, sub: `${g.width}×${g.height} · ${g.quality_tier || 'draft'} · Seed ${g.seed}` };
+  return {
+    ...item,
+    pairSrc: g.width > 2752 ? sized(src, 2752) : src,
+    ratio: g.width / g.height,
+    widths: widthsOf(src, g),
+    crops: cropsOf(g),
+    fields: fieldsOf(g),
+  };
 }
 
 function formatWorkbenchFidelityBadge(gen) {
@@ -6361,7 +5807,7 @@ async function refreshWorkbenchStagePreview() {
         retry_note: intent === 'layer' ? (peelNotes[targetLayer] || '') : '',
         use_pose_guide: Boolean(activeGen?.guide_used),
         include_studio_wear: targetLayer === 'studio_grey',
-        style_preset: intent === 'tweak' ? ($('#wbStageStyle')?.value || undefined) : (activeGen ? styleOf(activeGen) : undefined),
+        style_preset: intent === 'tweak' ? ($('#wbStageStyle')?.value || undefined) : (activeGen ? lookFor(activeGen, proj) : undefined),
       }),
     });
     if (seq !== state.wbPreviewSeq) return;
@@ -6373,6 +5819,7 @@ async function refreshWorkbenchStagePreview() {
 }
 
 function renderWorkbench() {
+  if (!state.castOld) return;
   const proj = state.project;
   const cand = getActiveWorkbenchCandidate();
   if (!proj || !cand) return;
@@ -6380,20 +5827,31 @@ function renderWorkbench() {
   const activeGen = getActiveWorkbenchGen();
   $('#wbTitle').textContent = cand.label || `Seed ${cand.seed}`;
   $('#wbSeedBadge').textContent = `Seed ${cand.seed}`;
+  $('#wbSeedBadge').hidden = !cand.label || cand.label.includes(cand.seed); // the title says it already
   const statusEl = $('#wbStatusBadge');
   if (statusEl) {
-    statusEl.textContent = cand.status === 'locked' ? '★ Locked Identity' : (cand.status === 'shortlisted' ? '★ Shortlisted' : 'Candidate');
+    statusEl.textContent = [isSheet(activeGen) ? SIZES[tierOf(activeGen.quality_tier)].label : '', cand.status === 'locked' ? 'Locked' : ''].filter(Boolean).join(' · ');
+    statusEl.hidden = !statusEl.textContent;
     statusEl.className = `mini-badge ${cand.status === 'locked' ? 'ok' : (cand.status === 'shortlisted' ? 'accent' : '')}`;
   }
   const slBtn = $('#wbShortlistBtn');
   if (slBtn) {
     slBtn.classList.toggle('btn-accent', cand.status === 'shortlisted' || cand.status === 'locked');
-    slBtn.textContent = cand.status === 'shortlisted' ? '★ Shortlisted' : '★ Shortlist';
+    slBtn.textContent = cand.status === 'shortlisted' ? '★' : '☆';
+    slBtn.dataset.tip = cand.status === 'shortlisted' ? 'Take it off the shortlist' : 'Put it on the shortlist';
   }
   const lockBtn = $('#wbLockBtn');
   if (lockBtn) {
-    lockBtn.textContent = cand.status === 'locked' ? '✓ Identity Locked (Overview →)' : '★ Lock Identity & Hand Off';
+    lockBtn.textContent = isSheet(activeGen) ? (cand.status === 'locked' ? 'To the sheets →' : '★ Lock') : (cand.status === 'locked' ? 'To the overview →' : '★ Lock');
   }
+
+  const sheet = isSheet(activeGen);
+  $('#candidateWorkbench').classList.toggle('is-sheet', sheet);
+  $('#wbSheetPanel').hidden = !sheet;
+  if (sheet) return; // casting sheets are on the board
+  $('#wbLockBtn').hidden = false;
+  $('#wbToMaster').hidden = true;
+  $('#wbStatus').innerHTML = statusHtml(masterOf(cand, getGen), false);
 
   // Shared P1 Registered Comparator across Peel Layers & Key Angles
   const allRenderedSlots = [];
@@ -6456,6 +5914,7 @@ function renderWorkbench() {
     }
     if (!allCompareChoices.length) state.wbBaselineKey = 'none';
     baseSel.value = state.wbBaselineKey;
+    $('#wbLoupeBar').hidden = !allCompareChoices.length;
   }
 
   let baselineSlot = null;
@@ -6480,7 +5939,6 @@ function renderWorkbench() {
         src: fileUrl(proj.id, activeGen.image_relpath),
         label: `${lyrLbl} (${viewLbl})`,
         sub: `${activeGen.width}×${activeGen.height} · ${activeGen.quality_tier || 'draft'} · Seed ${activeGen.seed}`,
-        sfwHtml: sfwBarsHtml(activeGen),
       }
       : null;
     const itemA = baselineSlot
@@ -6489,7 +5947,6 @@ function renderWorkbench() {
         src: fileUrl(proj.id, baselineSlot.g.image_relpath),
         label: baselineSlot.label,
         sub: `Seed ${baselineSlot.g.seed} · ${baselineSlot.g.width}×${baselineSlot.g.height}`,
-        sfwHtml: sfwBarsHtml(baselineSlot.g),
       }
       : null;
     wbComparator.setPair(itemA, itemB);
@@ -6511,7 +5968,7 @@ function renderWorkbench() {
       refBadge.textContent = sent.length === 1 ? `📎 1 Ref: ${sent[0].name}` : `📎 ${sent.length} Refs`;
       refBadge.dataset.tip = `Drawn with ${sent.map((s) => s.detail).join(' and ')}`;
     } else if (sent) {
-      refBadge.hidden = false;
+      refBadge.hidden = true; // nothing to say: words and a seed are the usual way
       refBadge.className = 'mini-badge wb-ref-pill';
       refBadge.textContent = 'Prompt + Seed only';
       refBadge.dataset.tip = 'No reference picture was sent along with the prompt';
@@ -6536,7 +5993,7 @@ function renderWorkbench() {
           const title = s.name === s.roleLabel ? s.name : `${s.name} · ${s.roleLabel}`;
           const sub = [s.sizeText, s.addedBy].filter(Boolean).join(' · ');
           const thumbHtml = s.thumbUrl
-            ? `<img src="${s.thumbUrl}" alt="${escapeHtml(s.name)}" class="wb-ref-chip-thumb ${s.sensitive ? 'sfw-blur' : ''}">`
+            ? `<img src="${s.thumbUrl}" alt="${escapeHtml(s.name)}" class="wb-ref-chip-thumb">`
             : '';
           if (s.id) {
             return `
@@ -6689,7 +6146,7 @@ function renderWorkbench() {
       const lShort = WB_LAYERS.find((x) => x.id === l)?.short || l;
       const vShort = v === 'front' ? '' : ` · ${v}`;
       tile.innerHTML = `
-        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lShort)}" class="${isSensitiveGen(g) ? 'sfw-blur' : ''}">
+        <img src="${fileUrl(proj.id, g.image_relpath)}" alt="${escapeHtml(lShort)}">
         <span>${escapeHtml(lShort + vShort)}</span>
       `;
       tile.addEventListener('click', () => {
@@ -6701,6 +6158,7 @@ function renderWorkbench() {
       strip.appendChild(tile);
     }
   }
+  strip.hidden = strip.children.length < 2; // one layer is what is shown already
 }
 
 function renderWorkbenchStageComposer(proj, cand, activeGen) {
@@ -6746,7 +6204,7 @@ function renderWorkbenchStageComposer(proj, cand, activeGen) {
     if (explainEl) {
       explainEl.textContent = state.wbStageUseParentRef
         ? `${tierTitle}: guides the larger pixel grid with this image so pose & likeness stay locked across the resolution jump.`
-        : `${tierTitle}: re-runs pure prompt + seed + original user references with zero low-res draft image attached (note: larger latent grids sample a fresh composition).`;
+        : `${tierTitle}: the same words and seed. The composition is drawn at the size of the draft and only finished at the full size, so it stays the same person in the same light.`;
     }
     if (run1Btn) run1Btn.textContent = `Render ${intent === 'master' ? 'Master 47.6 MP' : 'Confirm 16.6 MP'}`;
     if (run4Btn) run4Btn.hidden = true;
@@ -6763,13 +6221,15 @@ function renderWorkbenchStageComposer(proj, cand, activeGen) {
     }
     if (keepSeedWrap) keepSeedWrap.hidden = false;
   }
+  if (explainEl && state.wbStageUseParentRef) explainEl.textContent += lampWarning(activeGen, intent !== 'layer' && intent !== 'angle');
+
   // The look the roll was made in, and the choice of another one for the next
   const styleWrap = $('#wbStageStyleWrap');
   if (styleWrap) {
     styleWrap.hidden = intent !== 'tweak';
     if (styleWrap.dataset.of !== (activeGen?.id || '')) {
       styleWrap.dataset.of = activeGen?.id || '';
-      $('#wbStageStyle').value = activeGen ? styleOf(activeGen) : (proj.style_preset || SHEETS);
+      $('#wbStageStyle').value = lookFor(activeGen, proj);
     }
   }
 
@@ -6791,7 +6251,7 @@ function renderWorkbenchStageComposer(proj, cand, activeGen) {
       rows.push(`
         <label class="wb-ref-chip is-toggle-row ${parentChecked ? '' : 'is-unchecked'}">
           <input type="checkbox" data-wb-toggle-parent ${parentChecked ? 'checked' : ''}>
-          <img src="${parentThumb}" alt="Current image" class="wb-ref-chip-thumb ${parentSens ? 'sfw-blur' : ''}">
+          <img src="${parentThumb}" alt="Current image" class="wb-ref-chip-thumb">
           <span class="wb-ref-chip-meta">
             <span class="wb-ref-chip-title">${escapeHtml(cand.label || `Seed ${cand.seed}`)} · ${escapeHtml(WB_LAYERS.find((x) => x.id === state.wbLayer)?.short || state.wbLayer)}</span>
             <span class="wb-ref-chip-sub">${escapeHtml(parentWhy)}</span>
@@ -6811,7 +6271,7 @@ function renderWorkbenchStageComposer(proj, cand, activeGen) {
       rows.push(`
         <label class="wb-ref-chip is-toggle-row ${cropChecked ? '' : 'is-unchecked'}">
           <input type="checkbox" data-wb-toggle-crop ${cropChecked ? 'checked' : ''} ${state.wbStageUseParentRef ? '' : 'disabled'}>
-          <img src="${fileUrl(proj.id, cropRel)}" alt="Face crop" class="wb-ref-chip-thumb ${candHasBare ? 'sfw-blur' : ''}">
+          <img src="${fileUrl(proj.id, cropRel)}" alt="Face crop" class="wb-ref-chip-thumb">
           <span class="wb-ref-chip-meta">
             <span class="wb-ref-chip-title">1:1 Face Crop</span>
             <span class="wb-ref-chip-sub">Keeps cranial &amp; facial proportions consistent</span>
@@ -6958,8 +6418,8 @@ async function executeWorkbenchStagedAction(count = 1) {
     parent_id: useRef && g ? g.id : undefined,
     custom_positive: editedPrompt || undefined,
     include_studio_wear: includeStudioWear,
-    style_preset: $('#wbStageStyle')?.value || (g ? styleOf(g) : undefined),
-    dual_grey_and_nude: !useRef && framing === 'full_body' && Boolean($('#dualGreyNudeToggle')?.checked),
+    style_preset: $('#wbStageStyle')?.value || lookFor(g, state.project),
+    dual_grey_and_nude: false,
   });
 }
 
@@ -6987,7 +6447,7 @@ async function runWorkbenchPeel(targetLayer, {
     toast(`Queued ${lbl} render…`, 'ok');
     state.wbLayer = targetLayer;
     resetWorkbenchStageToActiveView();
-    if (res.job) watchJob(res.job, { framing: 'full_body' });
+    if (res.job) watchJob(res.job);
     refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
@@ -7021,7 +6481,7 @@ async function runWorkbenchAngle(viewId, {
     toast(`Queued ${lbl} angle render…`, 'ok');
     state.wbView = viewId;
     resetWorkbenchStageToActiveView();
-    if (res.job) watchJob(res.job, { framing: 'full_body' });
+    if (res.job) watchJob(res.job);
     refreshJobsQueue({ quiet: true });
   } catch (err) {
     toast(err.message, 'err');
@@ -7103,11 +6563,22 @@ async function reviewWorkbenchPromotion(decision) {
   }
 }
 
+async function lockRoll(r) {
+  if (!r.cand) { toast('This roll belongs to no candidate. Draw it again to lock it.', 'err'); return; }
+  state.activeCandidateId = r.cand.id;
+  await lockWorkbenchCandidate();
+}
+
+function deleteRoll(r) {
+  state.activeCandidateId = r.cand?.id || null;
+  if (r.cand) deleteWorkbenchCandidate();
+}
+
 async function lockWorkbenchCandidate() {
   const cand = getActiveWorkbenchCandidate();
   if (!cand || !state.project) return;
   if (cand.status === 'locked') {
-    switchStage('overview');
+    switchStage(isSheet(getGen(cand.root_generation_id)) ? 'sheets' : 'overview');
     return;
   }
   if (cand.pending_promotions?.['front:bare']) {
@@ -7132,7 +6603,7 @@ async function lockWorkbenchCandidate() {
     state.project = res.project;
     await refreshProjectsList();
     toast(...lockedText(res.for_sheets));
-    switchStage('overview');
+    switchStage(isSheet(getGen(cand.root_generation_id)) ? 'sheets' : 'overview');
   } catch (err) {
     toast(err.message, 'err');
   }

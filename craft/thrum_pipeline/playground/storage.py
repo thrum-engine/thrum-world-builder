@@ -134,6 +134,7 @@ class PlaygroundStore:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self._sent: dict[str, list[dict[str, str]]] = {}
+        self._records: dict[str, tuple[int, list[GenerationRecord]]] = {}
 
     def _dir(self, char_id: str) -> Path:
         validate_character_id(char_id)
@@ -196,6 +197,8 @@ class PlaygroundStore:
             if chosen_rec:
                 thumb = chosen_rec.image_relpath
                 thumb_sensitive = _is_sensitive_rec(chosen_rec)
+                if chosen_rec.framing == "casting_sheet" and chosen_rec.face_crop_relpath:  # its portrait, not all five photographs
+                    thumb, thumb_sensitive = chosen_rec.face_crop_relpath, False
             group_id = proj.character_group or proj.id
             char_name = proj.character_name or proj.title
             version_label = proj.version_label or "v1"
@@ -268,6 +271,15 @@ class PlaygroundStore:
             if rec.drawn_with is None:
                 rec.drawn_with = self._pictures_sent(char_id, rec)
         return proj
+
+    def records(self, char_id: str) -> list[GenerationRecord]:
+        """The pictures of a character, read again only when the project has changed: every picture on a page asks for them."""
+        pj = self._dir(char_id) / "project.json"
+        now = pj.stat().st_mtime_ns if pj.is_file() else 0
+        known = self._records.get(char_id)
+        if known is None or known[0] != now:
+            known = self._records[char_id] = (now, CharacterProject.from_dict(json.loads(pj.read_text(encoding="utf-8"))).generations if now else [])
+        return known[1]
 
     def _pictures_sent(self, char_id: str, rec: GenerationRecord) -> list[dict[str, str]] | None:
         """For pictures from before the project kept `drawn_with`: the receipt beside the picture says it too."""

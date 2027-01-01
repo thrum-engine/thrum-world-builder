@@ -17,6 +17,7 @@
 
 import { escapeHtml } from './ui-kit.js';
 import { createComparator } from './comparator.js';
+import { isSheet, SIZES, tierOf } from './casting.js';
 
 // ---------- Word-Level LCS Diff for Iterative Prompt Tweaks ----------
 
@@ -131,11 +132,14 @@ export function resolveThreadSteps(threadMeta, rollGroupsNewestFirst) {
   const rootGrp = byGenId.get(threadMeta.rootGenId);
   if (rootGrp) addGrp(rootGrp);
   const targetSeed = threadMeta.seed;
+  const targetTier = threadMeta.qualityTier ? tierOf(threadMeta.qualityTier) : null;
 
   for (const grp of chronological) {
     const g = grp.active;
     if (!g) continue;
-    if (targetSeed && g.seed === targetSeed && g.framing === (threadMeta.framing || g.framing)) {
+    const sameFraming = g.framing === (threadMeta.framing || g.framing);
+    const sameTier = !isSheet(g) || !targetTier || tierOf(g.quality_tier) === targetTier;
+    if (targetSeed && g.seed === targetSeed && sameFraming && sameTier) {
       addGrp(grp);
     } else if (g.parent_id && byGenId.has(g.parent_id) && includedKeys.has(byGenId.get(g.parent_id).key)) {
       addGrp(grp);
@@ -156,7 +160,7 @@ export function createTweakThreadsStudio({
   getProject,
   getRollGroups,
   fileUrlFn,
-  sfwBarsFn,
+  viewerItemFn = null,
   onRollNextStep,
   onOpenWorkbench,
 }) {
@@ -175,8 +179,14 @@ export function createTweakThreadsStudio({
     const threads = loadPinnedThreads(proj.id);
     // Check if already in an active thread
     const genFraming = gen.framing || 'full_body';
+    const genTier = isSheet(gen) ? tierOf(gen.quality_tier) : (gen.quality_tier || '');
     const existing = threads.find(
-      (t) => ((t.seed === gen.seed && (t.framing || 'full_body') === genFraming) || (t.stepGenIds || []).includes(gen.id))
+      (t) => (
+        (t.seed === gen.seed
+          && (t.framing || 'full_body') === genFraming
+          && (!isSheet(gen) || !t.qualityTier || tierOf(t.qualityTier) === genTier))
+        || (t.stepGenIds || []).includes(gen.id)
+      )
     );
     if (existing) {
       if (!existing.stepGenIds.includes(gen.id)) existing.stepGenIds.push(gen.id);
@@ -186,12 +196,14 @@ export function createTweakThreadsStudio({
       return existing.id;
     }
     const nextNum = threads.length + 1;
+    const tierLbl = isSheet(gen) ? ` · ${SIZES[genTier].label}` : '';
     const newThread = {
       id: `thr-${Date.now().toString(36)}`,
-      title: label || `Thread ${nextNum} · Seed ${gen.seed}`,
+      title: label || `Thread ${nextNum} · Seed ${gen.seed}${tierLbl}`,
       rootGenId: gen.id,
       seed: gen.seed,
-      framing: gen.framing || 'full_body',
+      framing: genFraming,
+      qualityTier: genTier || undefined,
       stepGenIds: [gen.id],
       activeStepIdx: -1, // -1 means latest step
       baselineMode: 'prev', // 'prev' | 'origin'
@@ -319,20 +331,16 @@ export function createTweakThreadsStudio({
         const cmpMount = card.querySelector('[data-thr-comparator-mount]');
         const cmp = createComparator(cmpMount, { defaultMode: 'blink', compact: true });
         comparators.set(thr.id, cmp);
-        const itemA = {
-          id: baseGen.id,
-          src: fileUrlFn(proj.id, baseGen.image_relpath),
-          label: `Step ${baseIdx + 1}`,
-          sub: `Seed ${baseGen.seed} · ${baseGen.width}×${baseGen.height}`,
-          sfwHtml: baseGrp.hasPair ? '' : sfwBarsFn(baseGen),
-        };
-        const itemB = {
-          id: activeGen.id,
-          src: fileUrlFn(proj.id, activeGen.image_relpath),
-          label: `Step ${activeIdx + 1}`,
-          sub: `Seed ${activeGen.seed} · ${activeGen.width}×${activeGen.height}`,
-          sfwHtml: activeGrp.hasPair ? '' : sfwBarsFn(activeGen),
-        };
+        const makeItem = (g, grp, lbl) => (viewerItemFn
+          ? viewerItemFn(g, lbl, grp)
+          : {
+            id: g.id,
+            src: fileUrlFn(proj.id, g.image_relpath),
+            label: lbl,
+            sub: `Seed ${g.seed} · ${g.width}×${g.height}`,
+          });
+        const itemA = makeItem(baseGen, baseGrp, `Step ${baseIdx + 1}`);
+        const itemB = makeItem(activeGen, activeGrp, `Step ${activeIdx + 1}`);
         cmp.setPair(total > 1 ? itemA : null, itemB);
       }
 
@@ -387,8 +395,9 @@ export function createTweakThreadsStudio({
             posePreset: activeGen.pose_preset || undefined,
             qualityTier: activeGen.quality_tier || undefined,
             usePoseGuide: Boolean(activeGen.guide_used),
-            parentId: activeGen.id,
+            parentId: isSheet(activeGen) ? undefined : activeGen.id,
             prompt: nextPrompt,
+            negativePrompt: activeGen.negative_prompt || '',
           });
         }
       });

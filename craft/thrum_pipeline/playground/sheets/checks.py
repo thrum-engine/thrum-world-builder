@@ -29,8 +29,11 @@ LIMBS = [i for n, i in IS.items() if n.split("_")[0] in ("left", "right") and no
 SKINS = [IS[n] for n in ("torso", "face_neck")] + LIMBS
 LEVELS = {"chest": 0.17, "waist": 0.262, "hips": 0.40, "thighs": 0.52, "calves": 0.78}  # below the chin, in parts of the way from the chin to the soles
 
-LIMITS = {"place": 0.86, "direction": 0.80, "mouth": 15.0, "turned": 12.0, "person": 0.50, "bald": 0.08, "bare": 0.04, "covered": cover.LEAST, "cloth": 6.0, "tress": 9.0, "skin": 6.0, "skin_bent": 15.0, "lamp": 6.0, "blown": 0.5,
+LIMITS = {"place": 0.86, "shape": 2.5, "direction": 0.80, "mouth": 15.0, "turned": 12.0, "person": 0.50, "bald": 0.08, "bare": 0.04, "covered": cover.LEAST, "cloth": 6.0, "tress": 9.0, "skin": 6.0, "skin_bent": 15.0, "lamp": 6.0, "blown": 0.5,
           "colour": 5.0, "moved": 0.1, "freckles": 0.5, "clear": 0.35, "lines": 0.5, "tone": 12.0, "height": 1.5, "build": 6.0, "ground": 97.0}
+# A draft shows whether places, words and references work, no more: drawn at full size the same order is another picture, and a better one. A sheet that then lay 94 % in its place and had 2 of light
+# from one side had 90 % and 5 as a draft. So a draft may miss by more, and what it is refused for is a real fault.
+DRAFT = {"place": 0.78, "lamp": 12.0, "blown": 2.0}
 # How strong the finest detail of the skin has to be against detail four times as large, by pixels a millimetre. What a photograph has there; an enlarged picture stays below.
 SHARP = {"body": ((.45, .5), (.89, 1.08), (1.5, 1.3)), "head": ((1.3, .7), (2.6, 1.32), (4.4, 1.35))}
 
@@ -168,6 +171,15 @@ def face(rgb: np.ndarray) -> dict | None:
             "shapes": {b.category_name: b.score for b in r.face_blendshapes[0]} if r.face_blendshapes else {}}
 
 
+ACROSS = ((234, 454), (172, 397), (136, 365), (127, 356))  # temples, cheekbones and jaw, from one side to the other
+
+
+def broader(now: np.ndarray, first: np.ndarray) -> float:
+    """How much broader one face is than another, in per cent of the distance between its pupils. Only across: a nod shortens a face, but does not make it narrower."""
+    of = lambda p: np.array([np.linalg.norm(p[a] - p[b]) for a, b in ACROSS]) / np.linalg.norm(p[468] - p[473])
+    return float(100 * np.median(np.log(of(now) / of(first))))
+
+
 @lru_cache(maxsize=1)
 def hand_tool():
     import mediapipe as mp
@@ -228,6 +240,12 @@ def widths(rgb: np.ndarray, parts: np.ndarray) -> dict[str, float] | None:
 
 # ---- the picture itself
 
+def skin_shows_it(sheet: str, f: dict) -> bool:
+    """Whether the skin of a view says if the picture is sharp. No skin is read from the sheet with the hair: there the face from in front and from the side speaks for the whole
+    picture. From above it slants away and is softer even where every hair is sharp (Ciara, 1 January 2027: 1.30 where 1.35 was wanted)."""
+    return f["group"] in SHARP and (sheet != "hair" or abs(f["pitch"]) < 45 and abs(f["yaw"]) <= 90)
+
+
 def sharpness(rgb: np.ndarray, skin: np.ndarray) -> float | None:
     """How much of the skin's detail is as fine as the pixels allow: the finest octave against the next but one, away from edges. A picture that was only enlarged, or is out
     of focus, has little of it."""
@@ -278,7 +296,8 @@ def moved(rgb: np.ndarray) -> dict | None:
 ASKED = {"neutral": {"smile": -.3, "jaw": -.12, "blink": -.5}, "smile_soft": {"smile": .4, "apart": -4}, "smile_teeth": {"smile": .4, "upper": 120}, "laugh": {"smile": .35, "jaw": .15, "upper": 120},
          "surprise": {"brow_up": .35, "apart": 4}, "sad": {"chin": .3}, "worry": {"apart": 2.5, "smile": -.3}, "anger": {"brow_down": .1, "smile": -.3, "apart": -4}, "disgust": {"lip_up": .25, "brow_down": .12},
          "doubt": {"one_brow": .2}, "smirk": {"one_smile": .15}, "pucker": {"pucker": .7, "wide": -42},
-         "eyes_open": {"blink": -.45}, "eyes_shut": {"blink": .5}, "eyes_shut_left": {"blink": .35}, "teeth": {"upper": 120, "lower": 100, "jaw": -.25}, "mouth_open": {"apart": 18, "lower": 60}}
+         "eyes_open": {"blink": -.45}, "eyes_shut": {"blink": .5}, "eyes_shut_left": {"blink": .35}, "teeth": {"upper": 120, "lower": 100, "jaw": -.25}, "mouth_open": {"apart": 18, "lower": 60},
+         "mouth_open_left": {"apart": 14}, "mouth_open_right": {"apart": 14}}  # from the side the tongue lies over the lower teeth; the bared rows show them
 NAMED = {"smile": "the corners of the mouth", "one_smile": "the left corner above the right one", "blink": "the closing of the eyes", "brow_up": "the lifting of the brows", "one_brow": "the left brow above the right one",
          "brow_down": "the lowering of the brows", "jaw": "the dropping of the jaw", "pucker": "the lips pushed forward", "chin": "the lower lip pushed up and the corners down", "lip_up": "the raising of the upper lip",
          "apart": "mm between the lips", "wide": "mm width of the mouth", "upper": "mm2 of upper teeth", "lower": "mm2 of lower teeth"}
@@ -298,11 +317,18 @@ def as_asked(got: dict, want: dict) -> tuple[str, float]:
 
 # ---- all of it
 
+def limits_of(said: dict, draft: bool) -> dict[str, float]:
+    """The limits for one sheet: its own before the usual ones, and for a draft the looser of the two."""
+    lim = {**LIMITS, **said.get("limits", {})}
+    return {**lim, **{k: min(lim[k], v) if k == "place" else max(lim[k], v) for k, v in DRAFT.items()}} if draft else lim
+
+
 def check(order, picture, inputs: dict) -> Report:
     from . import sheets
     o = plain(order)
-    said = sheets.SHEETS[o["sheet"]].checks
-    lim = {**LIMITS, **said.get("limits", {})}
+    sheet = sheets.SHEETS[o["sheet"]]
+    said = sheet.checks
+    lim = limits_of(said, o["width"] * o["height"] <= 1.05 * np.prod(sheet.sizes["draft"]))
     rgb = load(picture)
     clay = clay_of(o)
     k = rgb.shape[1] / clay["parts"].shape[1]
@@ -324,7 +350,7 @@ def check(order, picture, inputs: dict) -> Report:
             cloth_px = l.on & np.isin(l.parts, FABRIC)
             if ref_skin.sum() >= 100 and cloth_px.any():
                 skin_med = np.median(l.lab[ref_skin], 0)
-                not_skin = (np.linalg.norm(l.lab - skin_med, axis=2) > 12.0) | cover.grey(l.rgb)
+                not_skin = (np.linalg.norm(l.lab[..., 1:] - skin_med[1:], axis=2) > 12.0) | cover.grey(l.rgb)  # colour alone: skin in the shade is darker and still skin
                 cloth_px = cloth_px & not_skin
             v = float(cloth_px.sum() / max(int(l.on.sum()), 1))
             say("bare", "Bare skin (no clothing)", l.id, v, lim["bare"], v <= lim["bare"],
@@ -352,6 +378,15 @@ def check(order, picture, inputs: dict) -> Report:
                 f, limit = face(l.rgb), said["person"][l.id]
                 v = float(f["who"] @ her["face"]["who"]) if f else 0.0
                 say("person", "The same person", l.id, v, limit, v >= limit, f"{label[l.id]}: the face is {v:.2f} like the locked picture. The same picture gives 1, somebody else 0.1 to 0.3.")
+    if "shape" in said and inputs.get("body"):
+        from .closeups import Accepted
+        first = Accepted(inputs["body"]["body"])
+        for l in looks:
+            if l.id in said["shape"] and said["shape"][l.id] in first.fields:
+                a, b = face(l.native), face(first.view(said["shape"][l.id]))
+                v = broader(a["points"], b["points"]) if a and b else None
+                say("shape", "The same face shape", l.id, v, lim["shape"], v is not None and abs(v) <= lim["shape"],
+                    f"{label[l.id]}: " + ("no face is found." if v is None else f"beside the distance of the eyes the face is {abs(v):.1f} % {'broader' if v > 0 else 'narrower'} than on the first sheet. Hair and head are built into one, so they have to fit."))
     for l in looks:
         if l.f["group"] != "head" or not ({"bald", "hairy"} & set(said)):
             continue
@@ -391,7 +426,7 @@ def check(order, picture, inputs: dict) -> Report:
         deep = skin & (cv2.erode(on.astype(np.uint8), np.ones((2 * round(2.5 / l.f["mm_per_px"]) + 3,) * 2, np.uint8)) > 0)  # the rim mixes with the white ground
         v = 100 * float((l.native[deep].min(1) >= 250).mean()) if deep.any() else 0.0
         say("blown", "Nothing blown out", l.id, v, lim["blown"], v <= lim["blown"], f"{label[l.id]}: {v:.1f} % of the skin is pure white and has lost its colour.")
-        if l.f["group"] in SHARP:
+        if skin_shows_it(o["sheet"], l.f):
             m = np.isin(l.parts, SKINS) & l.on
             v = sharpness(l.native, big(cv2.erode(m.astype(np.uint8), np.ones((max(3, round(12 / l.mm)) | 1,) * 2, np.uint8))))
             ppm = 1 / l.f["mm_per_px"]

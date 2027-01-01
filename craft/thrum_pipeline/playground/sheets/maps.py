@@ -90,8 +90,24 @@ def square(rgb: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray, t
     return big, on, (y, x)
 
 
-def normals(net, rgb: np.ndarray, mask: np.ndarray, f: dict, quick: bool) -> tuple[np.ndarray, float]:
-    """The field's normals, and how far the network's answers for the picture and for its mirror image lie apart."""
+def with_lines(shape: np.ndarray, fine: np.ndarray, on: np.ndarray, mm: float, upto: float = 8.0) -> np.ndarray:
+    """Everything broader than `upto` millimetres from `shape`, lines and folds from `fine`."""
+    s = upto / 5.3 / mm
+    k = max(1, int(s // 4))
+    w = cv2.resize(on.astype(np.float32), None, fx=1 / k, fy=1 / k, interpolation=cv2.INTER_AREA)
+
+    def low(n: np.ndarray) -> np.ndarray:
+        a = cv2.resize(n * on[..., None], (w.shape[1], w.shape[0]), interpolation=cv2.INTER_AREA)
+        a = cv2.GaussianBlur(a, (0, 0), s / k) / np.maximum(1e-3, cv2.GaussianBlur(w, (0, 0), s / k))[..., None]
+        return cv2.resize(a, (n.shape[1], n.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+    n = unit(fine + low(shape) - low(fine))
+    n[..., 2] = np.maximum(n[..., 2], 0.02)
+    return unit(n)
+
+
+def normals(net, rgb: np.ndarray, mask: np.ndarray, f: dict, quick: bool, closer=None) -> tuple[np.ndarray, float]:
+    """The field's normals, and how far the network's answers for the picture and for its mirror image lie apart. `closer`: the same network with twice the input, for lines."""
     from ...sculpt.joint.closeup import predict
     from ...sculpt.joint.maps import predict_normal
 
@@ -109,6 +125,8 @@ def normals(net, rgb: np.ndarray, mask: np.ndarray, f: dict, quick: bool) -> tup
     back = lambda n: unit(cv2.warpAffine(n.astype(np.float32), M, (s, s), flags=cv2.INTER_CUBIC))
     a, b = back(p), back(q)
     n = unit(a + b) if quick else predict(net, big, on, 0.6)
+    if closer is not None and not quick:
+        n = with_lines(n, predict(closer, big, on, 0.6), on, f["mm_per_px"])
     cut = np.s_[y : y + h, x : x + w]
     return n[cut], apart(a, b, on)
 
@@ -213,15 +231,17 @@ def build(order_path: Path, picture: Path, out: Path, *, sizes=("1b",), quick: b
         fabric = np.isin(what, FABRIC) & mask
         got[f["id"]] = {"at": (x, y), "rgb": rgb, "mask": mask, "fabric": fabric, "agree": agree, "f": {**f, "w": w, "h": h, "mm_per_px": f["mm_per_px"] / scale}}
     seg.close()
-    log(f"[maps] {len(fields)} fields cut out, {time.monotonic() - t0:.0f} s")
+    log(f"[maps] {len(fields)} views cut out")
     for size in sizes:
-        net = Sapiens("normal", size)
+        net, closer = Sapiens("normal", size), None if quick else Sapiens("normal", size, times=2)
         for i, g in enumerate(got.values()):
             if g["mask"].mean() > LIMITS["figure"]:
-                n, m = normals(net, g["rgb"], g["mask"], g["f"], quick)
+                n, m = normals(net, g["rgb"], g["mask"], g["f"], quick, closer)
                 g["n"], g["mirror"] = g.get("n", 0) + n, max(m, g.get("mirror", 0))
-            log(f"[maps] normals {size}: {i + 1} of {len(got)}, {time.monotonic() - t0:.0f} s")
+            log(f"[maps] normals, view {i + 1 + len(got) * sizes.index(size)} of {len(got) * len(sizes)}")
         net.close()
+        if closer is not None:
+            closer.close()
     net = Sapiens("points", "1b")  # the large one is 21 GB more to fetch, and depth is only the broad shape
     for g in got.values():
         if "n" in g:
@@ -230,7 +250,7 @@ def build(order_path: Path, picture: Path, out: Path, *, sizes=("1b",), quick: b
             g["n"] = unit(g["n"])
             g["z"] = depth(net, g["rgb"], g["mask"], g["f"]["mm_per_px"])
     net.close()
-    log(f"[maps] depth done, {time.monotonic() - t0:.0f} s")
+    log("[maps] depth is read, writing the pictures")
     k = min(1.0, LOOK / max(H, W))
     boards = {q: np.full((round(H * k), round(W * k), 3), 0, np.uint8) for q in ("normal", "depth")}
     checks = []

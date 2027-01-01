@@ -1,28 +1,31 @@
 """Full RunPod REST v2 client + MiniMax H3 pod provisioner, SSH tunnel manager, and spend/quota monitor.
 
 All credentials stay strictly on the local controller (`.env`). Zero keys are ever copied to a pod.
-Every pod launch includes a server-side `stopAt` safety lease so an idle or forgotten pod cannot
+Every pod ends itself when its work is done, and at the latest at a set time (watchdog.py runs on it from its start). Behind that lies a server-side `stopAt`, so an idle or forgotten pod cannot
 bleed account credits.
 """
 
 from __future__ import annotations
 
+import base64
+import gzip
 import ipaddress
 import json
 import os
 import secrets
 import shutil
-import socket
 import subprocess as sp
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
 from ..contract import ROOT
+from . import machines
+from .storage import load_custom_provider_configs
 
 RUNPOD_V2_BASE = "https://api.runpod.io/v2"
 H3_LOCK_PATH = ROOT / "proof" / "83-body" / "h3-models.json"
@@ -33,7 +36,6 @@ DEFAULT_EPHEMERAL_DISK_GB = 180
 DEFAULT_GLOBAL_VOLUME_NAME = "thrum-h3-models"
 GLOBAL_VOLUME_MOUNT_PATH = "/workspace/thrum-models"
 DISK_RATE_PER_GB_MONTH = 0.10
-DEFAULT_TUNNEL_PORT = 18188
 
 # Non-excluded datacenters eligible for MiniMax H3 Community License (outside US, EU, UK, South Korea)
 H3_ELIGIBLE_DCS: tuple[str, ...] = (
@@ -64,10 +66,15 @@ AUTO_APPROVED_GPUS: frozenset[str] = frozenset({
     "NVIDIA L40",
     "NVIDIA L40S",
     "NVIDIA RTX 6000 Ada Generation",
+    "NVIDIA RTX PRO 5000 Blackwell",
+    "NVIDIA GeForce RTX 5090",
 })
 AUTO_BURST_GPUS: frozenset[str] = frozenset({
     "NVIDIA A100 80GB PCIe",
     "NVIDIA A100-SXM4-80GB",
+    "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition",
 })
 
 
@@ -75,71 +82,19 @@ def classify_gpu_approval(gpu_id: str, secure_price_hr: float | None = None) -> 
     if gpu_id in AUTO_APPROVED_GPUS:
         return {"policy": "auto", "label": "Pre-approved · Tier 1"}
     if gpu_id in AUTO_BURST_GPUS:
-        return {"policy": "auto_burst", "label": "48MP Burst · Tier 2"}
-    if secure_price_hr is not None and secure_price_hr <= 1.15 and "Blackwell" not in gpu_id:
+        return {"policy": "auto_burst", "label": "48–61MP No-Swap · Tier 2"}
+    if secure_price_hr is not None and secure_price_hr <= 1.45:
         return {"policy": "auto", "label": "Pre-approved · Tier 1"}
     return {"policy": "explicit", "label": "Explicit Approval Required"}
 
 
-# Recommended H3-capable GPUs (>= 48 GB VRAM for INT8 DiT + Qwen3-VL 32B INT8 + FP16 VAE)
-RECOMMENDED_H3_GPUS: list[dict[str, Any]] = [
-    {
-        "id": "NVIDIA A40",
-        "label": "NVIDIA A40 (48 GB)",
-        "tier": "Tier 1 · Pre-approved · Best Value",
-        "min_vram_gb": 48,
-        "recommended_dcs": ["ANY"],
-        "notes": "Thrum's proven cost baseline (~$0.59/hr). Runs 16.6 MP (~100s) and 47.6 MP (~280s) smoothly.",
-    },
-    {
-        "id": "NVIDIA RTX A6000",
-        "label": "NVIDIA RTX A6000 (48 GB)",
-        "tier": "Tier 1 · Pre-approved",
-        "min_vram_gb": 48,
-        "recommended_dcs": ["ANY"],
-        "notes": "48 GB Ampere fallback (~$0.69/hr) when A40 stock is tight.",
-    },
-    {
-        "id": "NVIDIA L40S",
-        "label": "NVIDIA L40S (48 GB)",
-        "tier": "Tier 1 · Pre-approved · Fast 48 GB",
-        "min_vram_gb": 48,
-        "recommended_dcs": ["ANY"],
-        "notes": "Fast Ada 48 GB compute (~$1.09/hr) for interactive Draft/Confirm rolling.",
-    },
-    {
-        "id": "NVIDIA A100 80GB PCIe",
-        "label": "NVIDIA A100 80GB PCIe",
-        "tier": "Tier 2 · 48MP Burst (80 GB)",
-        "min_vram_gb": 80,
-        "recommended_dcs": ["ANY"],
-        "notes": "80 GB VRAM headroom (~$2.09/hr) for fast 47.6 MP multi-ref turnarounds (~175s/image).",
-    },
-    {
-        "id": "NVIDIA H100 80GB HBM3",
-        "label": "NVIDIA H100 80GB HBM3",
-        "tier": "Tier 4 · Explicit Approval Required",
-        "min_vram_gb": 80,
-        "recommended_dcs": ["ANY"],
-        "notes": "Premium speed (~$4.39/hr) — requires explicit approval before launching.",
-    },
-    {
-        "id": "NVIDIA H200",
-        "label": "NVIDIA H200 (141 GB)",
-        "tier": "Tier 4 · Explicit Approval Required",
-        "min_vram_gb": 141,
-        "recommended_dcs": ["ANY"],
-        "notes": "Premium 141 GB VRAM (~$5.29/hr) — requires explicit approval before launching.",
-    },
-]
-
-# Self-contained remote bootstrap script uploaded to `/root/thrum_h3/bootstrap_h3.py`
 REMOTE_BOOTSTRAP_SCRIPT = r'''"""Remote MiniMax-H3-Image ComfyUI bootstrapper for Thrum Character Playground."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess as sp
 import sys
 import time
@@ -191,11 +146,16 @@ def fetch(relpath: str) -> None:
         if dest.is_symlink():
             dest.unlink()
         if not dest.is_file() or dest.stat().st_size != spec["size"]:
+            t_cp = time.monotonic()
             print(f"[stage-nvme] Copying {relpath} from Global Volume to local NVMe...", flush=True)
             tmp = dest.with_suffix(".part")
-            shutil.copyfile(cached, tmp)
+            with cached.open("rb") as src_f, tmp.open("wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f, length=8 * 1024 * 1024)
             tmp.replace(dest)
-        print(f"[verified] {relpath} (staged on NVMe from Global Volume)", flush=True)
+            mb_s = (spec["size"] / 1e6) / max(0.1, time.monotonic() - t_cp)
+            print(f"[verified] {relpath} (staged on NVMe from Global Volume at {mb_s:.0f} MB/s)", flush=True)
+            return
+        print(f"[verified] {relpath} (already staged on NVMe)", flush=True)
         return
 
     if not dest.exists():
@@ -221,7 +181,10 @@ def main() -> None:
 
     import torch
     assert torch.cuda.is_available(), "CUDA unavailable on pod"
-    print(f"[gpu] {torch.cuda.get_device_name()} | PyTorch {torch.__version__}", flush=True)
+    # Execute a real GPU tensor op to verify driver + kernel architecture compatibility (e.g. Blackwell sm_120) up front
+    _probe = (torch.zeros(1, device="cuda") + 1).item()
+    assert _probe == 1.0, "CUDA kernel execution check failed"
+    print(f"[gpu] {torch.cuda.get_device_name()} | PyTorch {torch.__version__} | CUDA kernel ok", flush=True)
 
     # 1. Fetch pinned ComfyUI
     if not (COMFY / "main.py").exists():
@@ -235,15 +198,27 @@ def main() -> None:
         run("tar", "-xzf", str(tgz), "-C", str(COMFY), "--strip-components=1")
     print(f"[comfyui] Ready in {time.monotonic()-t0:.1f}s", flush=True)
 
-    # 2. Parallel download of pinned H3 weights + pip requirements
+    # 2. Parallel download/stage of pinned H3 weights + fast uv pip requirements (keeping container's native CUDA torch!)
+    reqs_filtered = HERE / "requirements_no_torch.txt"
+    skip_pkgs = {"torch", "torchvision", "torchaudio"}
+    kept_lines = [
+        ln for ln in (COMFY / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+        and ln.strip().split("[")[0].split("=")[0].split(">")[0].split("<")[0].split("~")[0].strip().lower() not in skip_pkgs
+    ]
+    reqs_filtered.write_text("\n".join(kept_lines) + "\n", encoding="utf-8")
+
     with ThreadPoolExecutor(3) as pool:
         futures = [pool.submit(fetch, p) for p in LOCK["files"]]
-        print("[deps] Installing ComfyUI Python dependencies...", flush=True)
-        run(sys.executable, "-m", "pip", "install", "--no-cache-dir", "-q",
-            "-r", str(COMFY / "requirements.txt"))
+        print("[deps] Installing ComfyUI Python dependencies (preserving container CUDA PyTorch)...", flush=True)
+        uv_bin = shutil.which("uv")
+        if uv_bin:
+            run(uv_bin, "pip", "install", "--python", sys.executable, "-q", "-r", str(reqs_filtered))
+        else:
+            run(sys.executable, "-m", "pip", "install", "--no-cache-dir", "--prefer-binary", "-q", "-r", str(reqs_filtered))
         for f in futures:
             f.result()
-    print(f"[weights] All 3 MiniMax H3 weights verified in {time.monotonic()-t0:.1f}s", flush=True)
+    print(f"[weights] All 3 MiniMax H3 weights & dependencies verified in {time.monotonic()-t0:.1f}s", flush=True)
 
     # 3. Launch loopback ComfyUI (accessible locally on pod & via controller SSH tunnel)
     if not comfy_ready():
@@ -323,6 +298,9 @@ def _parse_iso(ts: str | None) -> datetime | None:
         return None
 
 
+OURS = "thrum-h3-"  # how the machines are called that a studio rents
+
+
 def _summarize_pod(p: dict[str, Any], now_dt: datetime) -> dict[str, Any]:
     pid = p.get("id", "")
     status = str(p.get("status") or "UNKNOWN").upper()
@@ -332,7 +310,7 @@ def _summarize_pod(p: dict[str, Any], now_dt: datetime) -> dict[str, Any]:
     gpu_count = int(gpu_obj.get("count") or 1)
     cost_hr = float(p.get("cost") or 0.0)
     disk_gb = float(p.get("disk") or 0.0)
-    disk_hr = round(disk_gb * DISK_RATE_PER_GB_MONTH / 720.0, 4)
+    disk_hr = round(disk_gb * DISK_RATE_PER_GB_MONTH / 720.0, 4) if status == "RUNNING" else 0.0  # a stopped machine's own disk is emptied and not charged
     total_hr = round((cost_hr if status == "RUNNING" else 0.0) + disk_hr, 4)
 
     started = _parse_iso(p.get("startedAt") or p.get("createdAt"))
@@ -350,6 +328,7 @@ def _summarize_pod(p: dict[str, Any], now_dt: datetime) -> dict[str, Any]:
     return {
         "id": pid,
         "name": p.get("name", pid),
+        "ours": str(p.get("name") or "").startswith(OURS),
         "status": status,
         "actions": list(p.get("actions") or []),
         "gpu": gpu_id,
@@ -517,79 +496,102 @@ def list_runpod_pods() -> dict[str, Any]:
     }
 
 
-def list_h3_gpu_catalog() -> dict[str, Any]:
-    """Return H3-capable GPUs (>= 40 GB VRAM) with live RunPod Secure pricing and recommended DCs."""
-    rec_by_id = {g["id"]: g for g in RECOMMENDED_H3_GPUS}
-    if os.getenv("THRUM_OFFLINE") == "1" or not has_runpod_key():
-        return {
-            "online": False,
-            "gpus": [
-                {
-                    "id": g["id"],
-                    "name": g["label"],
-                    "memory_gb": g["min_vram_gb"],
-                    "tier": g["tier"],
-                    "approval": classify_gpu_approval(g["id"])["policy"],
-                    "approval_label": classify_gpu_approval(g["id"])["label"],
-                    "notes": g["notes"],
-                    "recommended": True,
-                    "secure_price_hr": None,
-                    "community_price_hr": None,
-                    "disk_hr_180gb": round(DEFAULT_DISK_GB * DISK_RATE_PER_GB_MONTH / 720.0, 4),
-                    "recommended_dcs": g["recommended_dcs"],
-                }
-                for g in RECOMMENDED_H3_GPUS
-            ],
-            "datacenters": [{"id": dc, "region": "H3_ELIGIBLE"} for dc in H3_ELIGIBLE_DCS],
-            "h3_eligible_dcs": list(H3_ELIGIBLE_DCS),
-        }
+_STOCK_FALLBACK = "query { gpuTypes { id lowestPrice(input: {gpuCount: 1, secureCloud: true}) { stockStatus } } }"
+_STOCK_RANK = {"High": 3, "Medium": 2, "Low": 1}
 
-    cat = _rp_request("GET", "catalog/gpus")
-    dcs_raw = _rp_request("GET", "catalog/datacenters").get("dataCenters", [])
-    disk_hr = round(DEFAULT_DISK_GB * DISK_RATE_PER_GB_MONTH / 720.0, 4)
 
-    gpus: list[dict[str, Any]] = []
-    for g in cat.get("gpus", []):
-        gid = g.get("id", "")
-        mem = int(g.get("memory") or 0)
-        if g.get("manufacturer") != "NVIDIA" or mem < 40:
-            continue
-        price = g.get("price") or {}
-        sec_p = price.get("secure")
-        com_p = price.get("community")
-        if not sec_p and not com_p:
-            continue
-        rec = rec_by_id.get(gid)
-        sec_val = round(float(sec_p), 3) if sec_p else None
-        appr = classify_gpu_approval(gid, sec_val)
-        gpus.append(
-            {
-                "id": gid,
-                "name": rec["label"] if rec else f"{gid} ({mem} GB)",
-                "memory_gb": mem,
-                "tier": rec["tier"] if rec else appr["label"],
-                "approval": appr["policy"],
-                "approval_label": appr["label"],
-                "notes": rec["notes"] if rec else f"{mem} GB VRAM",
-                "recommended": rec is not None,
-                "secure_price_hr": sec_val,
-                "community_price_hr": round(float(com_p), 3) if com_p else None,
-                "disk_hr_180gb": disk_hr,
-                "recommended_dcs": rec["recommended_dcs"] if rec else list(H3_ELIGIBLE_DCS[:6]),
-            }
+def _fetch_dc_stock_chunk(token: str, chunk: list[tuple[str, bool]]) -> list[tuple[str, str, str, bool]]:
+    fields = "\n".join(
+        f'dc_{i}: gpuTypes {{ id lowestPrice(input: {{gpuCount: 1, secureCloud: true, dataCenterId: "{dc_id}"}}) {{ stockStatus }} }}'
+        for i, (dc_id, _) in enumerate(chunk)
+    )
+    for attempt in range(3):
+        r = requests.post(
+            "https://api.runpod.io/graphql",
+            json={"query": "query {\n" + fields + "\n}"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=15,
         )
+        if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        r.raise_for_status()
+        payload = r.json()
+        if payload.get("errors") and attempt < 2:
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        data = payload.get("data") or {}
+        hits: list[tuple[str, str, str, bool]] = []
+        for i, (dc_id, gnet) in enumerate(chunk):
+            for g in data.get(f"dc_{i}") or []:
+                st = (g.get("lowestPrice") or {}).get("stockStatus")
+                if st in _STOCK_RANK:
+                    hits.append((g["id"], dc_id, st, gnet))
+        return hits
+    return []
 
-    # Sort recommended H3 GPUs first in curated order, then by secure price ascending
-    rec_order = [g["id"] for g in RECOMMENDED_H3_GPUS]
 
-    def _sort_key(item: dict[str, Any]) -> tuple[int, float]:
-        if item["id"] in rec_order:
-            return (0, float(rec_order.index(item["id"])))
-        return (1, float(item["secure_price_hr"] or item["community_price_hr"] or 99.0))
+def gpu_stock() -> dict[str, dict[str, Any]]:
+    """Real global Secure Cloud stock queried per datacenter across all RunPod regions (~2s parallel chunks).
 
-    gpus.sort(key=_sort_key)
-    dcs = [{"id": d["id"], "region": d.get("region", "")} for d in dcs_raw if d.get("id")]
-    return {"online": True, "gpus": gpus, "datacenters": dcs}
+    Returns `{gpu_id: {"level": "High"|"Medium"|"Low"|None, "regions": [{"id": dc_id, "stock": st, "global_net": bool}, ...]}}`.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    token = _require_online_key()
+    try:
+        dcs = _rp_request("GET", "catalog/datacenters").get("dataCenters") or []
+        dc_meta = [(str(d["id"]), bool(d.get("globalNetwork"))) for d in dcs if d.get("id")]
+        if dc_meta:
+            chunks = [dc_meta[i : i + 8] for i in range(0, len(dc_meta), 8)]
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                all_hits = [
+                    hit
+                    for sub in pool.map(lambda c: _fetch_dc_stock_chunk(token, c), chunks)
+                    for hit in sub
+                ]
+            per_gpu: dict[str, list[dict[str, Any]]] = {}
+            for gid, dc_id, st, global_net in all_hits:
+                per_gpu.setdefault(gid, []).append(
+                    {"id": dc_id, "stock": st, "global_net": global_net}
+                )
+            out: dict[str, dict[str, Any]] = {}
+            for gid, regions in per_gpu.items():
+                regions.sort(key=lambda r: (-_STOCK_RANK.get(r["stock"], 0), not r["global_net"], r["id"]))
+                out[gid] = {"level": regions[0]["stock"], "regions": regions}
+            return out
+    except (requests.RequestException, ValueError, RuntimeError):
+        pass
+
+    # Fallback if per-datacenter batch is temporarily unreachable
+    got = requests.post(
+        "https://api.runpod.io/graphql",
+        json={"query": _STOCK_FALLBACK},
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=20,
+    )
+    got.raise_for_status()
+    return {
+        g["id"]: {"level": (g.get("lowestPrice") or {}).get("stockStatus"), "regions": []}
+        for g in ((got.json().get("data") or {}).get("gpuTypes") or [])
+    }
+
+
+def gpu_choice() -> dict[str, Any]:
+    """The cards the image model runs on: price, global per-datacenter stock, and workflow time/cost."""
+    if os.getenv("THRUM_OFFLINE") == "1" or not has_runpod_key():
+        gpus = [{"id": gid, "memory_gb": 48, "price": price, "approval": classify_gpu_approval(gid)["policy"]} for gid, price in (("NVIDIA A40", 0.59), ("NVIDIA L40S", 1.09))]
+        return {"online": False, "gpus": machines.choice(gpus, {})}
+    gpus = []
+    for g in _rp_request("GET", "catalog/gpus").get("gpus", []):
+        price = (g.get("price") or {}).get("secure")
+        if g.get("manufacturer") == "NVIDIA" and g.get("secure") and price:
+            gpus.append({"id": g["id"], "memory_gb": int(g.get("memory") or 0), "price": round(float(price), 2), "approval": classify_gpu_approval(g["id"], float(price))["policy"]})
+    try:
+        stock = gpu_stock()
+    except (requests.RequestException, ValueError, RuntimeError):
+        stock = {}
+    return {"online": True, "gpus": machines.choice(gpus, stock)}
 
 
 # ---------- Local Controller SSH Key & Transport ----------
@@ -625,11 +627,94 @@ def _ssh_args_for_pod(pod_data: dict[str, Any]) -> tuple[list[str], list[str], s
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", f"UserKnownHostsFile={hosts_file}",
     ]
+    if pod_data.get("id"):  # RunPod gives the address of a machine that is gone to a new one, which then would be taken for an impostor and refused
+        common += ["-o", f"HostKeyAlias=runpod-{pod_data['id']}", "-o", "CheckHostIP=no"]
     target = f"root@{host_ip}"
     return (["ssh", *common, "-p", port, target], ["scp", "-q", *common, "-P", port], target)
 
 
 # ---------- Pod Create / Start / Stop / Terminate ----------
+
+
+def _filter_dcs_for_scope(dc_ids: list[str], scope: str | None) -> list[str]:
+    if not scope or scope == "ANY":
+        return dc_ids
+    if scope == "H3_GLOBAL":
+        allowed = set(H3_ELIGIBLE_DCS)
+        return [d for d in dc_ids if d in allowed]
+    if scope == "EUROPE":
+        return [d for d in dc_ids if d.startswith(("EU-", "EUR-"))]
+    if scope == "NORTH_AMERICA":
+        return [d for d in dc_ids if d.startswith(("CA-", "US-"))]
+    if scope == "APAC":
+        return [d for d in dc_ids if d.startswith(("AP-", "OC-"))]
+    return [d for d in dc_ids if d == scope]
+
+
+# ---------- The watchdog on every machine (watchdog.py) ----------
+
+WATCHDOG_AT = "/root/.thrum_watchdog"
+_WATCHDOG_LOOP = f"while :; do python3 {WATCHDOG_AT}/watchdog.py; sleep 5; done"
+# The machine's own start script (/start.sh, the image's command) runs whatever becomes of the watchdog.
+_WATCHDOG_START = (
+    f'mkdir -p {WATCHDOG_AT}; echo "$THRUM_WATCHDOG" | base64 -d | gzip -dc > {WATCHDOG_AT}/watchdog.py; '
+    f"(setsid bash -c '{_WATCHDOG_LOOP}' </dev/null >{WATCHDOG_AT}/log 2>&1 &); exec /start.sh"
+)
+LEASE_MOST = 3 * 24 * 60  # minutes
+FIRST_STOP = 120  # minutes: RunPod's own stop time until the watchdog has been seen at work, which moves it behind its latest end
+
+
+def watchdog_packed() -> str:
+    return base64.b64encode(gzip.compress((Path(__file__).parent / "watchdog.py").read_bytes(), mtime=0)).decode()
+
+
+def _say(wishes: dict[str, Any]) -> str:
+    return f"python3 {WATCHDOG_AT}/watchdog.py say {base64.b64encode(json.dumps(wishes).encode()).decode()}"
+
+
+def _ssh_to(pod: dict[str, Any]) -> list[str] | None:
+    direct = pod.get("ssh_direct") or ((_rp_request("GET", f"pods/{pod['id']}") or {}).get("ssh") or {}).get("direct")  # the list of all pods leaves it out
+    return _ssh_args_for_pod({"id": pod.get("id"), "ssh": {"direct": direct}})[0] if direct and direct.get("host") and direct.get("port") else None
+
+
+def _own_state(said: str) -> dict[str, Any] | None:
+    """What a watchdog says of itself, if it has looked at its machine in the last two minutes."""
+    try:
+        own = json.loads(said.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+    return own if isinstance(own, dict) and own.get("age_s", 1e9) < 120 and "can_end" in own else None
+
+
+def put_watchdog(pod: dict[str, Any], wishes: dict[str, Any], wait_s: float = 45.0) -> dict[str, Any] | None:
+    """Place the watchdog on a running machine and start it. Its first state, or nothing when it does not answer."""
+    ssh = _ssh_to(pod)
+    if not ssh:
+        raise RuntimeError("the machine has no SSH address yet")
+    if "end_at" not in wishes and (stop := _parse_iso(pod.get("stop_at"))):
+        wishes = {**wishes, "end_at": stop.timestamp()}  # a machine rented without one keeps the end it has
+    place = f"mkdir -p {WATCHDOG_AT} && base64 -d | gzip -dc > {WATCHDOG_AT}/new.py && mv {WATCHDOG_AT}/new.py {WATCHDOG_AT}/watchdog.py && {_say(wishes)}"
+    got = sp.run([*ssh, place], input=watchdog_packed(), capture_output=True, text=True, timeout=60)
+    if got.returncode not in (0, 3):  # 3: it is in its place and nobody watches yet
+        raise RuntimeError((got.stderr or got.stdout).strip()[-200:] or "SSH failed")
+    if not _own_state(got.stdout):
+        sp.run([*ssh, f"setsid -f bash -c '{_WATCHDOG_LOOP}' </dev/null >{WATCHDOG_AT}/log 2>&1"], check=True, capture_output=True, text=True, timeout=40)
+    until = time.monotonic() + wait_s
+    while time.monotonic() < until:
+        time.sleep(3)
+        if own := _own_state(sp.run([*ssh, _say({})], capture_output=True, text=True, timeout=40).stdout):
+            return own
+    return None
+
+
+def stop_behind(pod: dict[str, Any], when: float) -> None:
+    """RunPod's own stop time of a machine, moved to `when` if it is not about there already."""
+    now = _parse_iso(pod.get("stop_at"))
+    if now and abs(now.timestamp() - when) < 120:
+        return
+    iso = datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="seconds")
+    _rp_request("PATCH", f"pods/{pod['id']}", body={"stopAt": iso})
+    pod["stop_at"] = iso
 
 
 def create_h3_pod(
@@ -642,8 +727,9 @@ def create_h3_pod(
     name: str | None = None,
     global_volume_id: str | None = "auto",
     confirm_explicit_gpu: bool = False,
+    wishes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Rent a bounded RunPod GPU pod pre-wired with SSH key, safety stopAt lease, and Global Volume cache."""
+    """Rent a GPU that ends itself: when it has nothing to do, as `wishes` say (`GpuGuard.wishes`), and `lease_minutes` after its start at the latest."""
     appr = classify_gpu_approval(gpu_id)
     if appr["policy"] == "explicit" and not confirm_explicit_gpu:
         raise ValueError(
@@ -651,21 +737,47 @@ def create_h3_pod(
             "Pass confirm_explicit_gpu=True after confirming the hourly rate."
         )
 
-    lease_minutes = max(15, min(360, int(lease_minutes)))
+    lease_minutes = max(15, min(LEASE_MOST, int(lease_minutes)))
     _, pub_key = ensure_ssh_key()
-    pod_name = (name or f"thrum-h3-{secrets.token_hex(3)}").strip()[:48]
-    expiry = datetime.now(timezone.utc) + timedelta(minutes=lease_minutes)
+    pod_name = (name or f"{OURS}{secrets.token_hex(3)}").strip()[:48]
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=min(lease_minutes + 10, FIRST_STOP))
+    stop_iso = expiry.isoformat(timespec="seconds")
 
+    # RunPod Global Volumes (S3/GeeseFS-backed) are region-independent and mount in EVERY RunPod datacenter worldwide.
     resolved_gv_id: str | None = None
     if global_volume_id == "auto":
-        gvols = list_global_volumes()
-        found = next((v for v in gvols if v.get("name") == DEFAULT_GLOBAL_VOLUME_NAME), None)
-        if found:
-            resolved_gv_id = found.get("id")
+        try:
+            gv = ensure_global_volume(DEFAULT_GLOBAL_VOLUME_NAME)
+            resolved_gv_id = gv.get("id")
+        except Exception:
+            gvols = list_global_volumes()
+            found = next((v for v in gvols if v.get("name") == DEFAULT_GLOBAL_VOLUME_NAME), None)
+            if found:
+                resolved_gv_id = found.get("id")
     elif global_volume_id and global_volume_id != "none":
         resolved_gv_id = global_volume_id
 
-    min_disk = 40 if resolved_gv_id else 120
+    # Target real in-stock datacenters matching the requested region scope (if any)
+    selected_dcs: list[str] | None = None
+    scope = (datacenter_id or "ANY").strip()
+    try:
+        in_stock_dcs = [r["id"] for r in ((gpu_stock().get(gpu_id) or {}).get("regions") or [])]
+    except Exception:
+        in_stock_dcs = []
+
+    if in_stock_dcs:
+        scoped = _filter_dcs_for_scope(in_stock_dcs, scope)
+        if scope not in ("", "ANY") and not scoped:
+            raise RuntimeError(f"No {gpu_id.removeprefix('NVIDIA ')} stock in region scope '{scope}' right now.")
+        selected_dcs = scoped
+    elif scope == "H3_GLOBAL":
+        selected_dcs = list(H3_ELIGIBLE_DCS)
+    elif scope not in ("", "ANY", "EUROPE", "NORTH_AMERICA", "APAC"):
+        selected_dcs = [scope]
+
+    # Remote bootstrap copies 49.3 GB (47.1 GiB) of weights from Global Volume onto local NVMe for fast mmap;
+    # keep >= 100 GB container disk even when Global Volume is attached so NVMe staging never hits ENOSPC.
+    min_disk = 100 if resolved_gv_id else 120
     disk_gb = max(min_disk, min(300, int(disk_gb)))
 
     spec: dict[str, Any] = {
@@ -675,17 +787,24 @@ def create_h3_pod(
         "ports": ["22/tcp", "8188/http"],
         "cloud": cloud if cloud in ("SECURE", "COMMUNITY") else "SECURE",
         "gpu": {"id": gpu_id, "count": 1},
-        "stopAt": expiry.isoformat(timespec="seconds"),
-        "env": {"PUBLIC_KEY": pub_key},
+        "stopAt": stop_iso,
+        "cmd": ["bash", "-c", _WATCHDOG_START],
+        "env": {"PUBLIC_KEY": pub_key, "THRUM_WATCHDOG": watchdog_packed(), "THRUM_WATCHDOG_WANTS": json.dumps({**(wishes or {}), "lease_min": lease_minutes})},
     }
     if resolved_gv_id:
         spec["mounts"] = {"global": [{"volumeId": resolved_gv_id, "path": GLOBAL_VOLUME_MOUNT_PATH}]}
-    if datacenter_id == "H3_GLOBAL":
-        spec["dataCenterIds"] = list(H3_ELIGIBLE_DCS)
-    elif datacenter_id and datacenter_id != "ANY":
-        spec["dataCenterIds"] = [datacenter_id]
+    if selected_dcs:
+        spec["dataCenterIds"] = selected_dcs
 
     created = _rp_request("POST", "pods", body=spec, timeout=(15, 60))
+    # Verify RunPod actually recorded the server-side stopAt deadline; patch explicitly if omitted
+    if isinstance(created, dict) and created.get("id") and not created.get("stopAt"):
+        try:
+            patched = _rp_request("PATCH", f"pods/{created['id']}", body={"stopAt": stop_iso})
+            if isinstance(patched, dict):
+                created = patched
+        except Exception:
+            pass
     return _summarize_pod(created, datetime.now(timezone.utc))
 
 
@@ -697,8 +816,7 @@ def pod_lifecycle_action(pod_id: str, action: str, *, lease_minutes: int | None 
 
     # Close active tunnel if we are stopping/terminating the tunneled pod
     if act in ("stop", "terminate", "delete"):
-        if TUNNEL_MANAGER.pod_id == pod_id:
-            TUNNEL_MANAGER.disconnect()
+        TUNNEL_MANAGER.close(pod_id)
 
     if act in ("terminate", "delete"):
         _rp_request("DELETE", f"pods/{pod_id}")
@@ -706,8 +824,7 @@ def pod_lifecycle_action(pod_id: str, action: str, *, lease_minutes: int | None 
 
     body: dict[str, Any] = {"action": act}
     if act == "start" and lease_minutes:
-        lease_minutes = max(15, min(360, int(lease_minutes)))
-        expiry = datetime.now(timezone.utc) + timedelta(minutes=lease_minutes)
+        expiry = datetime.now(timezone.utc) + timedelta(minutes=max(15, min(FIRST_STOP, int(lease_minutes))))
         body["stopAt"] = expiry.isoformat(timespec="seconds")
 
     updated = _rp_request("POST", f"pods/{pod_id}/action", body=body)
@@ -730,130 +847,45 @@ def list_machines() -> list[dict[str, Any]]:
     return [_summarize_pod(p, now) for p in (data if isinstance(data, list) else (data or {}).get("pods", []))]
 
 
-def probe_pod_work(pod: dict[str, Any]) -> dict[str, float] | None:
-    """How busy a pod is, whoever rented it: `gpu_pct`, `cpu_s` and `net_mb` (both since it started). None if it can't be asked."""
-    direct = pod.get("ssh_direct") or ((_rp_request("GET", f"pods/{pod['id']}") or {}).get("ssh") or {}).get("direct")  # the list of all pods leaves it out
-    if not direct or not direct.get("host") or not direct.get("port"):
+def probe_pod_work(pod: dict[str, Any], wishes: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """What a pod is doing, whoever rented it. One with a watchdog hears the `wishes` and answers with the watchdog's state as `own`. Any other answers how busy it is:
+    `gpu_pct`, `cpu_s` and `net_mb` (both since it started). None if it can't be asked."""
+    ssh = _ssh_to(pod)
+    if not ssh:
         return None
-    ssh, _, _ = _ssh_args_for_pod({"ssh": {"direct": direct}})
-    got = sp.run([*ssh, _WORK_PROBE], capture_output=True, text=True, timeout=40)
-    numbers = got.stdout.split()
+    got = sp.run([*ssh, f"if [ -f {WATCHDOG_AT}/watchdog.py ] && {_say(wishes or {})}; then :; else {_WORK_PROBE}; fi"], capture_output=True, text=True, timeout=40)
+    lines = [line for line in got.stdout.splitlines() if line.strip()]
+    if lines and (own := _own_state(lines[0])):
+        return {"own": own}
+    numbers = [n for line in lines if not line.startswith("{") for n in line.split()]
     if got.returncode != 0 or len(numbers) != 3:
         return None
     return dict(zip(("gpu_pct", "cpu_s", "net_mb"), (float(n) for n in numbers)))
-
-
-def update_pod_lease(pod_id: str, lease_minutes: int) -> dict[str, Any]:
-    """Update a running pod's server-side stopAt safety timer (15–360 min) without restarting it."""
-    mins = max(15, min(360, int(lease_minutes)))
-    expiry = datetime.now(timezone.utc) + timedelta(minutes=mins)
-    stop_iso = expiry.isoformat(timespec="seconds")
-    updated = _rp_request("PATCH", f"pods/{pod_id}", body={"stopAt": stop_iso})
-    return {
-        "ok": True,
-        "pod_id": pod_id,
-        "lease_minutes": mins,
-        "stop_at": stop_iso,
-        "pod": _summarize_pod(updated, datetime.now(timezone.utc)) if isinstance(updated, dict) else None,
-    }
 
 
 def stop_or_delete_runpod_pod(pod_id: str, *, delete: bool = True) -> dict[str, Any]:
     return pod_lifecycle_action(pod_id, "terminate" if delete else "stop")
 
 
-# ---------- SSH Tunnel Manager (127.0.0.1:18188 -> pod 127.0.0.1:8188) ----------
+# ---------- Connections: one for every machine, so that several can be drawn on at once (machines.py) ----------
 
 
-class SSHTunnelManager:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._proc: sp.Popen[bytes] | None = None
-        self.pod_id: str | None = None
-        self.local_port: int = DEFAULT_TUNNEL_PORT
-        self.endpoint_url: str = f"http://127.0.0.1:{DEFAULT_TUNNEL_PORT}"
-        self.error: str | None = None
-
-    def _port_open(self, port: int) -> bool:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            return s.connect_ex(("127.0.0.1", port)) == 0
-
-    def connect(self, pod_id: str, local_port: int = DEFAULT_TUNNEL_PORT) -> dict[str, Any]:
-        pod_data = _rp_request("GET", f"pods/{pod_id}")
-        if not pod_data:
-            raise RuntimeError(f"Pod {pod_id} not found")
-        ssh_cmd, _, _ = _ssh_args_for_pod(pod_data)
-        with self._lock:
-            self._disconnect_locked()
-            cmd = [
-                *ssh_cmd[:-1],
-                "-N",
-                "-o", "ExitOnForwardFailure=yes",
-                "-o", "ServerAliveInterval=20",
-                "-o", "ServerAliveCountMax=3",
-                "-L", f"127.0.0.1:{local_port}:127.0.0.1:8188",
-                ssh_cmd[-1],
-            ]
-            proc = sp.Popen(cmd, stdout=sp.DEVNULL, stderr=sp.PIPE)
-            self._proc = proc
-            self.pod_id = pod_id
-            self.local_port = local_port
-            self.endpoint_url = f"http://127.0.0.1:{local_port}"
-            self.error = None
-
-        # Wait briefly for local listening socket
-        for _ in range(25):
-            if proc.poll() is not None:
-                err_txt = (proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else "").strip()
-                with self._lock:
-                    self._proc = None
-                    self.pod_id = None
-                    self.error = err_txt or "SSH tunnel exited immediately"
-                raise RuntimeError(f"SSH tunnel failed: {self.error}")
-            if self._port_open(local_port):
-                break
-            time.sleep(0.2)
-        return self.status()
-
-    def _disconnect_locked(self) -> None:
-        if self._proc is not None:
-            try:
-                self._proc.terminate()
-                self._proc.wait(timeout=3)
-            except Exception:
-                try:
-                    self._proc.kill()
-                except Exception:
-                    pass
-            self._proc = None
-        self.pod_id = None
-
-    def disconnect(self) -> dict[str, Any]:
-        with self._lock:
-            self._disconnect_locked()
-            self.error = None
-            return self._status_locked()
-
-    def _status_locked(self) -> dict[str, Any]:
-        alive = self._proc is not None and self._proc.poll() is None
-        if not alive and self._proc is not None:
-            self._proc = None
-            self.pod_id = None
-        return {
-            "connected": alive,
-            "pod_id": self.pod_id if alive else None,
-            "local_port": self.local_port,
-            "endpoint_url": self.endpoint_url if alive else None,
-            "error": self.error,
-        }
-
-    def status(self) -> dict[str, Any]:
-        with self._lock:
-            return self._status_locked()
+def _ssh_for(pod_id: str) -> list[str]:
+    pod_data = _rp_request("GET", f"pods/{pod_id}")
+    if not pod_data:
+        raise RuntimeError(f"There is no machine {pod_id} any more")
+    return _ssh_args_for_pod(pod_data)[0]
 
 
-TUNNEL_MANAGER = SSHTunnelManager()
+TUNNEL_MANAGER = machines.Tunnels(_ssh_for)
+
+
+def provider_configs() -> dict[str, Any]:
+    """The saved settings of the image models, with the machine this studio draws on in place of a saved address."""
+    saved = load_custom_provider_configs()
+    if address := TUNNEL_MANAGER.endpoint_url:
+        saved["minimax_h3"] = {**saved.get("minimax_h3", {}), "endpoint_url": address}
+    return saved
 
 
 # ---------- Async MiniMax H3 Pod Bootstrapper ----------
@@ -888,8 +920,8 @@ class BootstrapTracker:
 BOOTSTRAP_STATE = BootstrapTracker()
 
 
-def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
-    """Upload pinned H3 setup script + model manifest, start remote setup, open SSH tunnel, and verify H3 node."""
+def start_h3_bootstrap(pod_id: str, on_ready_callback=None, on_ssh: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
+    """Upload pinned H3 setup script + model manifest, start remote setup, open SSH tunnel, and verify H3 node. `on_ssh` gets the machine as soon as it can be spoken to."""
     if not H3_LOCK_PATH.is_file():
         raise FileNotFoundError(f"Missing pinned MiniMax H3 manifest: {H3_LOCK_PATH}")
 
@@ -906,9 +938,9 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
 
     def _worker() -> None:
         try:
-            # 1. Wait up to 4 min for direct SSH to come online
+            # 1. Wait up to 7 min for direct SSH to come online (cold hosts pulling the 20 GB PyTorch image can take 3–5 min)
             pod_data = None
-            for _ in range(60):
+            for _ in range(105):
                 pod_data = _rp_request("GET", f"pods/{pod_id}")
                 if not pod_data:
                     raise RuntimeError("Pod disappeared before SSH became ready")
@@ -921,7 +953,7 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
                 elapsed = int(time.monotonic() - boot_t0)
                 if elapsed >= 60:
                     BOOTSTRAP_STATE.update(
-                        message=f"RunPod is still pulling the GPU image on this host ({elapsed}s elapsed — cold hosts can take 2–3 min)…"
+                        message=f"RunPod is still pulling the GPU image on this host ({elapsed}s elapsed — cold hosts can take 2–4 min)…"
                     )
                 else:
                     BOOTSTRAP_STATE.update(
@@ -929,44 +961,67 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
                     )
                 time.sleep(4)
             else:
-                raise RuntimeError("RunPod host did not finish booting after 4 min — try terminating this pod and starting a fresh one.")
+                raise RuntimeError("RunPod host did not publish SSH within 7 min — check pod status before creating another.")
 
             ssh_cmd, scp_cmd, target = _ssh_args_for_pod(pod_data)
 
             # Wait briefly for sshd to accept connections
-            for attempt in range(15):
+            since, said = time.monotonic(), ""
+            while time.monotonic() - since < 180:  # the address is published before the container is there
                 chk = sp.run(ssh_cmd + ["echo ok"], capture_output=True, text=True)
                 if chk.returncode == 0:
                     break
-                BOOTSTRAP_STATE.update(message=f"Waiting for SSH daemon ({attempt + 1}/15)…")
+                said = (chk.stderr.strip().splitlines() or [""])[-1][:200]
+                BOOTSTRAP_STATE.update(message=f"Waiting until the machine lets this studio in ({round(time.monotonic() - since)} s)…")
                 time.sleep(3)
             else:
-                raise RuntimeError("SSH port open but authentication failed (check that pod was launched with Playground key).")
+                raise RuntimeError(f"The machine did not let this studio in within 3 minutes: {said or 'no answer'}")
 
-            # 2. Upload bootstrap script + h3-models.json
-            BOOTSTRAP_STATE.update(phase="uploading", message="Preparing MiniMax H3 setup on GPU…")
-            RUNPOD_STATE_DIR.mkdir(parents=True, exist_ok=True)
-            local_script = RUNPOD_STATE_DIR / "bootstrap_h3.py"
-            local_script.write_text(REMOTE_BOOTSTRAP_SCRIPT, encoding="utf-8")
+            if on_ssh:
+                on_ssh(_summarize_pod(pod_data, datetime.now(timezone.utc)))
 
-            sp.run(ssh_cmd + ["mkdir -p /root/thrum_h3"], check=True)
-            sp.run(scp_cmd + [str(local_script), str(H3_LOCK_PATH), f"{target}:/root/thrum_h3/"], check=True)
-
-            # 3. Start bootstrap in background on pod using venv with system site packages
-            BOOTSTRAP_STATE.update(
-                phase="downloading",
-                message="Loading MiniMax H3 model weights onto GPU (~2–4 min on first run)…",
-            )
-            sp.run(
+            # 2. Check if ComfyUI is already ready OR if bootstrap_h3.py is already running on the pod
+            #    (use '[b]ootstrap_h3.py' character class so pgrep -f never matches its own /bin/sh -c command!).
+            already = sp.run(
                 ssh_cmd
                 + [
-                    "cd /root/thrum_h3 && "
-                    "(test -d env || python3 -m venv --system-site-packages env) && "
-                    "setsid -f env/bin/python -u bootstrap_h3.py </dev/null >setup.log 2>&1"
+                    "if curl -fsS --max-time 3 http://127.0.0.1:8188/object_info/MiniMaxH3ImageConditioning 2>/dev/null | grep -q MiniMaxH3ImageConditioning; then echo COMFY_UP; "
+                    "elif pgrep -f '[b]ootstrap_h3.py' >/dev/null 2>&1; then echo BOOT_RUNNING; "
+                    "else echo NEED_BOOT; fi"
                 ],
-                check=True,
-                timeout=45,
-            )
+                capture_output=True,
+                text=True,
+                timeout=20,
+            ).stdout.strip()
+
+            if "NEED_BOOT" in already or not already:
+                BOOTSTRAP_STATE.update(phase="uploading", message="Preparing MiniMax H3 setup on GPU…")
+                RUNPOD_STATE_DIR.mkdir(parents=True, exist_ok=True)
+                local_script = RUNPOD_STATE_DIR / "bootstrap_h3.py"
+                local_script.write_text(REMOTE_BOOTSTRAP_SCRIPT, encoding="utf-8")
+
+                sp.run(ssh_cmd + ["mkdir -p /root/thrum_h3"], check=True)
+                sp.run(scp_cmd + [str(local_script), str(H3_LOCK_PATH), f"{target}:/root/thrum_h3/"], check=True)
+
+                BOOTSTRAP_STATE.update(
+                    phase="downloading",
+                    message="Loading MiniMax H3 model weights onto GPU (~2–3 min via Global Volume)…",
+                )
+                sp.run(
+                    ssh_cmd
+                    + [
+                        "cd /root/thrum_h3 && "
+                        "(test -d env || python3 -m venv --system-site-packages env) && "
+                        "setsid -f env/bin/python -u bootstrap_h3.py </dev/null >setup.log 2>&1"
+                    ],
+                    check=True,
+                    timeout=45,
+                )
+            elif "BOOT_RUNNING" in already:
+                BOOTSTRAP_STATE.update(
+                    phase="downloading",
+                    message="Re-attached to active MiniMax H3 setup on GPU…",
+                )
 
             # 4. Poll setup.log until H3_COMFY_READY appears (up to 18 min for cold download)
             for _ in range(220):
@@ -998,11 +1053,11 @@ def start_h3_bootstrap(pod_id: str, on_ready_callback=None) -> dict[str, Any]:
 
             # 5. Open SSH tunnel and verify MiniMaxH3ImageConditioning responds locally!
             BOOTSTRAP_STATE.update(phase="connecting_tunnel", message="Connecting local studio link to GPU…")
-            tinfo = TUNNEL_MANAGER.connect(pod_id, DEFAULT_TUNNEL_PORT)
+            tinfo = TUNNEL_MANAGER.connect(pod_id)
             ep = tinfo["endpoint_url"]
             health = check_comfy_h3_health(ep)
             if not health.get("has_h3_node"):
-                raise RuntimeError(f"Tunnel open at {ep}, but H3 node check returned: {health}")
+                raise RuntimeError(f"The image engine at {ep} does not answer as it should: {health}")
 
             if on_ready_callback:
                 on_ready_callback(ep)
@@ -1055,10 +1110,15 @@ def h3_model_lock_summary() -> dict[str, Any]:
     }
 
 
+def offline(endpoint: str = "") -> bool:
+    """Whether nothing may leave this Mac. The made-up card of a trial (trial.py) is on this Mac, so that one may be asked."""
+    return os.getenv("THRUM_OFFLINE") == "1" and not (endpoint and endpoint.rstrip("/") == os.getenv("THRUM_TRIAL_CARD"))
+
+
 def get_h3_gpu_telemetry(endpoint_url: str) -> dict[str, Any]:
     """Read live GPU VRAM, host RAM, and queue depth from the MiniMax H3 inference engine."""
     url = (endpoint_url or "").strip().rstrip("/")
-    if not url or os.getenv("THRUM_OFFLINE") == "1":
+    if not url or offline(url):
         return {"reachable": False, "vram_pressure": "unknown", "queue_running": 0, "queue_pending": 0}
     try:
         sr = requests.get(f"{url}/system_stats", timeout=(3, 5))
@@ -1132,7 +1192,7 @@ def reset_h3_vram(endpoint_url: str, *, interrupt: bool = False) -> dict[str, An
     url = (endpoint_url or "").strip().rstrip("/")
     if not url:
         raise ValueError("No MiniMax H3 endpoint URL configured")
-    if os.getenv("THRUM_OFFLINE") == "1":
+    if offline(url):
         return {"ok": True, "offline": True, "telemetry": get_h3_gpu_telemetry(url)}
     if interrupt:
         try:

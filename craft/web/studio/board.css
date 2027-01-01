@@ -1,0 +1,56 @@
+/* The Casting board. Colours, type and buttons come from playground.css; two pictures side by side from sheets.css. */
+.board { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; }
+.board[hidden] { display: none; }
+.board-compose { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.board-compose textarea { width: 100%; height: 104px; resize: vertical; line-height: 1.45; }
+.board-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.board-side > .sheets-seg .seg-btn { flex: 1; white-space: nowrap; }
+.board-go { display: flex; gap: 8px; align-items: center; }
+.board-go .btn-primary { flex: 1; white-space: nowrap; }
+.board-live { max-height: 40px; overflow-y: auto; font-size: var(--fs-sm); line-height: 1.5; }
+.board del { color: var(--bad); text-decoration-thickness: 1px; }
+.board ins { color: var(--ok); text-decoration: none; font-weight: 600; }
+.board-error { display: flex; justify-content: space-between; gap: 14px; padding: 9px 18px; font-size: var(--fs-sm); color: var(--bad); background: var(--bad-dim); }
+.board-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 24px; }
+.board-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; background: var(--bg); }
+.board-stage { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; padding-bottom: 18px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+.board-stage .beside { justify-content: center; grid-template-columns: repeat(2, minmax(0, max-content)); }
+.board-stage .beside-window { width: min(calc((100vw - 340px) / 2), calc((100vh - 470px) * var(--ratio))); }
+.board-stage.is-wide .beside-window { width: min(calc((100vw - 340px) / 2), calc((100vh - 470px) * var(--ratio))); }
+.board-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.board-acts .btn { justify-content: center; white-space: nowrap; }
+.board-acts .btn:not(.btn-primary, .btn-ok) { border: 1px solid var(--border-strong); }
+.board-diff, .board-all { margin: 5px 0 0; line-height: 1.55; }
+.board-all { white-space: pre-line; color: var(--text-soft); }
+.board .link-btn.is-bad { color: var(--bad); }
+.board-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.board-words { font-size: var(--fs-sm); }
+.board-words strong { margin-right: 8px; }
+.board-words p { margin: 5px 0 6px; line-height: 1.5; color: var(--text-soft); overflow-wrap: anywhere; }
+.board-cells { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+.board-cell { position: relative; flex: none; height: 132px; padding: 0; overflow: hidden; font: inherit; color: var(--text); background: var(--stage-well); border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.board-cell img { position: absolute; max-width: none; }
+.board-cell:hover { box-shadow: 0 0 0 1px var(--text-soft); }
+.board-cell.is-base { box-shadow: 0 0 0 2px var(--text-soft); }
+.board-cell.is-picked { box-shadow: 0 0 0 3px var(--accent); }
+.board-seed, .board-marks, .board-grown { position: absolute; padding: 1px 5px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: #fff; background: rgba(20, 20, 18, 0.7); border-radius: 4px; }
+.board-seed { left: 4px; bottom: 4px; }
+.board-marks { right: 4px; top: 4px; }
+.board-grown { left: 4px; top: 4px; }
+.board-cell.is-open { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); background: none; border: 1px dashed var(--border-strong); }
+.board-cell.is-open span { font-size: 20px; line-height: 1; }
+.board-cell.is-open small { font-size: var(--fs-xs); }
+.board-cell.is-open:hover { color: var(--text); border-color: var(--accent); box-shadow: none; }
+.board-cell.is-pending { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: var(--fs-xs); cursor: default; }
+.board-gap { width: 1px; margin: 0 4px; background: var(--border-strong); }
+.board-more { align-self: center; padding: 6px 12px; font: inherit; font-size: var(--fs-sm); color: var(--text-soft); background: var(--surface-2); border: 0; border-radius: 999px; cursor: pointer; }
+@media (max-width: 1100px) {
+  .board-compose, .board-stage { grid-template-columns: minmax(0, 1fr); }
+  .board-stage .beside-window { width: min(calc((100vw - 60px) / 2), calc((100vh - 470px) * var(--ratio))); }
+}
+@media (max-width: 760px) {
+  .board-row { grid-template-columns: minmax(0, 1fr); }
+  .board-side > .sheets-seg, .board-go { flex-wrap: wrap; }
+}
+.board-short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.board-short:hover { -webkit-line-clamp: unset; }

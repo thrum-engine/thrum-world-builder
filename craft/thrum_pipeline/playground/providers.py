@@ -32,7 +32,7 @@ from ..capture.nano_banana import (
     generate_nano_banana_perception_map,
 )
 from .models import VIEW_BY_ID
-from .runpod_client import check_comfy_h3_health, get_h3_gpu_telemetry, h3_model_lock_summary, reset_h3_vram, load_env_secret
+from .runpod_client import check_comfy_h3_health, get_h3_gpu_telemetry, h3_model_lock_summary, load_env_secret, offline, provider_configs, reset_h3_vram
 from .storage import load_custom_provider_configs, resolve_guide_path, save_custom_provider_configs
 
 
@@ -109,6 +109,24 @@ def h3_ahead(endpoint: str, prompt_id: str) -> int | None:
     return None if place is None else place + max(1, len(q.get("queue_running") or []))
 
 
+def h3_already_asked(endpoint: str, graph: dict[str, Any], done_too: bool = False) -> str | None:
+    """The number of this very picture, if the card was already asked for it: the studio was restarted meanwhile, and the card knows nothing of that. With `done_too` also one that it has finished."""
+
+    def plain(g: Any) -> Any:  # the name of the file holds the time of asking
+        return {k: {**n, "inputs": {a: b for a, b in (n.get("inputs") or {}).items() if a != "filename_prefix"}} for k, n in g.items()} if isinstance(g, dict) else g
+
+    want = json.loads(json.dumps(plain(graph)))
+    try:
+        q = requests.get(f"{endpoint}/queue", timeout=(5, 15)).json()
+        rows = [*(q.get("queue_running") or []), *(q.get("queue_pending") or [])]
+        if done_too:
+            found = requests.get(f"{endpoint}/history", params={"max_items": 30}, timeout=(10, 30)).json()
+            rows += [h["prompt"] for h in reversed(list(found.values())) if (h.get("status") or {}).get("status_str") == "success" and h.get("prompt")]
+    except (requests.RequestException, ValueError, KeyError, AttributeError):
+        return None
+    return next((p[1] for p in rows if len(p) > 2 and plain(p[2]) == want), None)
+
+
 def classify_h3_exception(
     exc: Exception,
     *,
@@ -163,7 +181,7 @@ def classify_h3_exception(
 class GenerationJobInput:
     prompt: str
     negative_prompt: str
-    framing: str  # portrait | full_body
+    framing: str  # casting_sheet | full_body | portrait
     quality_tier: str  # draft | confirm | master
     seed: int
     view_id: str = "front"
@@ -217,9 +235,9 @@ class NanoBananaProvider(ImageProvider):
             production_eligible=True,
             license_note="Gemini Developer API (verify attribution & SynthID handling before public release).",
             quality_presets={
-                "draft": {"label": "Draft (1K Fast)", "image_size": "1K", "portrait": "1:1", "full_body": "2:3"},
-                "confirm": {"label": "Confirm (2K Crisp)", "image_size": "2K", "portrait": "1:1", "full_body": "2:3"},
-                "master": {"label": "Master (4K Turnaround)", "image_size": "4K", "portrait": "1:1", "full_body": "2:3"},
+                "draft": {"label": "Draft (1K Fast)", "image_size": "1K", "portrait": "1:1", "full_body": "2:3", "casting_sheet": "16:9"},
+                "confirm": {"label": "Confirm (2K Crisp)", "image_size": "2K", "portrait": "1:1", "full_body": "2:3", "casting_sheet": "16:9"},
+                "master": {"label": "Master (4K Turnaround)", "image_size": "4K", "portrait": "1:1", "full_body": "2:3", "casting_sheet": "16:9"},
             },
             extra_settings_schema=[
                 {"key": "model", "label": "Model ID", "type": "text", "default": NANO_BANANA_MODEL},
@@ -250,7 +268,7 @@ class NanoBananaProvider(ImageProvider):
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["confirm"])
         model = str(req.extra_params.get("model") or config.get("model") or NANO_BANANA_MODEL)
         aspect_override = str(req.extra_params.get("aspect_ratio_override") or config.get("aspect_ratio_override") or "auto")
-        aspect = preset["portrait"] if req.framing == "portrait" else preset["full_body"]
+        aspect = preset.get(req.framing) or preset["full_body"]
         if aspect_override != "auto":
             aspect = aspect_override
 
@@ -320,6 +338,9 @@ class NanoBananaProvider(ImageProvider):
         )
 
 
+H3_SIGMAS = (1.0, 0.9677, 0.8877, 0.75, 0.5336, 0.2326, 0.0)  # what ComfyUI's "simple" scheduler gives for this model and six steps
+
+
 class MiniMaxH3RunPodProvider(ImageProvider):
     """Zero-node-graph MiniMax H3 Image adapter speaking directly to ComfyUI API on RunPod or localhost."""
 
@@ -342,6 +363,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     "label": "Fast Sketch (1.5 MP · ~7s · 4 steps)",
                     "portrait": [1280, 1280],
                     "full_body": [1024, 1536],
+                    "casting_sheet": [3456, 1728],
                     "steps": 4,
                     "downscale_factor": 1.0,
                 },
@@ -349,6 +371,15 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     "label": "Draft (4.2 MP · Fast ~9s · 6 steps)",
                     "portrait": [2048, 2048],
                     "full_body": [1664, 2496],
+                    "casting_sheet": [3456, 1728],
+                    "steps": 6,
+                    "downscale_factor": 1.0,
+                },
+                "sheets": {  # the size the sheets are drawn from
+                    "label": "For the Sheets (16.6 MP, kept whole · ~35 s)",
+                    "portrait": [4096, 4096],
+                    "full_body": [3328, 4992],
+                    "casting_sheet": [11008, 5504],
                     "steps": 6,
                     "downscale_factor": 1.0,
                 },
@@ -356,6 +387,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     "label": "Confirm (16.6 MP → 4.2 MP Lanczos · Realism Floor)",
                     "portrait": [4096, 4096],
                     "full_body": [3328, 4992],
+                    "casting_sheet": [11008, 5504],
                     "steps": 6,
                     "downscale_factor": 0.5,
                 },
@@ -363,6 +395,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     "label": "Master (47.6 MP → 11.9 MP Lanczos · Ultra)",
                     "portrait": [5632, 5632],
                     "full_body": [5632, 8448],
+                    "casting_sheet": [11008, 5504],
                     "steps": 6,
                     "downscale_factor": 0.5,
                 },
@@ -414,8 +447,13 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         s_noise_end: float = 0.9,
         scheduler: str = "simple",
         loras: list[dict[str, Any]] | None = None,
+        begin: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
-        """Compile the ComfyUI API JSON graph for MiniMax H3 Image (built-in nodes only)."""
+        """Compile the ComfyUI API JSON graph for MiniMax H3 Image (built-in nodes only).
+
+        `begin`: the size of the draft. The first five of the six steps are drawn in it and only the last one at the full size, so that a large picture shows the person, the stance and
+        the light of the draft with the same words and seed. Drawn large from the first step on, the same words and seed give somebody else."""
+        grown = bool(begin) and tuple(begin) != (width, height) and sampler_kind != "euler" and scheduler == "simple" and int(steps) == len(H3_SIGMAS) - 1
         lock = h3_model_lock_summary()
         files = lock.get("files", {})
         unet_name = files.get("diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors")
@@ -452,8 +490,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             "clip": ["2", 0],
             "vae": ["3", 0],
             "prompt": prompt_text,
-            "width": width,
-            "height": height,
+            "width": begin[0] if grown else width,
+            "height": begin[1] if grown else height,
         }
         next_id = 10
         for idx, name in enumerate(uploaded_names[:6], 1):
@@ -491,6 +529,20 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             },
         }
         graph["26"] = {"class_type": "VAEDecode", "inputs": {"samples": ["25", 0], "vae": ["3", 0]}}
+        if grown:
+            most, last = int(steps) - 1, width / begin[0]
+            left = [last * s / (1 + (last - 1) * s) for s in H3_SIGMAS[most:]]  # a larger picture needs more noise for the same share of it to be drawn anew
+            graph["23"]["inputs"]["s_noise_end"] = round(s_noise + (s_noise_end - s_noise) * (most - 1) / most, 4)
+            graph["24a"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["24", 0], "step": most}}
+            graph["25"]["inputs"]["sigmas"] = ["24a", 0]
+            graph["41"] = {"class_type": "VAEDecode", "inputs": {"samples": ["25", 1], "vae": ["3", 0]}}
+            graph["42"] = {"class_type": "ImageScale", "inputs": {"image": ["41", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "disabled"}}
+            graph["43"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["42", 0], "vae": ["3", 0]}}
+            graph["44"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": int(seed) + 1}}
+            graph["45"] = {"class_type": "SamplerLCM", "inputs": {"s_noise": float(s_noise_end), "s_noise_end": float(s_noise_end), "noise_clip_std": 0.0}}
+            graph["46"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": ", ".join(f"{s:.4f}" for s in left)}}
+            graph["47"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["44", 0], "guider": ["22", 0], "sampler": ["45", 0], "sigmas": ["46", 0], "latent_image": ["43", 0]}}
+            graph["26"]["inputs"]["samples"] = ["47", 0]
         graph["27"] = {
             "class_type": "SaveImage",
             "inputs": {"images": ["26", 0], "filename_prefix": f"thrum_pg_{int(time.time())}"},
@@ -513,12 +565,12 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             return png_bytes, nw, nh, nw, nh
 
     def generate(self, req: GenerationJobInput, config: dict[str, Any]) -> GenerationJobOutput:
-        if os.getenv("THRUM_OFFLINE") == "1":
+        if offline(str(config.get("endpoint_url") or "")):
             raise RuntimeError("MiniMax H3 is disabled while THRUM_OFFLINE=1.")
         ep = self._endpoint(config)
         caps = self.capabilities()
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["confirm"])
-        w, h = req.extra_params.get("size") or (preset["portrait"] if req.framing == "portrait" else preset["full_body"])
+        w, h = req.extra_params.get("size") or preset.get(req.framing) or preset["full_body"]
         # Ensure multiples of 64
         w = max(512, (int(w) // 64) * 64)
         h = max(512, (int(h) // 64) * 64)
@@ -530,7 +582,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         s_noise_end = float(req.extra_params.get("s_noise_end") or config.get("s_noise_end") or 0.9)
         downscale_mode = str(req.extra_params.get("downscale_mode") or config.get("downscale_mode") or "lanczos_half")
         preset_factor = float(preset.get("downscale_factor", 1.0))
-        downscale_factor = preset_factor if downscale_mode == "lanczos_half" else 1.0
+        downscale_factor = preset_factor if downscale_mode == "lanczos_half" and req.framing != "casting_sheet" else 1.0  # five photographs in one: each is cut out and needs every pixel
 
         def _report(msg: str) -> None:
             if callable(req.progress_cb):
@@ -562,15 +614,15 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     f"{ep}/upload/image",
                     files={"image": (fname, upload_bytes, "image/png")},
                     data={"overwrite": "true"},
-                    timeout=(15, 60),
+                    timeout=(60 + len(upload_bytes) / 250_000, 60),  # the first one also covers the sending: a large sheet on a slow line takes minutes, not the 15 seconds of a connection
                 )
                 ur.raise_for_status()
                 uploaded_names.append(ur.json().get("name", fname))
 
             # 2. Keep models warm in VRAM so back-to-back renders run in ~8-10s (only trim cache if critically low < 0.8 GB)
             telem = get_h3_gpu_telemetry(ep)
-            # H3 fills a 48 GB card by itself, so a sheet does not trim: that would only load the model again, 80 seconds each time.
-            if req.stage != "sheets" and telem.get("reachable") and float(telem.get("vram_free_gb") or 99) < 0.8:
+            # H3 fills a 48 GB card by itself, and ComfyUI makes room when it has to. Trimming there only loads the model again before every picture: 55 seconds a draft instead of 17.
+            if telem.get("reachable") and float(telem.get("vram_free_gb") or 99) < 0.8 and float(telem.get("vram_total_gb") or 0) > 60:
                 _report("Trimming CUDA cache before render…")
                 try:
                     requests.post(
@@ -599,9 +651,11 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                 s_noise_end=s_noise_end,
                 scheduler=scheduler,
                 loras=loras_cfg if isinstance(loras_cfg, list) else None,
+                begin=None if uploaded_names or req.extra_params.get("size") or req.framing == "casting_sheet" else tuple(caps.quality_presets["draft"].get(req.framing) or caps.quality_presets["draft"]["full_body"]),
             )
-            pr = requests.post(f"{ep}/prompt", json={"prompt": graph}, timeout=(15, 60))
-            if pr.status_code == 400:
+            pid = h3_already_asked(ep, graph, done_too=True) if req.extra_params.get("again") else None  # asked for before the studio was restarted
+            pr = None if pid else requests.post(f"{ep}/prompt", json={"prompt": graph}, timeout=(15, 60))
+            if pr is not None and pr.status_code == 400:
                 err_txt = pr.text[:400]
                 if "safetensors" in err_txt.lower() or "not in list" in err_txt.lower():
                     raise ProviderError(
@@ -616,8 +670,9 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     action="retry",
                     raw_detail=err_txt,
                 )
-            pr.raise_for_status()
-            pid = pr.json()["prompt_id"]
+            if pr is not None:
+                pr.raise_for_status()
+                pid = pr.json()["prompt_id"]
 
             # 4. Poll /history until finished. Only its own drawing counts against the time limit: others may draw on the same card, and H3 fills 48 GB whenever it works.
             # An A40 needs 67 seconds for 4 MP, 122 for 17 MP and 351 for 48 MP, and up to 80 more to load the model.
@@ -790,9 +845,9 @@ class OpenAIImageProvider(ImageProvider):
             production_eligible=True,
             license_note="OpenAI Customer Assigned Output (commercial fictional character use permitted).",
             quality_presets={
-                "draft": {"label": "Draft (Low Quality · Fast)", "quality": "low", "portrait": "1024x1024", "full_body": "1024x1536"},
-                "confirm": {"label": "Confirm (Medium Quality)", "quality": "medium", "portrait": "1024x1024", "full_body": "1024x1536"},
-                "master": {"label": "Master (High Quality)", "quality": "high", "portrait": "1024x1024", "full_body": "1024x1536"},
+                "draft": {"label": "Draft (Low Quality · Fast)", "quality": "low", "portrait": "1024x1024", "full_body": "1024x1536", "casting_sheet": "1536x1024"},
+                "confirm": {"label": "Confirm (Medium Quality)", "quality": "medium", "portrait": "1024x1024", "full_body": "1024x1536", "casting_sheet": "1536x1024"},
+                "master": {"label": "Master (High Quality)", "quality": "high", "portrait": "1024x1024", "full_body": "1024x1536", "casting_sheet": "1536x1024"},
             },
             extra_settings_schema=[
                 {"key": "model", "label": "Model", "type": "text", "default": "gpt-image-1"},
@@ -818,7 +873,7 @@ class OpenAIImageProvider(ImageProvider):
 
         caps = self.capabilities()
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["confirm"])
-        size = preset["portrait"] if req.framing == "portrait" else preset["full_body"]
+        size = preset.get(req.framing) or preset["full_body"]
         model = str(req.extra_params.get("model") or config.get("model") or "gpt-image-1")
         headers = {"Authorization": f"Bearer {key}"}
 
@@ -879,9 +934,9 @@ class CustomHTTPProvider(ImageProvider):
             production_eligible=True,
             license_note="Depends on your configured model/endpoint.",
             quality_presets={
-                "draft": {"label": "Draft (768×1152)", "portrait": [768, 768], "full_body": [768, 1152], "steps": 16},
-                "confirm": {"label": "Confirm (1024×1536)", "portrait": [1024, 1024], "full_body": [1024, 1536], "steps": 28},
-                "master": {"label": "Master (1536×2304)", "portrait": [1536, 1536], "full_body": [1536, 2304], "steps": 36},
+                "draft": {"label": "Draft (768×1152)", "portrait": [768, 768], "full_body": [768, 1152], "casting_sheet": [1536, 768], "steps": 16},
+                "confirm": {"label": "Confirm (1024×1536)", "portrait": [1024, 1024], "full_body": [1024, 1536], "casting_sheet": [2048, 1024], "steps": 28},
+                "master": {"label": "Master (1536×2304)", "portrait": [1536, 1536], "full_body": [1536, 2304], "casting_sheet": [3072, 1536], "steps": 36},
             },
             extra_settings_schema=[
                 {"key": "endpoint_url", "label": "POST Endpoint URL", "type": "text", "default": ""},
@@ -910,7 +965,7 @@ class CustomHTTPProvider(ImageProvider):
             raise RuntimeError("Set Custom HTTP endpoint_url in Providers settings first.")
         caps = self.capabilities()
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["confirm"])
-        w, h = preset["portrait"] if req.framing == "portrait" else preset["full_body"]
+        w, h = preset.get(req.framing) or preset["full_body"]
         headers = {"Content-Type": "application/json"}
         env_var = str(config.get("auth_env_var") or "").strip()
         if env_var:
@@ -992,9 +1047,9 @@ class MockStudioProvider(ImageProvider):
             production_eligible=True,
             license_note="Local offline preview only (CC0 / MIT).",
             quality_presets={
-                "draft": {"label": "Draft (512×768 · Instant)", "portrait": [512, 512], "full_body": [512, 768]},
-                "confirm": {"label": "Confirm (1024×1536)", "portrait": [1024, 1024], "full_body": [1024, 1536]},
-                "master": {"label": "Master (1536×2304)", "portrait": [1536, 1536], "full_body": [1536, 2304]},
+                "draft": {"label": "Draft (512×768 · Instant)", "portrait": [512, 512], "full_body": [512, 768], "casting_sheet": [1536, 768]},
+                "confirm": {"label": "Confirm (1024×1536)", "portrait": [1024, 1024], "full_body": [1024, 1536], "casting_sheet": [2048, 1024]},
+                "master": {"label": "Master (1536×2304)", "portrait": [1536, 1536], "full_body": [1536, 2304], "casting_sheet": [3072, 1536]},
             },
         )
 
@@ -1006,11 +1061,31 @@ class MockStudioProvider(ImageProvider):
             "detail": "Always ready offline · zero API spend",
         }
 
+    @staticmethod
+    def _five(w: int, h: int, guide: Any) -> Image.Image:
+        """The mannequin as a casting sheet: three whole figures and two heads."""
+        out, tall = Image.new("RGB", (w, h), (255, 255, 255)), int(h * 0.94)
+        for i, view in enumerate(("front", "west", "back", "front", "west")):
+            with Image.open(guide(view)) as im:
+                im = im.convert("RGB")
+            box = ImageOps.invert(im.convert("L")).point(lambda v: 255 * (v > 10)).getbbox()
+            im = im.crop(box)
+            if i < 3:
+                im = im.resize((round(im.width * tall / im.height), tall), Image.Resampling.LANCZOS)
+                out.paste(im, (int(w * (0.13, 0.36, 0.59)[i]) - im.width // 2, (h - tall) // 2))
+            else:
+                im = im.crop((0, 0, im.width, int(im.height * 0.17)))
+                im = im.crop(ImageOps.invert(im.convert("L")).point(lambda v: 255 * (v > 10)).getbbox())
+                k = min(0.2 * w / im.width, 0.45 * h / im.height)
+                im = im.resize((round(im.width * k), round(im.height * k)), Image.Resampling.LANCZOS)
+                out.paste(im, (int(w * 0.86) - im.width // 2, int(h * (0.02 + 0.5 * (i - 3)))))
+        return out
+
     def generate(self, req: GenerationJobInput, config: dict[str, Any]) -> GenerationJobOutput:
         t0 = time.monotonic()
         caps = self.capabilities()
         preset = caps.quality_presets.get(req.quality_tier, caps.quality_presets["draft"])
-        w, h = preset["portrait"] if req.framing == "portrait" else preset["full_body"]
+        w, h = preset.get(req.framing) or preset["full_body"]
 
         # Deterministic seed + prompt hash for repeatable styling
         sig = hashlib.sha256(f"{req.seed}|{req.prompt}|{req.view_id}|{req.coverage_mode}".encode()).digest()
@@ -1023,7 +1098,9 @@ class MockStudioProvider(ImageProvider):
         if guide_path and guide_path.is_file():
             with Image.open(guide_path) as gim:
                 base = gim.convert("RGB")
-            if req.framing == "portrait":
+            if req.framing == "casting_sheet":
+                base = self._five(w, h, lambda view: resolve_guide_path(view, guide_style=guide_style, provider_id="minimax_h3"))
+            elif req.framing == "portrait":
                 # Crop around head & shoulders cleanly
                 gw, gh = base.size
                 crop_box = (int(gw * 0.24), int(gh * 0.03), int(gw * 0.76), int(gh * 0.42))
@@ -1107,7 +1184,7 @@ PROVIDERS: dict[str, ImageProvider] = {
 
 
 def list_providers_info() -> list[dict[str, Any]]:
-    saved = load_custom_provider_configs()
+    saved = provider_configs()
     out: list[dict[str, Any]] = []
     for pid, inst in PROVIDERS.items():
         caps = inst.capabilities()

@@ -292,7 +292,7 @@ export function runUndoableAction({
   return entry;
 }
 
-window.addEventListener('keydown', (e) => {
+globalThis.window?.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;

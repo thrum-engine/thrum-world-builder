@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess as sp
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import dataclass, field
@@ -15,6 +18,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from thrum_pipeline.contract import ROOT
 from thrum_pipeline.playground.models import GenerationRecord
 from thrum_pipeline.playground.server import create_app
 from thrum_pipeline.playground.sheet_routes import card_is_free
@@ -39,6 +43,10 @@ def png(colour, size=(64, 64)) -> bytes:
     return buf.getvalue()
 
 
+class Killed(BaseException):
+    """The studio is ended: nothing catches this, as nothing catches the end of a process."""
+
+
 class SheetStudioTests(unittest.TestCase):
     """The fake model draws green (good), red (a check fails) or black (not covered), in the order of `self.colours`; then green."""
 
@@ -49,7 +57,8 @@ class SheetStudioTests(unittest.TestCase):
         self.drawn: list[dict] = []
         self.map_ok = self.figure_ok = True
         self.figures, self.slow = 0, False
-        engine = SimpleNamespace(SHEETS={"body": Sheet("body", "Body"), "hair": Sheet("hair", "Hair", needs=["body"]), "skin": Sheet("skin", "Skin", needs=["body"], single=True)})
+        self.often = 6
+        engine = SimpleNamespace(SHEETS={"body": Sheet("body", "Body"), "hair": Sheet("hair", "Hair", needs=["body"]), "skin": Sheet("skin", "Skin", needs=["body"], single=True)}, tries=lambda sheet: (self.often, "Measured."))
         self.sheets = Sheets(self.store, engine=engine, draw=self.fake_draw, run=self.fake_run)
         self.client = TestClient(create_app(store=self.store, sheets=self.sheets))
         proj = self.store.create("Test", preset_id="blank_slate", dna_override={"frame": "female"})
@@ -85,7 +94,7 @@ class SheetStudioTests(unittest.TestCase):
             self.figures += 1
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_bytes(b"figure")
-            at.with_suffix(".json").write_text(json.dumps({"ok": self.figure_ok, "outline_mm": 1.5, "widths_pct": 2.0}))
+            at.with_suffix(".json").write_text(json.dumps({"ok": self.figure_ok, "outline_mm": 1.5 if self.figure_ok else 9.0, "normal_deg": 5.5, "widths_pct": 2.0}))
         elif step == "order":
             sheet, size, seed = rest
             w, h = self.sheets.engine.SHEETS[sheet].sizes[size]
@@ -98,6 +107,16 @@ class SheetStudioTests(unittest.TestCase):
             r, g, b = Image.open(at / f"{rest[0]}.png").convert("RGB").getpixel((5, 5))
             checks = [{"id": "bare", "title": "Bare skin (no clothing)", "field": "a", "value": 0 if (r or g) else 0.5, "limit": 0.04, "ok": bool(r or g), "meaning": "."}, {"id": "light", "title": "Light", "field": None, "value": r, "limit": 9, "ok": g > 9, "meaning": "."}]
             (at / f"{rest[0]}_check.json").write_text(json.dumps({"ok": all(c["ok"] for c in checks), "checks": checks}))
+        elif step == "grey_order":
+            name, size, seed, how = rest
+            self.greys = [*getattr(self, "greys", []), how]
+            (at / f"grey_{name}.json").write_text(json.dumps({"name": f"{name}_grey", "width": 64, "height": 64, "seed": int(seed), "references": [{"path": str(at / f"{name}.png")}]}))
+        elif step == "grey":
+            good = Image.open(at / f"{rest[0]}_grey_drawn.png").convert("RGB").getpixel((5, 5)) == (0, 255, 0)
+            if good:
+                for end in ("grey.png", "grey_look.jpg"):
+                    (at / f"{rest[0]}_{end}").write_bytes(b"dressed")
+            (at / f"{rest[0]}_grey.json").write_text(json.dumps({"ok": good, "checks": []}))
         else:
             out = at / "maps" / rest[0]
             out.mkdir(parents=True, exist_ok=True)
@@ -122,6 +141,71 @@ class SheetStudioTests(unittest.TestCase):
         run = self.row(sheet)["runs"][0]["id"]
         self.assertEqual(self.client.post(f"{self.url}/{sheet}/runs/{run}/accept").status_code, 200)
         return run
+
+    def die_at(self, place: str, nth: int) -> None:
+        """The studio is ended at the nth call of the fake card ("draw") or of a step on the Mac ("check", "maps"), before it says anything."""
+        self.gone = threading.Event()
+        seen, draw, run = [0], self.sheets.draw_one, self.sheets.run
+
+        def count() -> None:
+            seen[0] += 1
+            if seen[0] == nth:
+                self.gone.set()
+                raise Killed
+
+        def drawing(order, say, stop):
+            if place == "draw":
+                count()
+            return draw(order, say, stop)
+
+        def stepping(args, say):
+            if args[0] == place:
+                count()
+            return run(args, say)
+        self.sheets.draw_one, self.sheets.run = drawing, stepping
+
+    def restart(self) -> None:
+        self.sheets = Sheets(self.store, engine=self.sheets.engine, draw=self.fake_draw, run=self.fake_run)
+        self.client = TestClient(create_app(store=self.store, sheets=self.sheets))
+
+    def killed(self, reply) -> dict:
+        """Start a job and wait until the studio is gone in the middle of it."""
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertTrue(self.gone.wait(5))
+        time.sleep(0.05)
+        return reply
+
+    def test_a_restart_at_any_moment_loses_nothing(self) -> None:
+        for place, nth in (("draw", 1), ("draw", 2), ("draw", 4), ("check", 1), ("check", 2), ("maps", 1), ("grey", 1), ("order", 2)):
+            with self.subTest(place=place, nth=nth):
+                self.tearDown()
+                self.setUp()
+                threading.excepthook, old = lambda a: None, threading.excepthook
+                try:
+                    self.colours = ["good", "bad", "good"]  # the draft passes, the first full size fails, the second passes
+                    self.die_at(place, nth)
+                    reply = self.killed(self.client.post(f"{self.url}/draw-all", json={"tries": 3}))
+                finally:
+                    threading.excepthook = old
+                self.restart()
+                got = self.wait(reply)  # under its old number
+                self.assertEqual(got["status"], "done", got)
+                body = self.row("body")
+                self.assertTrue(body["accepted"])
+                self.assertEqual([r["status"] for r in body["runs"]].count("done"), 2)  # one draft, one full size, neither begun twice
+                seeds = [o["seed"] for o in self.drawn if o.get("sheet") == "body" and o["width"] == 128]
+                self.assertEqual(len(seeds), len(set(seeds)))  # no seed was paid for twice
+                self.assertFalse((self.store.root / "_sheet_jobs.json").exists())
+
+    def test_a_stopped_job_stays_stopped_after_a_restart(self) -> None:
+        self.slow = True
+        job = self.client.post(f"{self.url}/body/draw", json={}).json()["job"]["id"]
+        queued = self.client.post(f"{self.url}/body/draw", json={}).json()["job"]["id"]
+        for one in (queued, job):
+            self.client.delete(f"/api/jobs/{one}")
+        self.slow = False
+        self.restart()
+        self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [])
 
     def test_the_master_is_the_bare_picture_of_the_locked_roll(self) -> None:
         self.assertEqual(master_picture(self.store, self.store.load(self.id))[0].id, "gen-aaaaaa02")
@@ -158,6 +242,19 @@ class SheetStudioTests(unittest.TestCase):
         self.assertEqual((got["status"], self.drawn), ("error", []))
         self.assertIn("proportions", got["errors"][0])
 
+    def test_a_reading_that_is_kept_goes_by_the_limits_of_today(self) -> None:
+        from thrum_pipeline.playground.sheets.figure import beyond
+
+        read = {"outline_mm": 2.9, "normal_deg": 6.6, "widths_pct": 4.4}
+        self.assertEqual(list(beyond(read)), ["widths_pct"])
+        three = {**read, "sides_mm": {"front": 2.9, "side": 2.9, "back": 1.5}}
+        self.assertEqual(beyond(three), {})
+        self.assertEqual(list(beyond({**three, "widths_pct": 6.5, "outline_mm": 7.0})), ["outline_mm", "widths_pct"])
+        self.wait(self.client.post(f"{self.url}/body/draw", json={}))
+        kept = next((self.store.root / self.id / "sheets/figure").glob("*.json"))
+        kept.write_text(json.dumps({**three, "ok": False}))
+        self.assertTrue(self.client.get(self.url).json()["figure"]["ok"])
+
     def test_a_failed_check_cannot_be_accepted(self) -> None:
         self.wait(self.client.post(f"{self.url}/body/draw", json={}))
         self.colours = ["bad"]
@@ -176,7 +273,49 @@ class SheetStudioTests(unittest.TestCase):
         at = self.sheets.folder(self.id, "body", run["id"])
         self.assertEqual(Image.open(at / "sheet.png").getpixel((3, 3)), (0, 255, 0))
         self.assertEqual(json.loads((at / "order_sheet.json").read_text())["seed"], 72)
-        self.assertEqual([p.name for p in at.glob("*.png")], ["sheet.png"])
+        self.assertEqual(sorted(p.name for p in at.glob("*.png")), ["sheet.png", "sheet_try1.png", "sheet_try2.png"])  # what was not chosen stays, to be compared
+
+    def test_a_sheet_is_drawn_again_by_itself_only_where_that_was_measured_to_help(self):
+        from unittest import mock
+
+        from thrum_pipeline.playground.sheets import sheets as real
+
+        with mock.patch.dict(real.RIGHT, {"a": (9, 10), "b": (5, 8), "c": (3, 7)}, clear=True):
+            self.assertEqual([real.tries(s)[0] for s in "abcd"], [2, 3, 1, 1])
+            self.assertIn("3 of 7", real.tries("c")[1])
+
+    def test_another_try_can_be_taken_and_all_go_once_one_is_accepted(self) -> None:
+        self.finish("body")
+        self.colours = ["bad", "bad"]
+        self.wait(self.client.post(f"{self.url}/body/draw", json={"size": "final", "tries": 2, "seed": 5}))
+        run = self.row("body")["runs"][0]["id"]
+        at, take = self.sheets.folder(self.id, "body", run), lambda n: self.client.post(f"{self.url}/body/runs/{run}/tries/sheet/{n}").status_code
+        first, other = (at / "sheet.png").read_bytes(), (at / "sheet_try2.png").read_bytes()
+        self.assertEqual(take(2), 200)
+        self.assertEqual(((at / "sheet.png").read_bytes(), (at / "sheet_try1.png").read_bytes()), (other, first))
+        now = self.client.get(f"{self.url}/body/runs/{run}").json()
+        self.assertEqual((now["orders"][0]["seed"], now["ok"]), (6, False))
+        self.assertEqual((take(1), take(3), take(0)), (200, 404, 404))
+        self.assertEqual((at / "sheet.png").read_bytes(), first)
+        self.finish("body")
+        self.assertEqual(list((self.sheets.top(self.id) / "body").glob("*/*_try*.png")), [])
+
+    def test_who_it_shows_comes_before_how_well_it_is_drawn(self) -> None:
+        self.colours, run = ["good", "bad"], self.sheets.run
+
+        def judged(args, say):
+            run(args, say)
+            if args[0] == "check":  # the first try has one fault of light and is somebody else, the second has two faults and is her
+                n = len(self.drawn)
+                at = Path(args[1])
+                fault = {"id": "light", "title": "Light", "field": None, "value": 1, "limit": 9, "ok": False, "meaning": "."}
+                (at / f"{args[2]}_check.json").write_text(json.dumps({"ok": False, "checks": [fault] * n}))
+                (at / f"{args[2]}_identity.json").write_text(json.dumps({"views": [{"field": "a", "beside": None, "lines": [], "level": "lost" if n == 1 else "ok"}]}))
+
+        with patch.object(self.sheets, "run", judged):
+            self.wait(self.client.post(f"{self.url}/body/draw", json={"tries": 2, "seed": 40}))
+        got = self.client.get(f"{self.url}/body/runs/{self.row('body')['runs'][0]['id']}").json()["orders"][0]
+        self.assertEqual((got["seed"], [t["person"] for t in got["attempts"]], got["sent"][0]["label"]), (41, ["lost", "ok"], "Her"))
 
     def test_a_clothed_body_sheet_fails_bare_check_and_cannot_be_accepted(self) -> None:
         self.colours = ["bare", "bare"]
@@ -315,12 +454,50 @@ class SheetStudioTests(unittest.TestCase):
         with self.assertRaises(Stopped):
             card_is_free(lambda: True, said.append, lambda: True, pause=0)
 
+    def test_a_bare_sheet_gets_a_dressed_twin_that_is_only_looked_at(self) -> None:
+        run = self.finish("body")
+        url = f"{self.url}/body/runs/{run}"
+        self.assertTrue(self.client.get(url).json()["wants_grey"])
+        self.assertEqual(self.row("body")["runs"][0]["grey"], "")
+        self.colours = ["bad", "good"]  # the first drawing leaves something bare and is drawn again
+        self.assertIn("ready", self.wait(self.client.post(f"{url}/grey"))["progress_detail"])
+        self.assertEqual(self.greys, ["shown", "told"])  # the clothing on clay figures first, then words alone
+        rec = self.client.get(url).json()
+        self.assertEqual((rec["orders"][0]["grey"]["ok"], rec["wants_grey"], rec["orders"][0]["picture"]), (True, False, "sheet.png"))
+        self.assertTrue(self.row("body")["runs"][0]["grey"].endswith("sheet_grey_look.jpg"))
+        self.assertEqual(self.drawn[-1]["references"], [{"path": str(self.sheets.folder(self.id, "body", run) / "sheet.png")}])
+        self.colours = ["bad", "bad"]  # a twin that does not come out is not shown
+        self.assertIn("again", self.wait(self.client.post(f"{url}/grey"))["progress_detail"])
+        self.assertEqual(self.client.get(url).json()["orders"][0]["grey"]["look"], "")
+        self.finish("hair")
+        self.assertNotIn("grey", str(self.given))  # no later sheet is drawn from it
+        self.assertEqual(self.client.post(f"{self.url}/hair/runs/{self.row('hair')['accepted']}/grey").status_code, 409)
+
     def test_everything_at_once(self) -> None:
         self.assertEqual(self.wait(self.client.post(f"{self.url}/draw-all", json={"tries": 2}))["status"], "done")
         over = self.client.get(self.url).json()["sheets"]
         self.assertTrue(all(s["accepted"] and not s["stale"] for s in over))
-        self.assertEqual([bool((s["runs"][0]["maps"] or {}).get("ok")) for s in over], [True, False, True])
+        self.assertEqual([bool((s["runs"][0]["maps"] or {}).get("ok")) for s in over], [True, False, False])  # pores are read by the skin itself, hair by the hair
+        self.assertEqual([bool(s["runs"][0]["grey"]) for s in over], [True, False, False])
         self.assertEqual(self.client.post(f"{self.url}/draw-all").status_code, 409)
+
+    def test_everything_at_once_makes_a_grey_version_that_did_not_come_out_again(self) -> None:
+        self.colours = ["good", "good", *["bad"] * 2]  # draft and full size of the first sheet; then its grey twin twice
+        self.wait(self.client.post(f"{self.url}/draw-all", json={"tries": 2}))
+        first = self.row("body")["runs"][0]
+        self.assertEqual((first["grey"], len(self.row("body")["runs"])), ("", 2))
+        drawn = len(self.drawn)
+        self.assertEqual(self.wait(self.client.post(f"{self.url}/draw-all", json={"tries": 2}))["status"], "done")
+        self.assertEqual((bool(self.row("body")["runs"][0]["grey"]), len(self.drawn) - drawn), (True, 1), "only the grey version, no new sheet")
+        self.assertEqual(self.client.post(f"{self.url}/draw-all").status_code, 409)
+
+    def test_everything_at_once_leaves_one_sheet_open_and_goes_on(self) -> None:
+        self.colours = ["good", "good", "good", "bad", "bad"]  # draft, full size and grey twin of the first sheet; then no draft of the hair passes
+        got = self.wait(self.client.post(f"{self.url}/draw-all", json={"tries": 2}))
+        self.assertEqual(got["status"], "error")
+        self.assertIn("Everything else is done", got["errors"][0])
+        self.assertIn("Hair", got["errors"][0])
+        self.assertEqual([bool(self.row(s)["accepted"]) for s in ("body", "hair", "skin")], [True, False, True])
 
     def test_everything_at_once_stops_at_what_does_not_pass_and_at_the_limit(self) -> None:
         self.colours = ["good", "bad", "bad"]
@@ -335,6 +512,25 @@ class SheetStudioTests(unittest.TestCase):
         self.map_ok = False
         got = self.wait(self.client.post(f"{self.url}/draw-all"))
         self.assertIn("normals", got["errors"][0])
+
+
+class StepTests(unittest.TestCase):
+    def test_a_step_outlives_the_studio_and_is_not_begun_twice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            top = Path(tmp)
+            (top / "turn.py").write_text(f"import time\nopen({str(top / 'begun')!r}, 'a').write('x')\nprint('[maps] first', flush=True)\ntime.sleep(2.5)\nprint('[maps] second', flush=True)\n")
+            studio = ("import sys; from pathlib import Path; from thrum_pipeline.playground import sheet_studio as S\n"
+                      f"S.TURN, S.STEPS = Path({str(top / 'turn.py')!r}), Path({str(top / 'steps')!r})\n"
+                      "S.run_program(['maps', 'a', 'b', 'mac'], lambda s: print(s, flush=True))")
+            first = sp.Popen([sys.executable, "-c", studio], cwd=ROOT, stdout=sp.PIPE, text=True)
+            self.assertEqual(first.stdout.readline().strip(), "First")
+            first.kill()
+            first.wait()
+            first.stdout.close()
+            second = sp.run([sys.executable, "-c", studio], cwd=ROOT, capture_output=True, text=True, timeout=30)
+            self.assertEqual((second.returncode, second.stdout.split()), (0, ["First", "Second"]), second.stderr)
+            self.assertEqual((top / "begun").read_text(), "x")
+            self.assertEqual(list((top / "steps").iterdir()), [])
 
 
 if __name__ == "__main__":

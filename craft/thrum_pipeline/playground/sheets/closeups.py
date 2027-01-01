@@ -133,7 +133,7 @@ def face_orders(size: str, seed: int, inputs: dict, folder: Path) -> list[Order]
 
 # ---- 5: calm and eleven feelings
 
-FEEL = (("neutral", "calm", "stays exactly as it is in <Picture 1>, the face at rest"),
+FEEL = (("neutral", "calm", "calm and serious, the face at rest exactly as in <Picture 1>, no smile at all, lips closed"),
         ("smile_soft", "soft smile", "smiling softly, both corners of the mouth drawn back and up, lips closed, cheeks lifted a little"),
         ("smile_teeth", "smile with teeth", "smiling broadly, lips parted so that the upper teeth show along their width, cheeks raised, small creases beside the eyes"),
         ("laugh", "laugh", "laughing, jaw dropped, corners far back and up, upper teeth seen, cheeks bunched high, eyes nearly shut"),
@@ -146,10 +146,10 @@ FEEL = (("neutral", "calm", "stays exactly as it is in <Picture 1>, the face at 
         ("smirk", "smirk", "smirking, only the left corner of her mouth pulled back and up, lips closed"),
         ("pucker", "kiss", "with the lips pushed forward and gathered into a small closed kiss"))
 
+PLACES = [f"{row} row, {place} head" for row in ("First", "Second", "Third") for place in ("first", "second", "third", "fourth")]
 EXPRESSIONS = ("<Picture 1> is a sheet that shows the same photograph of the head of <Subject 1>, shaved bald, twelve times. <Picture 2> is the head of <Subject 1>, larger.\n"
-               "The target image is the same sheet with twelve photographs of one sitting: every head in the same place, at the same size, straight from the front, in the same light. "
-               "The first head of the first row {0}. In the others only the face moves. In the rest of the first row, from left to right, she is {1}; {2}; {3}. In the second row she is {4}; {5}; {6}; {7}. In the third row she is {8}; {9}; {10}; {11}. "
-               "In all of them she looks into the lens. Plain white background.")
+               "The target image is the same sheet with twelve photographs of one sitting: every head in the same place, at the same size, straight from the front, in the same light. Only the face moves, and it is a different one every time.\n"
+               + "".join(f"{p}: {{{k}}}.\n" for k, p in enumerate(PLACES)) + "In all of them she looks into the lens. Plain white background.")
 
 
 def expressions_orders(size: str, seed: int, inputs: dict, folder: Path) -> list[Order]:
@@ -167,59 +167,12 @@ def expressions_orders(size: str, seed: int, inputs: dict, folder: Path) -> list
         {"label": "her head", "path": str(head), "why": "her head, cut out of the locked picture: her face, large"}], {**LCM, "clay": clay}, [f for f, _, _ in out])]
 
 
-# ---- 6: the skin, with its freckles and without
+# ---- 7: the hair
 
 SHARPER = ("<Picture 1> is a soft photograph, without fine detail, of <Subject 1>: {what}.\n"
            "The target image is the very same photograph in perfect focus and at very high resolution: a single sharp unretouched colour photograph, taken at the same instant from the same camera and framed exactly as <Picture 1>. "
            "The outline, every proportion and feature, the light, and the place and size of everything in the frame are exactly those of <Picture 1>.{but} "
            "Taken by an experienced photographer on a medium-format camera with a 120 mm macro lens at f/16, everything in sharp focus from edge to edge, straight from the camera and not retouched. Natural colour, plain white background.")
-CLEAR = " Only the freckles, the moles and the spots are gone: the skin is clear and of one even colour."
-SKIN_FACE = (("front", "face", "the face, seen straight from the front"), ("front_left", "face, from the front and her left", "the face, seen from the front and her left"),
-             ("front_right", "face, from the front and her right", "the face, seen from the front and her right"))
-LIMB = {"arms": (("upper_arm", "lower_arm"), "the arms, each cut out alone: from left to right the left arm from the front and from behind, the right arm from the front and from behind"),
-        "legs": (("upper_leg", "lower_leg"), "the legs, each cut out alone: from left to right the left leg from the front and from behind, the right leg from the front and from behind")}
-
-
-def skin_orders(size: str, seed: int, inputs: dict, folder: Path) -> list[Order]:
-    c = C.clay(inputs.get("figure"), inputs.get("frame"))
-    a = Accepted(inputs["body"]["body"])
-    out = []
-    mid = np.array([0, float(c.v[:, 1].max()) - .118, .02])
-    for id_, label, what in SKIN_FACE:
-        s = BASE / 236
-        aside = {"front": 0, "front_left": 12, "front_right": -12}[id_]
-        f = Field(f"skin_{id_}", label, "skin", 0, 0, BASE, BASE, 1 / s, TURN[id_], 0, 0, BASE / 2 + aside * s, 114 * s, tuple(mid.tolist()))
-        clay = pasted(a, c, [(f, f"head_{id_}", a.spot(f"head_{id_}", mid))], BASE, BASE, folder, f.id, inputs)
-        for name, but, more in ((f.id, "", ""), (f"{f.id}_clear", CLEAR, ", without freckles")):
-            cut = {**clay, "cut_from": {name: clay["cut_from"][f.id]}}
-            out.append(Order("skin", name, 0, 0, seed, SHARPER.format(what=what, but=but), [
-                {"label": "layout", "path": clay["layout"], "why": "the same view, cut out of the accepted sheet without hair and enlarged"}], {**LCM, "clay": cut}, [Field(**{**f.__dict__, "id": name, "label": label + more})]))
-    for name, (parts, what) in LIMB.items():  # hands and feet have a sheet of their own
-        F, V = [], []
-        for k, (side, seen) in enumerate((s, v) for s in ("left", "right") for v in ("front", "back")):
-            only = tuple(f"{side}_{p}" for p in parts)
-            p = c.v[np.isin(c.part, [IS[n] for n in only])]
-            yaw = 0 if seen == "front" else 180
-            right, up, toward = C.axes(yaw, 0)
-            x, y = p @ right, p @ up
-            low, high = (np.array([x[m].mean(), y[m].mean()]) for m in (y < np.quantile(y, .06), y > np.quantile(y, .94)))
-            roll = -float(np.degrees(np.arctan2(*(high - low))))  # the limb stands upright
-            r, u, _ = C.axes(yaw, 0, roll)
-            at = r * (np.ptp(p @ r) / 2 + (p @ r).min()) + u * (np.ptp(p @ u) / 2 + (p @ u).min()) + toward * float((p @ toward).mean())
-            V.append((side, seen, only, yaw, roll, at, np.ptp(p @ r) * 1040, np.ptp(p @ u) * 1040))
-        s = float(min(BASE / max(v[7] for v in V), BASE / 4 / max(v[6] for v in V)))
-        for k, (side, seen, only, yaw, roll, at, _, _) in enumerate(V):
-            f = Field(f"skin_{side}_{name[:-1]}_{seen}", f"{side} {name[:-1]}, from {'the front' if seen == 'front' else 'behind'}", "skin", BASE * k // 4 + 6, 6, BASE // 4 - 12, BASE - 12, 1 / s, yaw, 0, roll,
-                      BASE * (k + .5) / 4, BASE / 2, tuple(np.round(at, 6).tolist()), only)
-            F.append((f, f"body_{seen}", a.spot(f"body_{seen}", at)))
-        clay = pasted(a, c, F, BASE, BASE, folder, f"skin_{name}", inputs)
-        out.append(Order("skin", f"skin_{name}", 0, 0, seed, SHARPER.format(what=what, but=""), [
-            {"label": "layout", "path": clay["layout"], "why": "the limbs, each cut out of the accepted sheet and enlarged"}], {**LCM, "clay": clay}, [f for f, _, _ in F]))
-    return out
-
-
-# ---- 7: the hair
-
 HAIR_SIDES = (("front", "from the front"), ("left", "from her left"), ("back", "from behind"), ("right", "from her right"))
 
 

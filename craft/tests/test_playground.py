@@ -1214,6 +1214,137 @@ class PlaygroundTests(unittest.TestCase):
         promoted_gen = next(g for g in proj_after["generations"] if g["id"] == j_pure["generated_ids"][0])
         self.assertEqual(promoted_gen["drawn_with"], [])
 
+    def test_grey_versions_in_the_background_do_not_fail_over_and_over(self) -> None:
+        from unittest.mock import patch
+        from thrum_pipeline.playground.providers import PROVIDERS, ProviderError
+
+        proj = self.store.create("Backfill Loss", preset_id="blank_slate")
+        job = self.client.post(f"/api/projects/{proj.id}/generate", json={
+            "stage": "explore", "framing": "full_body", "views": ["front"], "count": 2, "quality_tier": "draft", "provider_id": "mock_studio",
+            "coverage_mode": "unobstructed_anatomy", "include_studio_wear": False, "dual_grey_and_nude": False}).json()["job"]
+        self._wait_job(job["id"])
+        tried: list[str] = []
+
+        def studio_runs(problem: Exception) -> int:
+            """A studio that is open for a second, with a card that fails like this: how often it asked it."""
+            tried.clear()
+            with patch.object(PROVIDERS["mock_studio"], "generate", side_effect=lambda job_in, cfg: (tried.append("asked"), (_ for _ in ()).throw(problem))):
+                create_app(store=self.store, auto_grey_backfill=True, grey_poll_seconds=0.02)
+                time.sleep(1.2)
+            return len(tried)
+
+        noted = Path(self.store.root) / "_grey_failed.json"
+        self.assertEqual(studio_runs(ProviderError("Lost connection", code="connection_lost")), 1, "the next one would fail just the same, so it waits")
+        self.assertFalse(noted.is_file(), "nothing is wrong with the picture")
+        self.assertEqual(studio_runs(RuntimeError("no five photographs")), 2, "each once")
+        self.assertEqual(len(json.loads(noted.read_text())), 2)
+        self.assertEqual(studio_runs(RuntimeError("no five photographs")), 0, "a studio that starts again does not pay for them again")
+
+    def test_idle_grey_backfill_and_bare_priority(self) -> None:
+        import threading
+        from unittest.mock import patch
+        from thrum_pipeline.playground.providers import PROVIDERS
+
+        # 1. Create a character with 2 bare rolls and no grey partners yet (using default offline app)
+        proj = self.store.create("Backfill Hero", preset_id="blank_slate")
+        r_bare = self.client.post(
+            f"/api/projects/{proj.id}/generate",
+            json={
+                "stage": "explore",
+                "framing": "full_body",
+                "views": ["front"],
+                "count": 2,
+                "quality_tier": "draft",
+                "provider_id": "mock_studio",
+                "coverage_mode": "unobstructed_anatomy",
+                "include_studio_wear": False,
+                "dual_grey_and_nude": False,
+            },
+        )
+        self.assertEqual(r_bare.status_code, 200)
+        j_bare = self._wait_job(r_bare.json()["job"]["id"])
+        self.assertEqual(j_bare["status"], "done")
+        self.assertEqual(len(j_bare["generated_ids"]), 2)
+
+        # 2. Boot a studio instance with auto_grey_backfill=True and gate the first grey render
+        mock_prov = PROVIDERS["mock_studio"]
+        orig_generate = mock_prov.generate
+        first_grey_started = threading.Event()
+        release_first_grey = threading.Event()
+        call_order: list[str] = []
+
+        def gated_generate(job_in, cfg):
+            call_order.append(job_in.coverage_mode)
+            if len(call_order) == 1:
+                first_grey_started.set()
+                release_first_grey.wait(timeout=10.0)
+            return orig_generate(job_in, cfg)
+
+        with patch.object(mock_prov, "generate", side_effect=gated_generate):
+            app2 = create_app(store=self.store, auto_grey_backfill=True, grey_poll_seconds=0.05)
+            client2 = TestClient(app2)
+
+            # Immediately starts 1 grey backfill job on idle/mount
+            self.assertTrue(first_grey_started.wait(timeout=5.0), "Expected idle grey backfill to start automatically")
+            jobs_before = client2.get("/api/jobs").json()
+            running = [j for j in jobs_before["jobs"] if j["status"] == "running"]
+            self.assertEqual(len(running), 1)
+            self.assertTrue(running[0].get("background"))
+            bg_job_id = running[0]["id"]
+            queued_before = [j for j in jobs_before["jobs"] if j["status"] == "queued"]
+            self.assertEqual(queued_before, [])
+
+            # 3. Submit a new bare roll while grey #1 is mid-render: must NOT cancel grey #1, and must queue at position #1 (2nd overall)
+            r_new_bare = client2.post(
+                f"/api/projects/{proj.id}/generate",
+                json={
+                    "stage": "explore",
+                    "framing": "full_body",
+                    "views": ["front"],
+                    "count": 1,
+                    "quality_tier": "draft",
+                    "provider_id": "mock_studio",
+                    "coverage_mode": "unobstructed_anatomy",
+                    "include_studio_wear": False,
+                    "dual_grey_and_nude": False,
+                },
+            )
+            self.assertEqual(r_new_bare.status_code, 200)
+            new_bare_job = r_new_bare.json()["job"]
+            self.assertEqual(new_bare_job["queue_position"], 1)
+
+            # Running grey job is still running (not cancelled)
+            bg_snap = client2.get(f"/api/jobs/{bg_job_id}").json()["job"]
+            self.assertEqual(bg_snap["status"], "running")
+
+            # 4. Release the gate and wait until all 3 bare rolls have matching grey partners
+            release_first_grey.set()
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                p_data = client2.get(f"/api/projects/{proj.id}").json()
+                bare_gens = [g for g in p_data["generations"] if g["coverage_mode"] == "unobstructed_anatomy"]
+                grey_gens = [g for g in p_data["generations"] if g["coverage_mode"] == "minimal_neutral_cover"]
+                if len(bare_gens) == 3 and len(grey_gens) == 3:
+                    break
+                time.sleep(0.05)
+
+            p_final = client2.get(f"/api/projects/{proj.id}").json()
+            bare_gens = [g for g in p_final["generations"] if g["coverage_mode"] == "unobstructed_anatomy"]
+            grey_gens = [g for g in p_final["generations"] if g["coverage_mode"] == "minimal_neutral_cover"]
+            self.assertEqual(len(bare_gens), 3)
+            self.assertEqual(len(grey_gens), 3)
+            # Every bare roll has a matching grey partner via pair_id
+            bare_pair_ids = {g["pair_id"] for g in bare_gens}
+            grey_pair_ids = {g["pair_id"] for g in grey_gens}
+            self.assertEqual(bare_pair_ids, grey_pair_ids)
+            self.assertNotIn(None, bare_pair_ids)
+
+            # Execution order: grey #1 (already running) -> new bare (priority!) -> grey #2 -> grey #3
+            self.assertEqual(
+                call_order,
+                ["minimal_neutral_cover", "unobstructed_anatomy", "minimal_neutral_cover", "minimal_neutral_cover"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

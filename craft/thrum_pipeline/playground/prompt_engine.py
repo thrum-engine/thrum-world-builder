@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import casting_sheet, sheet_casting
 from .models import (
     COVERAGE_MODES,
     POSE_PRESETS,
@@ -336,11 +337,13 @@ def _h3_natural_subject_prose(
     view_id: str = "front",
     layer: str | None = None,
     coverage_mode: str | None = None,
+    all_sides: bool = False,
 ) -> str:
     """Turn freeform prompt and/or angle-and-layer-scoped DNA fields into natural photographic prose."""
     scoped = scope_dna_traits(eff_dna, view_id=view_id, layer=layer, coverage_mode=coverage_mode)
     if _matches_default_front_trait_assembly(user_prompt, eff_dna) and scoped["has_structured_traits"]:
-        return scoped["prose"]
+        back = _clean_h3_text(eff_dna.back_profile, view_id=view_id).strip(" ,;.") if all_sides else ""
+        return ", ".join(p for p in (scoped["prose"], back) if p)
 
     up = _clean_h3_text(user_prompt, view_id=view_id).strip(" ,;.")
     if layer == "bald_sculpt" and up:
@@ -350,7 +353,7 @@ def _h3_natural_subject_prose(
             up,
             flags=re.I,
         ).strip(" ,;.")
-    if view_id in _SIDE_OR_REAR_VIEWS and eff_dna.back_profile.strip():
+    if (all_sides or view_id in _SIDE_OR_REAR_VIEWS) and eff_dna.back_profile.strip():
         bp = _clean_h3_text(eff_dna.back_profile, view_id=view_id).strip(" ,;.")
         if bp and bp.lower() not in up.lower():
             up = f"{up}, {bp}".strip(" ,;.") if up else bp
@@ -393,8 +396,8 @@ def _h3_casting_optics_and_lighting(eff_dna: CharacterDNA, *, framing: str, styl
     )
 
 
-def _h3_optics_and_lighting(eff_dna: CharacterDNA, *, framing: str, view_id: str = "front") -> str:
-    """Build natural camera optics and light-response clauses proven to avoid plastic CGI skin in H3."""
+def _h3_optics_and_lighting(eff_dna: CharacterDNA, *, framing: str, view_id: str = "front", even: bool = False) -> str:
+    """Build natural camera optics and light-response clauses proven to avoid plastic CGI skin in H3. `even`: the light and the ground of a casting picture for the sheets."""
     custom_light = eff_dna.lighting.strip()
     is_legacy_light = (not custom_light) or any(m in custom_light.lower() for m in _LEGACY_FLAT_LIGHTING_MARKERS)
     custom_bg = eff_dna.background.strip()
@@ -441,7 +444,11 @@ def _h3_optics_and_lighting(eff_dna: CharacterDNA, *, framing: str, view_id: str
             else _clean_h3_text(custom_bg)
         )
 
-    if is_legacy_light:
+    if even:
+        lighting = sheet_casting.glow(eff_dna.frame, view_id)
+        if view_id not in ("above", "below"):  # those two have a plain white ground of their own
+            contact = sheet_casting.GROUND.split(", no lettering")[0]
+    elif is_legacy_light:
         if view_id in ("back", "back_west", "back_east"):
             lighting = (
                 "Soft diffused neutral studio daylight from large off-camera scrims with balanced white-wall bounce "
@@ -580,6 +587,7 @@ def compile_prompt(
     reference_bindings: list[ReferenceBinding] | None = None,
     supports_native_negative: bool = False,
     include_studio_wear: bool | None = None,
+    style_preset: str | None = None,
 ) -> CompiledPrompt:
     """Compile a prompt-first instruction tailored for the stage, view, and target provider.
 
@@ -587,6 +595,9 @@ def compile_prompt(
     any optional persistent Character Variables or active Look overrides automatically.
     """
     provider = provider_id or project.active_provider
+    five = framing == casting_sheet.FRAMING and view_id == "front" and stage in ("explore", "confirm")  # a picture with five photographs: every side of the character shows
+    if five:
+        style_preset = sheet_casting.PRESET
     pose = pose_preset or ("portrait_bust" if framing == "portrait" else project.active_pose)
     cov = coverage_mode or (project.active_coverage if stage == "turnaround" else "clothed_turnaround")
     warnings: list[str] = []
@@ -789,10 +800,11 @@ def compile_prompt(
         body_text = f"{ref_prefix}\n\n{core}".strip() if ref_prefix else core
     else:
         # Stages: explore | confirm — Prompt-first! Your prompt leads, optional Variables & studio framing support it.
-        style_preset = getattr(project, "style_preset", "photoreal") or "photoreal"
+        style_preset = style_preset or getattr(project, "style_preset", "photoreal") or "photoreal"
+        for_sheets = style_preset == sheet_casting.PRESET
         use_grey_wear = project.default_studio_wear if include_studio_wear is None else bool(include_studio_wear)
         studio_garment_clause = ""
-        if framing == "full_body":
+        if framing != "portrait":
             if coverage_mode == "unobstructed_anatomy":
                 studio_garment_clause = (
                     "Bare unobstructed natural skin across the entire body with bare feet, zero clothing or jewelry."
@@ -807,7 +819,9 @@ def compile_prompt(
                 )
                 if not has_explicit_wardrobe:
                     studio_garment_clause = (
-                        f"{default_studio_wear_phrase(eff_dna.frame).capitalize()}."
+                        sheet_casting.wear(eff_dna.frame)
+                        if for_sheets
+                        else f"{default_studio_wear_phrase(eff_dna.frame).capitalize()}."
                         if is_h3
                         else f"Studio wardrobe: {default_studio_wear_phrase(eff_dna.frame)}."
                     )
@@ -819,12 +833,14 @@ def compile_prompt(
                 view_id=view_id,
                 layer=layer,
                 coverage_mode=coverage_mode,
+                all_sides=five,
             )
             has_ref_subject = any(b.role != "pose_guide" for b in bindings)
+            kind = "photographs" if five else "photograph"
             subject_lead = (
-                f"Unretouched colour studio casting photograph of <Subject 1>, {subject_prose}."
+                f"Unretouched colour studio casting {kind} of <Subject 1>, {subject_prose}."
                 if has_ref_subject
-                else f"Unretouched colour studio casting photograph of {subject_prose}."
+                else f"Unretouched colour studio casting {kind} of {subject_prose}."
             )
             outfit_line = ""
             if layer == "bald_sculpt":
@@ -837,7 +853,9 @@ def compile_prompt(
             elif studio_garment_clause:
                 outfit_line = studio_garment_clause
             has_pose_guide = any(b.role == "pose_guide" for b in bindings)
-            if framing == "portrait":
+            if five:
+                pose_line = casting_sheet.layout(eff_dna.frame)
+            elif framing == "portrait":
                 pose_line = "Front-facing head-and-shoulders casting portrait, looking directly at the lens, head level and centered, calm natural expression."
             elif view_id != "front":
                 angle_brief_h3 = re.sub(r"\bexact orthographic\b", "straight-on full-length", view_spec.h3_angle_brief, flags=re.I)
@@ -847,8 +865,12 @@ def compile_prompt(
             else:
                 pose_line = f"Full-length head-to-toe studio casting photograph, {variables['pose']}, head level, calm neutral expression."
             optics_clause = (
-                _h3_optics_and_lighting(eff_dna, framing=framing, view_id=view_id)
+                casting_sheet.optics(eff_dna.frame)
+                if five
+                else _h3_optics_and_lighting(eff_dna, framing=framing, view_id=view_id, even=for_sheets)
                 if view_id != "front"
+                else sheet_casting.light(eff_dna.frame, framing)
+                if for_sheets
                 else _h3_casting_optics_and_lighting(eff_dna, framing=framing, style_preset=style_preset)
             )
             core = _join_nonempty(
@@ -863,7 +885,9 @@ def compile_prompt(
             scoped_info = scope_dna_traits(eff_dna, view_id=view_id, layer=layer, coverage_mode=coverage_mode)
             angle_line = f"Camera angle: {view_spec.nano_angle_brief}" if view_id != "front" else ""
             frame_clause = (
-                "Front-facing head and tops of shoulders casting portrait, 105mm portrait lens, looking straight at camera, head level and centered, calm neutral expression."
+                casting_sheet.layout(eff_dna.frame)
+                if five
+                else "Front-facing head and tops of shoulders casting portrait, 105mm portrait lens, looking straight at camera, head level and centered, calm neutral expression."
                 if framing == "portrait"
                 else _join_nonempty(
                     f"Full-length head-to-toe studio photograph, single figure with clean margin around head and feet. Pose: {variables['pose']}.",
@@ -888,7 +912,7 @@ def compile_prompt(
                 lead_prompt,
                 optional_traits,
                 frame_clause,
-                studio_clauses,
+                casting_sheet.optics(eff_dna.frame) if five else sheet_casting.light(eff_dna.frame, framing) if for_sheets and view_id == "front" else studio_clauses,
                 sep="\n\n",
             )
             ref_prefix = _format_ref_bindings_nano(bindings)
