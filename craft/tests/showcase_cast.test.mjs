@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {selectActor,displayName,portraits,available,readyChapters,optionsFor} from '../web/lab/showcase/cast.js'
+import {selectActor,displayName,openingPortrait,portraits,available,readyChapters,optionsFor} from '../web/lab/showcase/cast.js'
 import {chapters} from '../web/lab/showcase/chapters.js'
 import {stepsFor} from '../web/lab/showcase/tour.js'
 
@@ -12,6 +12,21 @@ test('an explicit build never falls back to another person, and version selectio
   assert.equal(selectActor([]),undefined)
   casts[0].featured=true
   assert.equal(selectActor(casts).id,'one-two-v3')
+})
+
+test('the first decoded picture chooses the opening view, never an absent portrait',async t=>{
+  const choices=[{id:'cast'},{id:'front'},{id:'side'}],tried=[]
+  const warn=t.mock.method(console,'warn',()=>{})
+  const found=await openingPortrait(choices,async id=>{
+    tried.push(id)
+    if(id==='cast')throw new Error('not decoded')
+  })
+  assert.deepEqual(tried,['cast','front'])
+  assert.deepEqual(found,[{id:'front'},{id:'side'}])
+  assert.equal(choices.length,3)
+  assert.equal(warn.mock.callCount(),1)
+  assert.deepEqual(await openingPortrait(choices,async()=>{throw new Error('missing')}),[])
+  assert.deepEqual(await openingPortrait([],()=>assert.fail()),[])
 })
 
 test('the front is first with either portrait naming scheme, and no unrelated sheet is included',()=>{

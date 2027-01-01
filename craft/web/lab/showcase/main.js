@@ -9,7 +9,7 @@ import {Features,TOPICS} from '../features.js'
 import {Play} from '../play.js'
 import {cast,guessTier,makeRenderer,openStage} from '../stage.js'
 import {chapters} from './chapters.js'
-import {available,displayName,family,optionsFor,portraits,readyChapters,selectActor} from './cast.js'
+import {available,displayName,family,openingPortrait,optionsFor,portraits,readyChapters,selectActor} from './cast.js'
 import {Fineness} from './fineness.js'
 import {Hand} from './hand.js'
 import {Layers} from './layers.js'
@@ -45,7 +45,7 @@ const loading='Loading '+name
 const home=`/actors/${person.id}/`,book=await fetch(home+'targets.json').then(r=>r.ok?r.json():{}).catch(()=>({}))
 const PORTRAITS=portraits(person.id,book)
 const photograph=new Photograph({root:el('photo'),line:el('line'),live:canvas,home,book})
-const FIRST=PORTRAITS[0]?.id
+let FIRST=PORTRAITS[0]?.id
 
 let side={},view=null
 function resize(){
@@ -155,9 +155,12 @@ if(tier==='phone'&&!params.has('tier')){
   resize();addEventListener('resize',resize)
   el('say').textContent=FIRST?'These reference photographs were generated for '+name+'. Open this page on a computer to see the live model.':'Open this page on a computer to see the live model.'
   const row=make('div',{className:'pictures'}),show=async id=>{for(const b of row.children)b.setAttribute('aria-pressed',b.name===id);await photograph.put(id);photograph.show(true)}
-  row.append(...PORTRAITS.map(o=>make('button',{type:'button',name:o.id,onclick:()=>show(o.id)},make('img',{src:photograph.url(o.id),alt:''}),o.name)))
+  p.portraits=await openingPortrait(PORTRAITS,id=>photograph.put(id))
+  FIRST=p.portraits[0]?.id
+  row.append(...p.portraits.map(o=>make('button',{type:'button',name:o.id,onclick:()=>show(o.id)},make('img',{src:photograph.url(o.id),alt:''}),o.name)))
   el('options').append(row)
-  if(FIRST)await show(FIRST).catch(()=>{})
+  if(FIRST){photograph.show(true);row.firstElementChild.setAttribute('aria-pressed','true')}
+  else el('say').textContent='No photographs are available. Open this page on a computer to see the live model.'
   window.showcase={still:true,photograph,list:[],errors:[],ready:Promise.resolve()}
   await new Promise(()=>{}) // and that is all there is
 }
@@ -180,7 +183,10 @@ const cost=p.cost=new Fineness(renderer,features,()=>view.flying||!!p.part('spee
 cost.hold=true
 resize()
 addEventListener('resize',resize)
-if(FIRST)await photograph.put(FIRST).then(()=>photograph.show(true)).catch(()=>{})
+p.portraits=await openingPortrait(PORTRAITS,id=>photograph.put(id))
+FIRST=p.portraits[0]?.id
+if(FIRST)photograph.show(true)
+else el('say').textContent=loading+'…'
 
 // ---- her
 const WORDS={motion:'movement',skin:'skin',eyes:'eyes',mouth:'mouth',softbody:'soft tissue',clothing:'clothes',hair:'hair',living:'blood',presence:'attention',speech:'voice',expressions:'feelings'}

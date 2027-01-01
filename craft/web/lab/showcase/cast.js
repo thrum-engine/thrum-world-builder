@@ -26,6 +26,20 @@ export function portraits(id,book){
   })
 }
 
+// A target can be indexed before its picture arrives. Never give the
+// viewer a framing until the matching image has actually decoded.
+export async function openingPortrait(choices,put){
+  for(const [i,{id}] of choices.entries()){
+    try{
+      await put(id)
+      return choices.slice(i)
+    }catch(error){
+      console.warn('Could not open the portrait '+id,error)
+    }
+  }
+  return []
+}
+
 // Some builds have a rig and a base layer before they have a voice, clothes or a facial performance.
 // Skip only a known absence. A network fault, a refused HEAD or a corrupt file must still reach Features.
 export async function available(id,topics,request=fetch){
