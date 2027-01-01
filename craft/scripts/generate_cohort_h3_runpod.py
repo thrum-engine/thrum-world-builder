@@ -67,7 +67,7 @@ from thrum_pipeline.playground.runpod_client import (
     pod_lifecycle_action,
     reset_h3_vram,
     start_h3_bootstrap,
-    update_pod_lease,
+    stop_behind,
 )
 from thrum_pipeline.playground.storage import PlaygroundStore, project_dir
 
@@ -1140,7 +1140,7 @@ def main() -> None:
             cur_pid = str(pod_state.get("pod_id") or "")
             if cur_pid and (time.monotonic() - float(pod_state.get("last_lease_refresh", 0.0))) >= 25.0 * 60.0:
                 try:
-                    update_pod_lease(cur_pid, 120)
+                    stop_behind({"id": cur_pid}, time.time() + 120 * 60)
                     pod_state["last_lease_refresh"] = time.monotonic()
                     print(f"[RunPod Lease] Refreshed server-side stopAt on {cur_pid} (+120m)", flush=True)
                 except Exception as exc:

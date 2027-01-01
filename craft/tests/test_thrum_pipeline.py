@@ -66,7 +66,7 @@ class TestImportBoundary(unittest.TestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     names = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:  # `from .anatomy` is a module of the package itself
                     names = [node.module]
                 else:
                     continue
