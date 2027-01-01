@@ -330,6 +330,17 @@ def light(rgb: np.ndarray, r: dict) -> list:
     return out
 
 
+def portraits(inputs: list[Path]) -> list[Path]:
+    """The casting crop takes precedence over any higher resolution redraw."""
+    masters = {f for p in inputs for f in (p.glob("*_cast.png") if p.is_dir() else [p])
+               if f.name.endswith("_cast.png")}
+    if len(masters) > 1:
+        raise ValueError("Choose one casting portrait to fit the lips")
+    if masters:
+        return list(masters)
+    return [f for p in inputs for f in ([f for c in CLOSED for f in sorted(p.glob(c))] if p.is_dir() else [p])]
+
+
 def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("person")
@@ -338,10 +349,12 @@ def main() -> None:
     ask.add_argument("--out", type=Path, default=ROOT / "workspace/studies/mouth/real")
     a = ask.parse_args()
     best = None
-    for f in [g for p in a.pictures for g in ([q for c in CLOSED for q in sorted(p.glob(c))] if p.is_dir() else [p])]:
+    for f in portraits(a.pictures):
         got = (*mouth_of(f), f)
         print(f.name, got[2]["mouth_px"], "pixels across the mouth")
         best = got if best is None or got[1] > best[1] else best
+    if best is None:
+        raise ValueError("Expected a casting or closed-mouth portrait")
     rgb, mm, where, picture = best
     ends = where.pop("ends")
     r = read(rgb, mm, where.pop("red"))

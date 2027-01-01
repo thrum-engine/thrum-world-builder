@@ -135,7 +135,7 @@ STEPS = (
          ("{L}/eyes/{id}/lids.bin", "{L}/eyes/{id}", "{L}/hair/{id}/face.bin", "{L}/hair/{id}/face.json"), (HERE + "eyes_make {id}",), 6),
     Step("hair", ("actor", "skin"), (*BODY, "{P}/master/head.png", "{P}/master/dressed_full.png", "{P}/master/second/face.png", "{P}/head/index.json", "{P}/head/hair_*.png", "workspace/playground/cohort_{pictures}/project.json", "{L}/skin/{id}/skin.json"),
          ("{L}/hair/{id}/hair.bin", "{L}/hair/{id}/hair.json"), (HERE + "hair {id}",), 6),
-    Step("mouth", ("actor",), ("{A}/character.glb", "{V}/surface.npz", "{P}/{pictures}_bared_*_half.png", "{P}/{pictures}_open_*_half.png"), ("{L}/mouth/{id}", "workspace/studies/mouth/real/{id}/joint.npz"),
+    Step("mouth", ("actor",), ("{A}/character.glb", "{V}/surface.npz", "{P}/{pictures}_bared_*_half.png", "{P}/{pictures}_open_*_half.png", "{P}/*_cast.png", "thrum_pipeline/sculpt/joint/mouth_lips.py"), ("{L}/mouth/{id}", "workspace/studies/mouth/real/{id}/joint.npz"),
          (HERE + "mouth_fit {id}={ws}/{tag}", HERE + "mouth_moods {id}={ws}/{tag}", HERE + "mouth_lips {id} {P}", HERE + "mouth_data {id}={ws}/{tag}:workspace/studies/mouth/real/{id}/joint.npz"), 4),
     Step("motion", ("actor", "expressions"), ("workspace/studies/motion/{performer}/*.mp4", "workspace/studies/motion/films.json#{performer}",
          "workspace/studies/motion/{performer}/*.json", "workspace/studies/motion/{performer}/*.performance.npz", *BODY,
@@ -470,7 +470,11 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         frames = tuple(ref + "/{who}_" + mapping[s][k] + tail for s in record for k in record[s]["boxes"]
                        for tail in (".png", "_half.png"))
         neutral = "{P}/{who}_neutral.png"
-        portraits = (neutral + " --portrait " + neutral) if there(neutral.format(**w)) else ""
+        cast = "{P}/{pictures}_cast.png"
+        # A sharper redraw may be a different mouth. Use the same casting
+        # for the line, pigment boundary, creases, corners and brightness.
+        portraits = cast if there(cast.format(**w)) else " ".join(
+            [ref + "/{who}_neutral.png", *([neutral, "--portrait", neutral] if there(neutral.format(**w)) else [])])
         steps.extend([
             Step("performance pictures", (), (*inputs, source + "performance_refs.py"),
                  ("{reference}/observations.json", "{reference}/picks.json", *frames),
@@ -480,11 +484,11 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
                  source + "lips_in.py", source + "expression_library.py"),
                  ("{L}/expressions/{id}/face.bin", "{L}/expressions/{id}/face.json", "{L}/expressions/{id}/pictures"),
                  (HERE + "expressions build {W} --tag {tag} --name {id} --pictures " + ref,), 8),
-            Step("mouth", ("rig", "performance pictures"), (*BODY, *STAND, final, *frames, neutral, source + "mouth*.py", source + "lip_boundary.py", source + "teeth.py", source + "film.py"),
-                 (fitted + "/joint.npz", fitted + "/moods.json", fitted + "/lips.png", fitted + "/views.json"),
+            Step("mouth", ("rig", "performance pictures"), (*BODY, *STAND, final, *frames, neutral, cast, source + "mouth*.py", source + "lip_boundary.py", source + "teeth.py", source + "film.py"),
+                 (fitted + "/joint.npz", fitted + "/moods.json", fitted + "/lips.png", fitted + "/lips.json", fitted + "/views.json"),
                  (HERE + "mouth_fit {id}={ws}/{tag} --pictures {reference}",
                   HERE + "mouth_moods {id}={ws}/{tag} --pictures {reference}",
-                  HERE + "mouth_lips {id} " + ref + "/{who}_neutral.png " + portraits), 4),
+                  HERE + "mouth_lips {id} " + portraits), 4),
             Step("crowns", ("mouth",), (fitted + "/joint.npz", fitted + "/moods.json", fitted + "/lips.png",
                  fitted + "/lips.json", fitted + "/views.json", source + "dental_observations.py"),
                  (fitted + "/crowns.json", "{L}/mouth/{id}/fitted.bin", "{L}/mouth/{id}/fitted.json",

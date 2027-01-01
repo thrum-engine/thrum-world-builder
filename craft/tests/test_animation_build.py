@@ -14,6 +14,33 @@ from thrum_pipeline.sculpt.joint.mocap.verify import read_clip
 
 
 class Performances(HeadArchive, unittest.TestCase):
+    def test_animation_uses_the_locked_cast_even_when_another_crop_is_sharper(self):
+        from unittest.mock import patch
+        from thrum_pipeline.sculpt.joint import mouth_lips
+
+        with patch.object(person, "ROOT", self.root):
+            w = person.words(Path("workspace/joint/model"), "v3", "model-v3", "different-name", "")
+            folder = self.root/w["P"]
+            folder.mkdir(parents=True)
+            redrawn = folder/"model_neutral.png"
+            redrawn.touch()
+            def step():
+                return next(s for s in person.animation_steps(w, self.root) if s.name == "mouth")
+            self.assertIn("--portrait", step().run[-1])
+            self.assertEqual(mouth_lips.portraits([folder]), [redrawn])
+            master = folder/"different-name_cast.png"
+            master.touch()
+            command = step().run[-1].format(**w)
+            self.assertTrue(command.endswith(str(master.relative_to(self.root))))
+            self.assertNotIn("neutral", command)
+            self.assertIn("{P}/{pictures}_cast.png", step().reads)
+            self.assertIn("workspace/studies/mouth/real/{id}/lips.json", step().makes)
+            self.assertEqual(mouth_lips.portraits([folder]), [master])
+            self.assertEqual(mouth_lips.portraits([redrawn, master]), [master])
+            (folder/"other_cast.png").touch()
+            with self.assertRaisesRegex(ValueError, "one casting"):
+                mouth_lips.portraits([folder])
+
     def test_expression_geometry_matches_the_exported_rest(self):
         from unittest.mock import patch
         from thrum_pipeline.sculpt.joint import expressions
