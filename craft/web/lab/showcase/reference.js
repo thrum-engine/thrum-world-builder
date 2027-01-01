@@ -1,4 +1,6 @@
 import {exactFrames} from './exposures.js'
+import {matchedView,motionBook,motionFrame,validViews} from './sequence.js'
+export {validViews} from './sequence.js'
 
 // The face follows the recording. The original film has its own clock,
 // including the nonuniform alignment of closures made by speech.perform.
@@ -30,22 +32,6 @@ export function exposure(clock,time){
 
 export function closest(views,radians){
   return views.reduce((best,v)=>Math.cos(radians-v.yaw*Math.PI/180)>Math.cos(radians-best.yaw*Math.PI/180)?v:best)
-}
-
-export function validViews(row){
-  if(row.views==null)return row.size==null
-  const {size,views}=row
-  return Array.isArray(size)&&size.length===2&&size.every(v=>Number.isInteger(v)&&v>0)&&
-    Array.isArray(views)&&views.length>0&&views[0]?.yaw===0&&views.every((v,i)=>{
-      if(!Number.isFinite(v?.yaw)||Math.abs(v.yaw)>180||!Array.isArray(v.panel)||v.panel.length!==4||
-        !v.panel.every(Number.isInteger))return false
-      const [x,y,w,h]=v.panel
-      if(x<0||y<0||w<1||h<1||x+w>size[0]||y+h>size[1])return false
-      return !views.slice(0,i).some(other=>{
-        const [u,t,a,b]=other.panel
-        return other.yaw===v.yaw||x<u+a&&u<x+w&&y<t+b&&t<y+h
-      })
-    })
 }
 
 // Inset and full-size comparisons share one decoded stream. Crop its
@@ -125,8 +111,13 @@ export function reference(root,folder,page){
   angles.className='film-angles';angles.setAttribute('role','group');angles.setAttribute('aria-label','Matched view')
   title.textContent='Reference film'
   let measured='',lastSeek=-Infinity,previous=null
-  function chooseView(degrees){
-    const view=page.view,theta=degrees*Math.PI/180
+  const heading=()=>page.stage.motion?.heading??0
+  function matched(){
+    const yaw=page.view.now.yaw
+    return watching?matchedView(current,yaw,heading()):closest(current.views,yaw)
+  }
+  function chooseView(v){
+    const view=page.view,theta=watching?heading()+v.bearing:v.yaw*Math.PI/180
     if(!view?.shot||view.shot.through)return
     view.fit({...view.shot,from:[Math.sin(theta),0,Math.cos(theta)]},{seconds:.35})
   }
@@ -135,7 +126,7 @@ export function reference(root,folder,page){
     for(const v of current.views??[]){
       const button=document.createElement('button')
       button.type='button';button.textContent=v.yaw===0?'Front':v.yaw+'°'
-      button.onclick=()=>chooseView(v.yaw)
+      button.onclick=()=>chooseView(v)
       angles.append(button)
     }
     angles.hidden=!angles.childElementCount
@@ -143,8 +134,12 @@ export function reference(root,folder,page){
   function matchScale(){
     if(!current||!page.view||box.hidden||!film.videoWidth)return
     const {view,stage}=page,full=document.body.classList.contains('comparing')
-    const camera=current.views&&closest(current.views,view.now.yaw)
-    const key=[current.file,camera?.yaw,full,page.shot,Math.round(view.now.high*1000),innerWidth,innerHeight].join(' ')
+    const camera=current.views&&matched()
+    const ground=full&&watching&&camera?.floor
+    // Keep the film fixed on the floor, independent of strides or head
+    // bob. The stage and movie share a calibration in actor metres.
+    const floorY=ground?view.spot(view.now.at.clone().set(0,0,0))[1]:null
+    const key=[current.file,camera?.yaw,full,page.shot,Math.round(view.now.high*1000),Math.round(floorY),innerWidth,innerHeight].join(' ')
     if(key===measured)return
     const width=slot.clientWidth,height=slot.clientHeight
     if(!(width&&height))return
@@ -152,11 +147,12 @@ export function reference(root,folder,page){
     if(camera)current.views.forEach((v,i)=>angles.children[i].setAttribute('aria-pressed',String(v===camera)))
     const eyes=page.part('eyes')?.forms
     const span=eyes?.length===2?Math.abs(eyes[0].centre[0]-eyes[1].centre[0]):0
-    const field=span&&current.eyes?.span?span/current.eyes.span:current.height
+    const field=ground?camera.field:span&&current.eyes?.span?span/current.eyes.span:current.height
     const high=full&&field?view.h*field/view.now.high:null
     const mouth=page.shot==='mouth'&&camera?.mouth
-    const focus=full?(mouth||camera?.eyes||[.5,current.eyes?.y??.5]):null
-    const level=full?view.spot(mouth?view.now.at:stage.eyesAt())[1]-slot.getBoundingClientRect().top:null
+    const focus=full?(ground||mouth||camera?.eyes||[.5,current.eyes?.y??.5]):null
+    const align=ground?floorY:!watching&&full?view.spot(mouth?view.now.at:stage.eyesAt())[1]:null
+    const level=align==null?null:align-slot.getBoundingClientRect().top
     const panel=camera?.panel??[0,0,film.videoWidth,film.videoHeight]
     const frame=framing(panel,width,height,high,focus,level)
     function place(el,x,y,w,h){
@@ -168,7 +164,7 @@ export function reference(root,folder,page){
   new ResizeObserver(()=>{measured='';matchScale()}).observe(slot)
   function expand(on){
     document.body.classList.toggle('comparing',on)
-    if(on&&current?.views)chooseView(closest(current.views,page.view.now.yaw).yaw)
+    if(on&&current?.views)chooseView(matched())
     measured=''
     matchScale()
     size.textContent=on||small.matches?'Close':'Side by side'
@@ -176,7 +172,7 @@ export function reference(root,folder,page){
   }
   size.onclick=()=>{
     if(!small.matches)return expand(!document.body.classList.contains('comparing'))
-    enabled=false;stop()
+    enabled=watching=false;stop()
     page.stage?.redraw?.()
     root.querySelector('#options button[aria-pressed=true]')?.focus({preventScroll:true})
   }
@@ -194,6 +190,8 @@ export function reference(root,folder,page){
     expand(false);release()
     frames?.stop();frames=null
     film.pause();box.hidden=true;current=take=previous=null
+    paused=finished=false;seek.hidden=false;box.classList.remove('body-film')
+    title.textContent='Reference film'
   }
   function hold(at){
     if(!take||!current)return
@@ -204,15 +202,101 @@ export function reference(root,folder,page){
     if(!frames?.show(position(current.clock,at),true))film.currentTime=current.views?exposure(current.clock,at):filmTime(current.clock,at)
     action.textContent='Replay line'
   }
-  action.onclick=()=>{if(held||!speech()?.playing)page.speak(take.id);else hold(+seek.value)}
+  // A motion film is available only during the clip it measures. The
+  // generated starts, stops and joins have no unique source frame.
+  let movements=new Map(),movieFolder='',watching=false,paused=false,finished=false
+  const motion=()=>page.part('motion')
+  function watch(on){
+    watching=!!on&&movements.size>0
+    if(!watching){stop();return}
+    const name=page.stage.clip
+    if(!movements.has(name))page.move(movements.has('Walk')?'Walk':movements.keys().next().value)
+  }
+  function showMovement(row){
+    current=row;measured='';previous=null;finished=false;lastSeek=performance.now()
+    seek.hidden=true;box.classList.add('body-film')
+    buttons()
+    frames?.stop();film.pause()
+    film.onloadeddata=()=>{
+      if(row!==current)return
+      if(row.size[0]!==film.videoWidth||row.size[1]!==film.videoHeight){watch(false);return}
+      box.hidden=false;measured='';matchScale()
+    }
+    film.src=movieFolder+row.file
+    frames=exactFrames(row,film.src,display,film,on=>slot.setAttribute('aria-busy',String(on)))
+  }
+  function followMovement(){
+    const clip=motion()?.mine,row=movements.get(clip?.row.name)
+    if(!row){
+      if(!current)return
+      if(page.stage.clip==='Idle'){
+        if(!finished){
+          finished=true;film.pause();action.textContent='Replay'
+          title.textContent='End of film'
+        }
+        matchScale()
+      }else stop()
+      return
+    }
+    if(row!==current)showMovement(row)
+    if(finished)finished=false
+    const a=clip.action,at=a.time,speed=paused||a.paused?0:a.timeScale
+    const {index:i,target,rate}=motionFrame(row,at,speed)
+    const jump=previous!==null&&Math.abs(at-previous)>.3
+    previous=at
+    const caption=a.timeScale<0?'Return · reversed':'Motion reference'
+    if(title.textContent!==caption)title.textContent=caption
+    const text=paused?'Resume':'Pause'
+    if(action.textContent!==text)action.textContent=text
+    matchScale()
+    if(frames?.show(i,paused))return
+    if(film.readyState<1||film.seeking)return
+    const delta=target-film.currentTime
+    if(rate<=0||jump||Math.abs(delta)>.25){
+      film.pause()
+      if(Math.abs(delta)>.005)film.currentTime=target
+    }else{
+      const next=syncRate(rate,delta)
+      if(Math.abs(next-film.playbackRate)>.02)film.playbackRate=next
+      if(film.paused&&!document.hidden)film.play().catch(()=>{})
+    }
+  }
+  action.onclick=()=>{
+    if(watching){
+      if(finished){page.move(current.name);return}
+      paused=!paused
+      if(paused)film.pause()
+      followMovement()
+    }else if(held||!speech()?.playing)page.speak(take.id)
+    else hold(+seek.value)
+  }
   seek.oninput=()=>hold(+seek.value)
   film.addEventListener('error',()=>{
     if(!current)return
+    if(watching){movements.delete(current.name);watch(false);return}
     index.delete(take.id)
     stop()
     enabled=false
   })
   return {
+    get motionAvailable(){return movements.size>0},
+    get watching(){return watching},
+    get inspecting(){return watching&&paused},
+    watch,
+    resume(id){
+      if(!watching)return
+      paused=false
+      if(!movements.has(id))watch(false)
+    },
+    async loadMovements(url){
+      movieFolder=url
+      try{
+        const r=await fetch(url+'index.json',{cache:'no-cache'})
+        if(r.ok&&r.headers.get('content-type')?.includes('json')){
+          movements=motionBook(await r.json(),motion()?.clips)
+        }
+      }catch{movements=new Map()}
+    },
     get available(){return index.size>0},
     get enabled(){return enabled},
     get held(){return held?take:null},
@@ -227,6 +311,7 @@ export function reference(root,folder,page){
     },
     set(on){enabled=on&&this.available;if(!enabled)stop()},
     follow(now){
+      if(watching)return followMovement()
       if(!enabled)return
       matchScale()
       if(held)return

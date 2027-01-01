@@ -379,7 +379,7 @@ async function facing(longest){
 p.facing=facing;p.tint=tint
 
 // ---- chapters and their choices
-let now=null,chosen=null,turn=0,comparisonReady
+let now=null,chosen=null,turn=0,comparisonReady,movementReady
 const optionsOf=c=>optionsFor(c,p)
 p.offers=(id,option)=>{
   const c=list.find(c=>c.id===id)
@@ -390,6 +390,7 @@ function address(id,choice){
   const url=new URL(location)
   url.searchParams.set('c',person.id)
   url.searchParams.set('open',id)
+  url.searchParams.delete('compare')
   if(choice)url.searchParams.set('choice',choice)
   else url.searchParams.delete('choice')
   history.replaceState(null,'',url)
@@ -397,14 +398,16 @@ function address(id,choice){
 async function open(id,option){
   const c=list.find(c=>c.id===id),mine=++turn
   if(!c||!p.awake)return
-  // The local film catalogue adds the comparison button. Resolve it before
-  // looking up a voice deep link. Other chapters can open independently.
-  if(id==='voice'&&comparisonReady){
-    await comparisonReady
+  // Resolve only the requested chapter's local catalogue before looking
+  // up a comparison deep link. The other chapters open independently.
+  const films=id==='voice'?comparisonReady:id==='move'?movementReady:null
+  if(films){
+    await films
     if(mine!==turn)return
   }
   if(now!==c){
     if(now?.id==='move'&&p.part('motion')?.mine?.row.ball){
+      p.reference?.watch(false)
       await veil(async()=>{
         if(mine!==turn)return
         p.part('motion')?.leaveProp()
@@ -534,7 +537,11 @@ await features.open(stage,await packages)
 while([...features.list.values()].some(f=>f.state==='loading'||f.state==='waiting'))await wait(.2) // a slow part goes on by itself
 {const url=new URL(location);url.searchParams.delete('wear');history.replaceState(null,'',url)}
 p.reference=reference(el('chapter'),'/.local-reference/'+(p.part('speech')?.folder??family(person.id))+'/',p)
-if(p.part('speech')&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))comparisonReady=p.reference.load()
+play.inspect=()=>p.reference.inspecting
+if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
+  if(p.part('speech'))comparisonReady=p.reference.load()
+  if(p.part('motion'))movementReady=p.reference.loadMovements('/.local-reference/'+person.id+'/motion/')
+}
 p.air=stage.wind.level
 if(p.part('presence')?.mind?.own)p.part('presence').mind.own.meet=1.4 // the studies' control 'Eye contact': somebody has come to see her
 const scalp=p.part('hair')?.data?.scalp
@@ -572,6 +579,9 @@ if(!p.sits){photograph.show(false);sitting.end()}
 if(!tour.on&&!now){
   const wanted=params.get('open')
   open(begin,params.get('choice')).then(()=>{
+    if(begin==='move'&&now?.id===begin&&params.get('compare')==='1'&&params.get('choice')!=='reference'){
+      p.reference.watch(true);paint()
+    }
     if(wanted&&wanted!==begin)hint('This build does not include that chapter yet.')
     else if(begin==='close')hint(`Drag to turn the view, ${touchy?'pinch':'scroll'} to zoom.`,7)
   })

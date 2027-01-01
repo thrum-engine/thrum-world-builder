@@ -5,6 +5,11 @@ import * as T from 'three'
 
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),TOGETHER=160,STILL=9
 
+function moveView(rig,held,dt){
+  if(held.size)rig.turn(((held.has('ArrowLeft')?1:0)-(held.has('ArrowRight')?1:0))*420*dt,((held.has('ArrowUp')?1:0)-(held.has('ArrowDown')?1:0))*300*dt)
+  rig.step(dt)
+}
+
 // tool():       what a finger on the character does: 'touch', 'water', 'air', or 'light' wherever it is. Null: it turns the view there as well.
 // reach(tool,topic,hit): whether that tool does something at this place on the character. Where it does not, the finger turns the view. Left out: everywhere.
 // runs():       whether the clock may go on
@@ -144,7 +149,16 @@ export class Play{
     this.drawn?.()
   }
   move(dt){
-    const s=this.stage,{features,rig,held,spot,gone}=this,clock=this.clock+=dt
+    const s=this.stage,{features,rig,held,spot,gone}=this
+    if(this.inspect?.()){
+      // A paused comparison still allows turning the view. Advancing
+      // muscles, contacts, cloth or even blinks here would change the pose.
+      moveView(rig,held,dt)
+      s.after(0,this.clock)
+      this.posed?.(0,this.clock)
+      return
+    }
+    const clock=this.clock+=dt
     s.effort=this.cost.effort
     if(s.look.on&&clock>this.lookEnds&&!this.fingers.size)s.look.on=false
     this.each?.(dt,clock)
@@ -170,8 +184,7 @@ export class Play{
     }
     s.air(dt,clock)
     features.late(dt,clock)
-    if(held.size)rig.turn(((held.has('ArrowLeft')?1:0)-(held.has('ArrowRight')?1:0))*420*dt,((held.has('ArrowUp')?1:0)-(held.has('ArrowDown')?1:0))*300*dt)
-    rig.step(dt)
+    moveView(rig,held,dt)
     s.after(dt,clock)
   }
 

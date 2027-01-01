@@ -35,10 +35,15 @@ const MOVES=[
 ]
 
 function movements(p){
-  return MOVES.filter(([id])=>p.stage?.clips?.includes(id)??!['Wave','Turn','PickUp'].includes(id)).map(([id,name])=>({
-    id,name,go:p=>p.move(id),on:p=>p.stage.clip===id,
+  const choices=MOVES.filter(([id])=>p.stage?.clips?.includes(id)??!['Wave','Turn','PickUp'].includes(id)).map(([id,name])=>({
+    id,name,go(p){p.reference?.resume?.(id);p.move(id)},on:p=>p.stage.clip===id,
     say:p=>p.stage.motion?.clip==='PickUp'&&id!=='PickUp'?'She’ll put the ball down first.':''
   }))
+  if(p.reference?.motionAvailable)choices.push({
+    id:'reference',name:'Compare with film',
+    go:p=>p.reference.watch(!p.reference.watching),on:p=>p.reference.watching
+  })
+  return choices
 }
 
 export const chapters=p=>[
@@ -76,7 +81,7 @@ export const chapters=p=>[
       if(p.reference.enabled&&(!p.part('speech')?.now?.line||p.talking))return p.speak(p.lastLine??lines(p)[0]?.id)
     },on:p=>p.reference.enabled}]:[])
   ],close:p=>{p.reference?.set(false);p.quiet()}},
-  {id:'move',name:'Movement',say:'Choose a movement and drag to turn the view. Pick another to see the transition.',many:true,open(p){p.shoot('move');return p.stage.clips.includes('Walk')?'Walk':movements(p)[0]?.id},options:movements,close:p=>p.move('Idle')},
+  {id:'move',name:'Movement',say:'Choose a movement and drag to turn the view. Pick another to see the transition.',many:true,open(p){p.shoot('move');return p.stage.clips.includes('Walk')?'Walk':movements(p)[0]?.id},options:movements,close:p=>{p.reference?.watch?.(false);p.move('Idle')}},
   {id:'touch',name:'Skin response',say:'Press and drag on the face, a forearm or a hand to test the skin. It gives way, turns pale under pressure and recovers when you let go. Dragging anywhere else turns the view.',tool:'touch',open:()=>'cheek',options:[
     {id:'cheek',name:'Cheek',go:p=>p.poke('cheek')},{id:'nose',name:'Nose',go:p=>p.poke('nose')},{id:'arm',name:'Forearm',go:p=>p.poke('arm')}
   ]},
