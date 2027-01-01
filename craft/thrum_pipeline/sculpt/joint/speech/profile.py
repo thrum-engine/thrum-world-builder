@@ -1,9 +1,9 @@
-"""An independently observed profile for a calibrated three-camera film.
+"""An independently observed profile for a calibrated multi-camera film.
 
 A full profile can put the far eye entirely out of view. If the face
 landmarker returns too few detections for any timing estimate, use the independent
 Google landmark regressor on the visible eye and the central lip edges.
-The other two cameras still require all the normal face and timing checks.
+The remaining cameras still require all the normal face and timing checks.
 Never fill in projected samples from the shared expression solution.
 """
 from __future__ import annotations
@@ -19,18 +19,18 @@ def validate_axis(rotations, slate):
 
     Oblique slates go up to 60 degrees. The measured optical axis must
     be closer to the specified profile than to that outer oblique limit.
-    A page with the right timestamps but a third frontal face cannot pass.
+    A page with the right timestamps but a repeated frontal face cannot pass.
     """
-    yaw = slate["views"][2]["yaw"]
+    yaw = slate["views"][-1]["yaw"]
     if abs(yaw) != 90:
         return
     r = np.asarray(rotations)
-    if r.shape != (3, 3, 3) or not np.isfinite(r).all():
+    if len(slate["views"]) not in (2, 3) or r.shape != (len(slate["views"]), 3, 3) or not np.isfinite(r).all():
         raise ValueError("Missing profile camera calibration")
-    axis = (r[2] @ r[0].T)[2]
+    axis = (r[-1] @ r[0].T)[2]
     off = np.rad2deg(np.arccos(np.clip(-np.sign(yaw) * axis[0], -1, 1)))
     if off >= (90 - 60) / 2:
-        raise ValueError(f"Calibrated third view is {off:.1f} degrees off the requested profile")
+        raise ValueError(f"Calibrated side view is {off:.1f} degrees off the requested profile")
 
 
 def use_profile(track, slate):
@@ -40,19 +40,20 @@ def use_profile(track, slate):
     Never replace a measurable track that disagrees with the other views.
     """
     p = track["points"]
-    if p.shape[1] != 3 or abs(slate["views"][2]["yaw"]) != 90:
+    if (p.shape[1] not in (2, 3) or len(slate["views"]) != p.shape[1]
+            or abs(slate["views"][-1]["yaw"]) != 90):
         return False
     # The zero-lag score in agreement.lag is computed on an interior
     # interval shared by every offset. Edge detections cannot contribute to
     # that score. Keep the conservative six-sample veto inside the interval,
     # even when coverage would fall below the full-window fraction.
     margin = agreement.lag_radius(len(p), float(track["fps"])) if "fps" in track else 0
-    side = p[margin:len(p)-margin, 2]
+    side = p[margin:len(p)-margin, -1]
     return np.isfinite(side).all((-2, -1)).sum() < agreement.MIN_LAG_PAIRS
 
 
 def pair(track):
-    return {k: (v[:, :2] if k in ("points", "scores", "poses") else v[:2] if k == "rects" else v)
+    return {k: (v[:, :-1] if k in ("points", "scores", "poses") else v[:-1] if k == "rects" else v)
             for k, v in track.items()}
 
 
@@ -95,15 +96,16 @@ def near_eye(data):
 def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
     """Check lip timing globally and over each word, plus the single visible lid."""
     reasons = []
-    if (gap.shape != (len(seconds), 3) or len(seconds) < 12 or
+    if (gap.shape not in ((len(seconds), 2), (len(seconds), 3)) or len(seconds) < 12 or
             lids.shape != seconds.shape or uncertainty.shape != seconds.shape or
             not all(np.isfinite(a).all() for a in (seconds, gap, lids, uncertainty))
             or np.any(uncertainty < 0.) or not np.isfinite(fps) or fps <= 0):
         raise ValueError("Missing or invalid profile measurements")
-    front, oblique, profile = gap.T
-    timing = [agreement.lag(a, profile, fps) for a in (front, oblique)]
+    front, profile = gap[:, 0], gap[:, -1]
+    others = gap.T[:-1]
+    timing = [agreement.lag(a, profile, fps) for a in others]
     if not all(q and q["together"] >= .8 and abs(q["lag"]) <= 1 for q in timing):
-        reasons.append("Profile lip opening does not follow both cameras")
+        reasons.append("Profile lip opening does not follow the other cameras")
 
     # A rise or a fall on its own can give a misleading correlation lag.
     # Require peaks on the same exposures as well as local correlation.
@@ -114,11 +116,11 @@ def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
         peaks.append(p)
     if not all(len(p) for p in peaks):
         reasons.append("Insufficient independent profile articulation")
-    for p in peaks[2]:
-        if not any((abs(seq-p)<=2).any() for seq in peaks[:2]):
+    for p in peaks[-1]:
+        if not any((abs(seq-p)<=2).any() for seq in peaks[:-1]):
             reasons.append(f"Unmatched profile vowel at {seconds[p]:.2f}s")
     for p in peaks[0]:
-        if (abs(peaks[1]-p)<=1).any() and not (abs(peaks[2]-p)<=2).any():
+        if all((abs(seq-p)<=1).any() for seq in peaks[1:-1]) and not (abs(peaks[-1]-p)<=2).any():
             reasons.append(f"Missing profile vowel at {seconds[p]:.2f}s")
     for i in range(0, len(seconds)-round(fps)+1, max(1, round(.5*fps))):
         sl = slice(i, i+round(fps))
@@ -126,11 +128,11 @@ def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
             continue
         # A word can start in a margin that local lag discards. Compare
         # those actual exposures using neighbours from the full movie.
-        # Both independent views must confirm the onset on the same beat.
+        # All independent views must confirm the onset on the same beat.
         margin = agreement.lag_radius(len(front[sl]), fps)
         interior = front[i+margin:sl.stop-margin]
         if np.ptp(interior) < .25*np.ptp(front):
-            onset = [agreement.lag(a, profile, fps, window=sl) for a in (front, oblique)]
+            onset = [agreement.lag(a, profile, fps, window=sl) for a in others]
             if all(q and q["together"] >= .8 and abs(q["lag"]) <= 1 for q in onset):
                 continue
         else:
@@ -165,11 +167,18 @@ def review(report, track, data, gap):
     if len(track["seconds"]) != len(gap) or float(data["fps"]) != float(track["fps"]):
         raise ValueError("Different camera clocks for profile checks")
     # Face Landmarker often sees nothing at 90 degrees. Report the native
-    # coverage separately, even on a take rejected by the other two panels.
+    # coverage separately, even on a take rejected by the other panels.
     # Otherwise one genuine timing error is buried under a page of spurious
     # "missing marks" and the independent profile measurements disappear.
+    if gap.shape != track["points"].shape[:2]:
+        raise ValueError("The profile observations do not cover the same cameras")
     principal = pair(track)
-    base = agreement.comparison(principal, central=gap[:, :2])
+    if gap.shape[1] == 3:
+        base = agreement.comparison(principal, central=gap[:, :-1])
+    else:
+        # The front-only record is evidence, never a successful comparison.
+        # This take still needs independently observed lips and the near eye.
+        base = agreement.front_evidence(principal)
     score = np.minimum(agreement.score(principal, "eyeBlinkLeft"),
                        agreement.score(principal, "eyeBlinkRight"))
     opened = ((score < .4) & np.isfinite(principal["points"]).all((-2, -1))).all(1)
@@ -180,5 +189,5 @@ def review(report, track, data, gap):
     base["tracked"] = report["tracked"]
     base["profile"] = result
     base["reasons"].extend(result["reasons"])
-    base["usable"] = base["usable"] and not base["reasons"]
+    base["usable"] = base.get("usable", True) and not base["reasons"]
     return base

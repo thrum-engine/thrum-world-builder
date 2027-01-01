@@ -201,6 +201,21 @@ def blink_times(t, fps, scores, eyes, *, rest=None):
 
 
 def comparison(data, *, central=None):
+    result = _measurements(data, central=central)
+    if len(result["tracked"]) < 2:
+        result["reasons"].append("A second simultaneous view is missing")
+    result["usable"] = not result["reasons"]
+    return result
+
+
+def front_evidence(data):
+    """Check a frontal track before pairing it with a separately measured profile."""
+    if data["points"].shape[1] != 1:
+        raise ValueError("Expected the front camera on its own")
+    return _measurements(data)
+
+
+def _measurements(data, *, central=None):
     """Test articulation and blink agreement before a common geometry solve.
 
     These checks can refuse an incompatible recording. Passing them never
@@ -215,8 +230,6 @@ def comparison(data, *, central=None):
     peaks, blinks, drifts, reasons, reviews = [], [], [], [], []
     if central is not None and central.shape != m['opening'].shape:
         raise ValueError('GLR lip observations have a different clock or camera layout')
-    if len(seen) < 2:
-        reasons.append("A second simultaneous view is missing")
     if len(t) < 12 or not 0 < fps or np.any(abs(np.diff(t)*fps - 1.) > .05):
         reasons.append("Unequal or insufficient frame intervals")
     blink = np.minimum(scores["eyeBlinkLeft"], scores["eyeBlinkRight"])
@@ -291,7 +304,7 @@ def comparison(data, *, central=None):
                     continue
             reasons.append(f"Check local speech timing near {t[start]:.2f}s")
     return dict(frames=len(t), fps=fps, tracked=good.sum(0).tolist(),
-                openings=peaks, blinks=blinks, timing=drifts, reviews=reviews, reasons=reasons, usable=not reasons)
+                openings=peaks, blinks=blinks, timing=drifts, reviews=reviews, reasons=reasons)
 
 
 def readout(report):

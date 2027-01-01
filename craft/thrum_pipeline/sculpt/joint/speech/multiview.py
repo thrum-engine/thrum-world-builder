@@ -226,10 +226,10 @@ def process(movie, slate, folder, *, inspect=False, log=print, recorded=False):
     track = saved("video") if recorded else landmarks.read(movie,folder,slate)
     report = agreement.comparison(track)
     data = head = None
-    triple = track["points"].shape[1] == 3
-    if triple:
+    layout = json.loads(slate.read_text())
+    side = abs(layout["views"][-1]["yaw"]) == 90
+    if side:
         from . import profile
-        layout = json.loads(slate.read_text())
         if profile.use_profile(track, layout):
             data = saved("glr") if recorded else marks(movie, track["rects"], folder, log)
             head = gnm.Head(data["index"])
@@ -259,7 +259,7 @@ def process(movie, slate, folder, *, inspect=False, log=print, recorded=False):
     out = folder / (movie.stem + ".head.npz")
     stamp = ":".join(("face-joint-1", str(data["source"]), str(track["source"])))
     def verify(values):
-        if triple:
+        if side:
             profile.validate_axis(values["cameras"], layout)
         checks = report["rotation"] = check_pose(data, values["residual"], head=head)
         for check in checks:

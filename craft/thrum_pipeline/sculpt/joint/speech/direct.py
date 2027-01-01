@@ -47,8 +47,8 @@ def plate(path: Path):
     if len(views) == 3 and abs(meta["views"][2]["yaw"]) != 90:
         raise ValueError("The third camera must show a true profile")
     angle = meta["views"][1]["yaw"]
-    if not isinstance(angle, (int,float)) or not 25<=abs(angle)<=60:
-        raise ValueError("Use a three-quarter second view")
+    if not isinstance(angle, (int,float)) or not (25 <= abs(angle) <= 60 or len(views) == 2 and abs(angle) == 90):
+        raise ValueError("Use a three-quarter second view or a front and profile pair")
     return meta
 
 

@@ -50,6 +50,9 @@ def framing(angle, profile):
     if profile:
         return ("Three locked cameras film the same face at the very same time, with equal panels "
                 f"from left to right showing the front, {abs(angle):g} degree view and true profile. ")
+    if abs(angle) == 90:
+        return ("Two locked cameras film one face simultaneously. The left panel stays straight on. "
+                "The right panel stays in true side profile. Both show exactly the same speech. ")
     return ("Two locked cameras film the same face at the very same time, front on the left, "
             f"{abs(angle):g} degree view on the right. ")
 
@@ -58,8 +61,8 @@ def two_cameras(moment: str, line: str, *, camera: bool = False, angle: float = 
     """Direct a reading in both panels, with a guide already recorded in that register."""
     if not moment.strip() or not line.strip():
         raise ValueError("Both the situation and the exact dialogue are required")
-    shot = ("[Shot 1] Synchronized footage of one adult speaker from <Picture 1>. " + framing(angle, True)
-            if profile else (
+    shot = ("[Shot 1] Synchronized footage of one adult speaker from <Picture 1>. " + framing(angle, profile)
+            if profile or abs(angle) == 90 else (
                 "[Shot 1] Synchronized two-camera footage of one speaker from <Picture 1>. "
                 f"The left panel is the front view, the right panel the simultaneous {abs(angle):g} degree view. "))
     quantifier = "All three" if profile else "Both"
@@ -84,7 +87,7 @@ def direct(moment: str, line: str, *, style: str = "close", angle: float = 45, a
     Preserve the words of the recording. Its punctuation came from the
     screenplay and can turn a throwaway remark into an exclamation.
     """
-    if not moment.strip() or not line.strip() or not 25 <= abs(angle) <= 60:
+    if not moment.strip() or not line.strip() or not (25 <= abs(angle) <= 60 or abs(angle) == 90 and not profile):
         raise ValueError("Supply the moment, recorded line and second camera angle")
     if audio not in ("guide", "camera"):
         raise ValueError(f"Unknown dialogue source: {audio}")
