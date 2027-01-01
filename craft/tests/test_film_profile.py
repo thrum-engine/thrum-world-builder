@@ -60,6 +60,21 @@ class SideCamera(unittest.TestCase):
         slate["views"][2]["yaw"] = 60
         self.assertFalse(profile.use_profile(track, slate))
 
+    def test_only_detections_on_the_comparable_clock_count_for_timing(self):
+        # The end of a word is all the detector can see at a true profile.
+        # Seven marks, but only four on the common interval of the lag scan.
+        slate = {"views": [{"yaw": a} for a in (0, 45, 90)]}
+        track = dict(points=np.zeros((73, 3, 478, 3)), fps=24.)
+        p = track["points"]
+        p[:, 2] = np.nan
+        p[[63, 64, 65, 66, 70, 71, 72], 2] = 1.
+        self.assertTrue(profile.use_profile(track, slate))
+        p[61:63, 2] = 1.
+        self.assertFalse(profile.use_profile(track, slate))
+        # Never route a failed frontal or oblique panel to the profile tracker.
+        p[:, 0] = np.nan
+        self.assertFalse(profile.use_profile(track, slate))
+
     def test_visible_eye_and_original_fps(self):
         self.assertEqual(self.report()["reasons"],[])
         self.iris[41:44] = [4,1,6]
@@ -68,6 +83,16 @@ class SideCamera(unittest.TestCase):
         self.assertIn("blink", str(self.report([44/24])["reasons"]))
         self.sigma[:20] = 15
         self.assertIn("resolve", str(self.report()["reasons"]))
+
+    def test_onset_in_lag_margin_requires_both_other_views(self):
+        # The first word starts on frame 32. The 12..35 window covers
+        # its onset, but the equal-interior correlation only sees 16..31.
+        self.gap[:32] = self.gap[0]
+        self.assertEqual(self.report()["reasons"], [])
+        self.gap[32:36, 1] = self.gap[0, 1]
+        self.assertIn("near 0.50s", str(self.report()["reasons"]))
+        self.gap[32:36, 2] = self.gap[0, 2]
+        self.assertIn("near 0.50s", str(self.report()["reasons"]))
 
     def test_unmatched_word_despite_high_global_correlation(self):
         self.gap[56:63,2]=.3

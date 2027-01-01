@@ -40,8 +40,15 @@ def use_profile(track, slate):
     Never replace a measurable track that disagrees with the other views.
     """
     p = track["points"]
-    return (p.shape[1] == 3 and abs(slate["views"][2]["yaw"]) == 90
-            and np.isfinite(p[:, 2]).all((-2, -1)).sum() < agreement.MIN_LAG_PAIRS)
+    if p.shape[1] != 3 or abs(slate["views"][2]["yaw"]) != 90:
+        return False
+    # The zero-lag score in agreement.lag is computed on an interior
+    # interval shared by every offset. Edge detections cannot contribute to
+    # that score. Keep the conservative six-sample veto inside the interval,
+    # even when coverage would fall below the full-window fraction.
+    margin = agreement.lag_radius(len(p), float(track["fps"])) if "fps" in track else 0
+    side = p[margin:len(p)-margin, 2]
+    return np.isfinite(side).all((-2, -1)).sum() < agreement.MIN_LAG_PAIRS
 
 
 def pair(track):
@@ -117,9 +124,20 @@ def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
         sl = slice(i, i+round(fps))
         if np.ptp(front[sl]) < .25*np.ptp(front):
             continue
-        result = agreement.lag(front[sl], profile[sl], fps)
-        if not result or result["together"] < .55:
-            reasons.append(f"Check local speech in profile near {seconds[i]:.2f}s")
+        # A word can start in a margin that local lag discards. Compare
+        # those actual exposures using neighbours from the full movie.
+        # Both independent views must confirm the onset on the same beat.
+        margin = agreement.lag_radius(len(front[sl]), fps)
+        interior = front[i+margin:sl.stop-margin]
+        if np.ptp(interior) < .25*np.ptp(front):
+            onset = [agreement.lag(a, profile, fps, window=sl) for a in (front, oblique)]
+            if all(q and q["together"] >= .8 and abs(q["lag"]) <= 1 for q in onset):
+                continue
+        else:
+            result = agreement.lag(front[sl], profile[sl], fps)
+            if result and result["together"] >= .55:
+                continue
+        reasons.append(f"Check local speech in profile near {seconds[i]:.2f}s")
 
     if opened is not None and (opened.shape != seconds.shape or opened.dtype.kind != "b"):
         raise ValueError("Check exposure times for the open lids")
