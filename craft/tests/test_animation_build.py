@@ -115,6 +115,12 @@ class Performances(HeadArchive, unittest.TestCase):
             self.assertIn("--rest ",graph[-1].run[0])
             self.assertIn("crowns", person.builds_on("captured speech", graph))
             self.assertIn("captured speech", person.before("crowns", graph))
+            self.assertIn("captured speech", person.before("speech folds", graph))
+            self.assertIn("speech folds", person.before("living", graph))
+            self.assertNotIn("speech folds", person.before("crowns", graph))
+            lines = next(s for s in graph if s.name == "living")
+            self.assertTrue(any(f.endswith("{id}_films.npz") for f in lines.reads))
+            self.assertEqual(sum("--sources speech" in cmd for cmd in lines.run), 2)
             self.assertIn("captured speech", person.before("check: animation files", graph))
             with self.assertRaises(ValueError):
                 person.animation_steps(w, None)
@@ -168,6 +174,8 @@ class Performances(HeadArchive, unittest.TestCase):
             self.assertIn("performance pictures", person.before("motion", graph))
             self.assertIn("mouth", person.before("crowns", graph))
             self.assertIn("expressions", person.before("living", graph))
+            self.assertNotIn("speech folds", by)
+            self.assertEqual(sum("--sources photos" in cmd for cmd in by["living"].run), 2)
             self.assertTrue(any("test-student_laugh" in x.format(**w) for x in by["expressions"].reads))
 
 

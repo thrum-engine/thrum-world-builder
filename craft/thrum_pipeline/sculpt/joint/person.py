@@ -498,7 +498,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
                   HERE + "mouth_data {id}={ws}/{tag}:" + fitted + "/joint.npz"), 5),
             Step("living", ("expressions",), ("{L}/expressions/{id}/face.bin", "{L}/expressions/{id}/face.json",
                  "{L}/skin/{id}/skin.json", source + "living.py", source + "fine_folds.py"),
-                 ("{L}/living/{id}/own.bin", "{L}/living/{id}/moods.webp", "{L}/living/{id}/lines.webp"),
+                 ("{L}/living/{id}/own.bin", "{L}/living/{id}/own.json", "{L}/living/{id}/moods.webp", "{L}/living/{id}/lines.webp"),
                  (HERE + "living poses {id}", HERE + "living person {id} --pictures " + ref,
                   HERE + "fine_folds {id}"), 4)
         ])
@@ -548,6 +548,23 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
     elif voice:
         steps.append(replace(original["voice"], after=("rig",),
                              run=(HERE + "speech person {id} " + shlex.quote(w["about"]).replace("{", "{{").replace("}", "}}"),)))
+    if sheets is not None:
+        idx = next(i for i, step in enumerate(steps) if step.name == "living")
+        lines = steps[idx]
+        sources = " --sources speech" if captured else " --sources photos"
+        lines = replace(lines, run=tuple(c + sources if c.startswith(HERE + "living ") else c for c in lines.run))
+        if captured:
+            # Compression near the nose while articulating is different
+            # from a held expression. Measure both on this actor's face.
+            spoken = "workspace/studies/expressions/folds/{id}_films.npz"
+            steps.insert(idx, Step(
+                "speech folds", ("captured speech",),
+                ("{L}/speech/{id}/speech.json", "{L}/expressions/{id}/face.bin", "{L}/expressions/{id}/face.json",
+                 rest, source+"folds.py", source+"speech/creases.py"),
+                (spoken,), (HERE + "speech.creases {W} {tag} {id}",), 8))
+            lines = replace(lines, after=(*lines.after, "speech folds"), reads=(*lines.reads, spoken))
+            idx += 1
+        steps[idx] = lines
     from .mocap import verify
     motion = original["motion"]
     # The seat uses the fitted tissue height. A grip poses the fingers

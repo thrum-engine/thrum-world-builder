@@ -1231,7 +1231,8 @@ def choose(moves: list[np.ndarray], open_: list[np.ndarray], most: int) -> list[
     return out
 
 
-def films(ws: Path, tag: str, name: str, clips: list[Path], *, size: int = 1024, most: int = 28, many: int = 480, log=print) -> Path:
+def films(ws: Path, tag: str, name: str, clips: list[Path], *, size: int = 1024, most: int = 28,
+          many: int = 480, log=print, readings: dict[Path, Path] | None = None) -> Path:
     """What films of somebody talking show beyond our own face in the same position: lines, picture by picture, laid out like those of the photographs. The
     films must have been read (film_reader.py), and their numbers go through the page's own code, so that it is known how our skin lies each time.
     most: how many pictures are kept as fine as the photographs, to draw the lines from. many: how many are kept at half that, to learn from when they come up."""
@@ -1254,15 +1255,23 @@ def films(ws: Path, tag: str, name: str, clips: list[Path], *, size: int = 1024,
     front = np.flatnonzero(ok.ravel() > 0.5)[:: max(1, int((ok > 0.5).sum() // 1500))]
     read_, moves, apart = [], [], []
     for clip in clips:
-        r = dict(np.load(film_reader.FILMS / f"{clip.stem}_clean.npz"))
+        cleaned = readings[clip] if readings is not None else film_reader.FILMS / f"{clip.stem}_clean.npz"
+        with np.load(cleaned) as data:
+            r = dict(data)
         read_.append(r)
         x = poses(name, [{"raw": np.round(p - r["rest"], 4).tolist()} for p in r["psi"]])
         moves.append(((x - calm)[:, front] * 1e3).astype(np.float32))
+        if readings is not None:
+            from .speech.creases import open_lids
+            apart.append(open_lids(r["lids"]))
+            continue
         p = np.load(film_reader.FILMS / f"{clip.stem}_second.npz")["points"]
         far = lambda a, b: np.linalg.norm(p[:, a] - p[:, b], axis=1)
         lid = (far(159, 145) + far(386, 374)) / (far(33, 133) + far(263, 362))
         apart.append(lid / np.quantile(lid, 0.8))
     picked = choose(moves, apart, most)
+    if not picked:
+        raise ValueError("No clear speaking poses for the fold measurements")
     every = max(1, round(sum(len(r["psi"]) for r in read_) / many))
     # ---- what they show
     red = fine.P[sheet.src[sheet.face]] @ np.clip(skin.groups["upper_lip"] + skin.groups["lower_lip"], 0, 1).astype(float)
@@ -1276,6 +1285,8 @@ def films(ws: Path, tag: str, name: str, clips: list[Path], *, size: int = 1024,
     for k, clip in enumerate(clips):
         mine = sorted(i for c, i in picked if c == k)
         r, pictures = read_[k], face_reader.frames([clip])[0]
+        if len(pictures) != len(r["psi"]):
+            raise ValueError(f"Recording and face have different exposure counts for {clip.stem}")
         rest = 1 + int(np.linalg.norm(r["psi"][1 : max(4, round(0.4 * float(r["fps"])))] - r["rest"], axis=1).argmin())
         r = {**r, "size": np.asarray(r["size"])[::-1], "names": [f"{clip.stem}@{i}" + ("_neutral" if i == rest else "") for i in range(len(r["psi"]))]}
         wide = float(r["size"][0])
@@ -1327,7 +1338,11 @@ def films(ws: Path, tag: str, name: str, clips: list[Path], *, size: int = 1024,
             small["small_frame"].append(i)
         log(f"[folds] {clip.stem}: {len(some)} pictures; as fine as photographs {', '.join(map(str, mine))}, darkest lines {', '.join(f'{-np.percentile(q[still[sheet][2] > .3], 0.5):.2f}' for q in rows['shade'][-len(mine):])}; {time.monotonic() - t0:.0f}s", flush=True)
     out = READS.parent / "folds" / f"{name}_films.npz"
-    np.savez_compressed(out, **{k: np.stack(v) if k != "names" else np.array(v) for k, v in rows.items()}, **{k: np.stack(v) for k, v in small.items()}, films=np.array([c.stem for c in clips]), window=np.array(window))
+    from .mocap.recording import writing
+    with writing(out) as staged:
+        np.savez_compressed(staged, **{k: np.stack(v) if k != "names" else np.array(v) for k, v in rows.items()},
+                            **{k: np.stack(v) for k, v in small.items()},
+                            films=np.array([c.stem for c in clips]), window=np.array(window))
     log(f"[folds] {name}: {len(rows['names'])} and {len(small['small'])} pictures of {len(clips)} films, {time.monotonic() - t0:.0f}s, written to {out}", flush=True)
     return out
 

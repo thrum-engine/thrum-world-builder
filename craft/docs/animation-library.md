@@ -119,7 +119,9 @@ This preserves the film and derives the WAV and word times from the recorded voi
 
 ## Resume a build
 
-Run the same command with `--list` to see which stages need attention. Omit `--list` to build them and run the final file check. An unchanged build should list ten current stages and one file check when speech is present. The build record lives under `workspace/joint/<subject>/<tag>/person/animation`. Check its individual logs when a stage fails.
+Run the same command with `--list` to see which stages need attention. Omit `--list` to build them and run the final file check. An unchanged build should list all stages as current and run the file check. The build record lives under `workspace/joint/<subject>/<tag>/person/animation`. Check its individual logs when a stage fails.
+
+A captured build visits `speech folds` before `living`. It reads each measured front panel once, including when several readings share that performance. The fitting step compares the relaxed and speaking face in the same take so that a compressed patch above the lip need not inherit a crease seen only in a held expression. The build measures lid opening on each frame to choose sharp views and uses the original actor's exposure clock throughout. A build without captured films explicitly uses photographs alone, even if an old speech study is on disk.
 
 Each version of a face gets its own fitted tracks under `web/public/lab/speech/<subject>-<tag>/`. The index records the actor ID and the digest of the final rest surface. The companion films and clocks stay local under `web/.local-reference/<subject>-<tag>/`. Older characters can still use an unversioned folder if no versioned index exists. A mismatched index needs a new fit. Keep the original speaker’s archive intact.
 

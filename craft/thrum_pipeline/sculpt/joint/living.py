@@ -605,14 +605,24 @@ def tables(base: Path = HOME / "shared") -> dict[str, np.ndarray]:
     return out
 
 
-def poses(name: str, log=print) -> None:
+def spoken_folds(name: str, sources: str) -> Path | None:
+    """A stills build must not discover stale films from a previous run."""
+    file = FOLDS / f"{name}_films.npz"
+    if sources == "photos":
+        return None
+    if sources == "speech" and not file.is_file():
+        raise FileNotFoundError(f"Missing measured speech folds for {name}")
+    return file if file.is_file() else None
+
+
+def poses(name: str, log=print, *, sources: str = "available") -> None:
     """The page's own code moves this person's face. A step of its own, because it needs Node, and what follows may run where there is none."""
     from . import folds
 
     moods = np.load(ROOT / "workspace/studies/expressions/folds" / f"{name}.npz", allow_pickle=True)["moods"]
     POSES.mkdir(parents=True, exist_ok=True)
-    spoken = FOLDS / f"{name}_films.npz"  # pictures out of films of this person talking, if there are any
-    said = [{"raw": np.round(q, 4).tolist()} for q in np.load(spoken)["poses"]] if spoken.exists() else []
+    spoken = spoken_folds(name, sources)
+    said = [{"raw": np.round(q, 4).tolist()} for q in np.load(spoken)["poses"]] if spoken is not None else []
     np.save(POSES / f"{name}.npy", folds.poses(name, [{}] + [{"moods": {str(m): 1}} for m in moods] + said).astype(np.float32))
     log(f"[living] {name}: rest, {len(moods)} expressions and {len(said)} pictures of films")
 
@@ -625,7 +635,7 @@ def ease(a: float, b: float, v: np.ndarray) -> np.ndarray:
 class Face:
     """One person's moving face on the page, beside their expression photographs."""
 
-    def __init__(self, name: str, log=print):
+    def __init__(self, name: str, log=print, *, sources: str = "available"):
         from . import folds
         from .detail import Fine
         from .model import Skin
@@ -635,9 +645,11 @@ class Face:
         self.height, self.seen, self.moods, self.names = z["height"].astype(np.float32), z["seen"], [str(m) for m in z["moods"]], [str(m) for m in z["names"]]
         self.stronger = 1.0
         self.shade = z["shade"].astype(np.float32) if "shade" in z else None  # how much darker a line is than the skin around it (log, 0 or below)
-        spoken = FOLDS / f"{name}_films.npz"
+        spoken = spoken_folds(name, sources)
         self.talk = None
-        if spoken.exists() and self.shade is not None:  # after the photographs, pictures of films: lines only, no colour
+        if sources == "speech" and self.shade is None:
+            raise ValueError(f"Rebuild expression observations with shade for {name}")
+        if spoken is not None and self.shade is not None:  # after the photographs, pictures of films: lines only, no colour
             q = self.talk = dict(np.load(spoken))
             poses_ = [{"moods": {m: 1}} for m in self.moods] + [{"raw": v} for v in q["poses"]]
             self.numbers, q["numbers"] = folds.numbers(name, poses_), folds.numbers(name, [{"raw": v} for v in q["small_poses"]])
@@ -978,7 +990,7 @@ def within(seen: np.ndarray, mm: float, eyes: list[np.ndarray]) -> np.ndarray:
     return (ease(-0.8, 0.8, away(blind & ~outside) - need) * ease(0.6, 1.8, away(outside))).astype(np.float32)
 
 
-def person(name: str, pictures: Path, log=print, check: bool = False) -> dict:
+def person(name: str, pictures: Path, log=print, check: bool = False, *, sources: str = "available") -> dict:
     """One character's own file: the lines their face folds along, from which squeeze on each shows, how a fold is coloured, and how blood follows stretch."""
     import cv2
 
@@ -986,7 +998,7 @@ def person(name: str, pictures: Path, log=print, check: bool = False) -> dict:
 
     cv2.setNumThreads(2)
     t0 = time.monotonic()
-    f = Face(name, log)
+    f = Face(name, log, sources=sources)
     size, mm, moods = f.height.shape[-1], 960 * 0.26 / f.height.shape[-1], f.moods
     blur = lambda im, wide: cv2.GaussianBlur(im, (0, 0), wide / mm)
     on, apart = f.sheet.on, f.picture(f.shared["apart"][:, 0]).astype(np.float32)
@@ -1114,13 +1126,16 @@ def main() -> int:
     c.add_argument("name", help="the character's id in the viewer")
     c.add_argument("--pictures", type=Path, required=True)
     c.add_argument("--check", action="store_true", help="also leave out each photograph in turn and see how well the others foretell it")
+    for command in (p, c):
+        command.add_argument("--sources", choices=("photos", "speech", "available"), default="available",
+                             help="Use photographs alone, require the actor's speaking observations too, or discover them")
     a = ap.parse_args()
     if a.do == "shared":
         shared()
     elif a.do == "poses":
-        poses(a.name)
+        poses(a.name, sources=a.sources)
     else:
-        person(a.name, a.pictures, check=a.check)
+        person(a.name, a.pictures, check=a.check, sources=a.sources)
     return 0
 
 
