@@ -130,15 +130,16 @@ const study=window.study={T,renderer,POSES,VIEWS,cam,fault:null,paused:false,get
   },
   // The generated picture beside our render of the same expression through the same camera. Works on this machine only: pictures stay in
   // the workspace, because their licence does not let them travel with a character.
-  async compare(names,{root='/@fs/Users/ryannel/Workspace/thrum-studio/world-builder/craft/',w=400,rows=['Their own','Average']}={}){
+  async compare(names,{root,w=400,rows=['Their own','Average']}={}){
     study.paused=true
-    const list=await (await fetch(`${root}workspace/studies/mouth/real/${stage.id}/views.json`,{cache:'no-cache'})).json(),views=names?names.map(n=>list.find(v=>v.name.includes(n))).filter(Boolean):list
+    const {mouthViews}=await import('../mouth/reference.js')
+    const list=await mouthViews(stage.id,root),views=names?names.map(n=>list.find(v=>v.name.includes(n))).filter(Boolean):list
     const raw=face.raw('page'),head=stage.skeleton.bones.find(b=>b.name==='Head'),cell=views.map(v=>Math.round(w*v.crop[1]/v.crop[0])),high=Math.max(...cell)
     const c=document.querySelector('canvas.sheet')??make('canvas',{className:'sheet'}),x=(c.width=w*views.length,c.height=(1+rows.length)*high,document.body.append(c),c.getContext('2d')),teeth=part.controls.find(k=>k.name==='Teeth')
     const chins=[],say=(text,i,j)=>{x.fillStyle='#000a';x.fillRect(i*w,j*high,x.measureText(text).width+16,20);x.fillStyle='#fff';x.font='12px sans-serif';x.fillText(text,i*w+6,j*high+14)}
     for(const [i,v] of views.entries()){
-      const img=new Image();img.src=root+v.picture;await img.decode()
-      x.drawImage(img,...v.corner,...v.crop,i*w,0,w,cell[i])
+      const img=new Image();img.src=v.picture;await img.decode()
+      x.drawImage(img,...v.sourceCorner,...v.crop,i*w,0,w,cell[i])
       say('Generated: '+v.name.replace(stage.id+'_','')+(v.used?'':', not used in the fit'),i,0)
     }
     for(const [j,kind] of rows.entries()){

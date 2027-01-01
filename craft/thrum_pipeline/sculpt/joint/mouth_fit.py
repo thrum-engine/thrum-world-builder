@@ -237,12 +237,13 @@ def fit_person(skin: Skin, dental: Dental, arches: Arches, moves: Moves, ch: Cha
     log(f"   Registered anterior support {offset:.2f} mm")
     total, support = fit.support(shots, views)
     report = {"character": ch.name, "seat_z_mm": round(offset, 3), "seconds": round(time.monotonic() - start), "support": round(total, 2), "bite": fit.met, "shape_sd": round(float(np.sqrt((fit.tau**2).mean())), 2), "upper_row_moved": np.round(fit.up, 2).tolist(), "used": {}, "unseen": {}}
-    rows = []
+    rows, crops = [], []
 
     def note(s: Shot, v: View, where: str, sure: float) -> None:
         e = miss(fit, s, v)
         report[where][s.name] = e | {"support": sure, "failed": sure > FAILED}
         overlay(fit, s, v, out / f"{s.name}.png")
+        crops.append(s.crop)
         rows.append({
             "name": s.name, "picture": str(file(s.name).relative_to(ROOT)), "psi": np.round(v.z @ moves.psi, 5).tolist(), "R": v.R.tolist(), "t": v.t.tolist(), "f": float(v.f), "size": list(s.whole.shape[1::-1]),
             "corner": list(s.corner), "crop": list(s.crop.shape[1::-1]), "used": where == "used", "together": s.together, "angle": 0.0 if s.together else round(opened(v.low, fit.bite), 2), "miss_mm": e["mm"], "support": sure,
@@ -263,6 +264,9 @@ def fit_person(skin: Skin, dental: Dental, arches: Arches, moves: Moves, ch: Cha
         v = fit.run([s], plan=((0.8, 3), (0.6, 2)), views=[fit.place_jaw(s, v)], frozen=True, lens_sd=60.0)[0]
         note(s, v, "unseen", fit.support([s], [v])[1].get(s.name, 9.0))
     (out / "views.json").write_text(json.dumps(rows))
+    if out.resolve() == (ROOT / "workspace/studies/mouth/real" / ch.name).resolve():
+        from .mouth_reference import publish
+        publish(ch.name, rows, crops)
     (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
     return report
 

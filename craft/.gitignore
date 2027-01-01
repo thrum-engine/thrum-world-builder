@@ -20,6 +20,7 @@ exports/*.zip
 /web/public/characters/
 /web/public/actors/
 /web/public/lab/
+/web/.local-reference/
 /proof/**/*
 !/proof/**/
 !/proof/**/*.md
