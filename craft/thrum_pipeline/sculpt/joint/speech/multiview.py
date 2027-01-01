@@ -200,7 +200,7 @@ def solve(data, log=print, *, head=None):
                 cameras=rotations, offsets=offsets, separation=angles, residual=residual, pixel_errors=error/scale)
 
 
-def observed_opening(data, *, head=None):
+def observed_opening(data, *, head=None, with_sigma=False):
     """The actual central wet-edge pixels, before fitting a common expression."""
     from . import aperture
 
@@ -213,7 +213,10 @@ def observed_opening(data, *, head=None):
     if u == l or max(distance[0, u], distance[1, l]) > 1e-5:
         raise ValueError("This GLR index does not observe both central lip margins")
     p = data["points"]
-    return (p[:, :, l, 1] - p[:, :, u, 1]).T
+    gap = (p[:, :, l, 1] - p[:, :, u, 1]).T
+    if with_sigma:
+        return gap, np.hypot(data["unsure"][:, :, l], data["unsure"][:, :, u]).T
+    return gap
 
 
 def process(movie, slate, folder, *, inspect=False, log=print, recorded=False):
@@ -233,7 +236,8 @@ def process(movie, slate, folder, *, inspect=False, log=print, recorded=False):
         if profile.use_profile(track, layout):
             data = saved("glr") if recorded else marks(movie, track["rects"], folder, log)
             head = gnm.Head(data["index"])
-            report = profile.review(report, track, data, observed_opening(data, head=head))
+            gap, sigma = observed_opening(data, head=head, with_sigma=True)
+            report = profile.review(report, track, data, gap, margin_sigma=sigma)
     if data is None and report["reviews"]:
         data = saved("glr") if recorded else marks(movie, track["rects"], folder, log)
         head = gnm.Head(data["index"])

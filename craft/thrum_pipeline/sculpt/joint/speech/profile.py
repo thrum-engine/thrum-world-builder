@@ -93,7 +93,58 @@ def near_eye(data):
     return side, vertical, sigma
 
 
-def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
+def profile_samples(gap, sigma, peaks, fps):
+    """Check each independent observation in units of its own camera.
+
+    A sustained opening can have its highest sample at opposite ends in
+    two views. A split near the prominence cut is also unstable. For a
+    calibrated pair require an actual summit in both tracks and compare
+    every exposure in both directions. No signal is retimed or repaired.
+    """
+    if gap.shape != sigma.shape or gap.ndim != 2 or gap.shape[1] != 2:
+        raise ValueError("Expected two simultaneous lip margin measurements")
+    if not np.all(np.isfinite(sigma) & (sigma > 0)):
+        raise ValueError("Invalid uncertainty on measured lip margins")
+    low, high = np.percentile(gap, [5, 95], axis=0)
+    span = high - low
+    if np.any(span <= 0):
+        return dict(usable=False, reason="Insufficient profile movement")
+    y = (gap - low) / span
+    noise = sigma / span
+    # Each camera needs enough resolution to distinguish a complete
+    # prominence from uncertainty in its two edge observations.
+    if np.any(3 * np.median(noise, axis=0) >= .25):
+        return dict(usable=False, reason="Unresolved central lip edges")
+    crest = [find_peaks(g, distance=max(1., fps*.12))[0] for g in y.T]
+    at = np.arange(len(gap))
+    # Clipping the sample index at the ends never creates a new exposure.
+    near = np.clip(at[:, None] + [-1, 0, 1], 0, len(at)-1)
+    report = []
+    for i, j in ((0, 1), (1, 0)):
+        difference = np.abs(y[:, i, None] - y[near, j])
+        sigma_ab = np.hypot(noise[:, i, None], noise[near, j])
+        residual = difference / np.minimum(.25, 3 * sigma_ab)
+        worst = int(np.argmax(residual.min(1)))
+        matched = []
+        for p in peaks[i]:
+            # Even a flat-topped vowel has a summit in each view.
+            # A neighbouring shoulder alone cannot stand in for one.
+            match = crest[j][np.abs(crest[j]-p) <= 2]
+            if not len(match):
+                return dict(usable=False, reason=f"No corresponding lip peak for panel {i+1} exposure {p}")
+            q = int(match[np.argmin(np.abs(match-p))])
+            if matched and q <= matched[-1][1]:
+                return dict(usable=False, reason="Repeated lip peak")
+            if abs(y[p,i]-y[q,j]) >= min(.25, 3*np.hypot(noise[p,i], noise[q,j])):
+                return dict(usable=False, reason=f"Different lip openings at exposures {p} and {q}")
+            matched.append([int(p), q])
+        report.append(dict(panel=i+1, peaks=matched, worst=worst,
+                           error=float(residual[worst].min()),
+                           discordant=np.flatnonzero(residual[:,1] >= 1).tolist()))
+    return dict(usable=all(r["error"] < 1 for r in report), panels=report)
+
+
+def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None, margin_sigma=None):
     """Check lip timing globally and over each word, plus the single visible lid."""
     reasons = []
     if (gap.shape not in ((len(seconds), 2), (len(seconds), 3)) or len(seconds) < 12 or
@@ -116,12 +167,18 @@ def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
         peaks.append(p)
     if not all(len(p) for p in peaks):
         reasons.append("Insufficient independent profile articulation")
-    for p in peaks[-1]:
-        if not any((abs(seq-p)<=2).any() for seq in peaks[:-1]):
-            reasons.append(f"Unmatched profile vowel at {seconds[p]:.2f}s")
-    for p in peaks[0]:
-        if all((abs(seq-p)<=1).any() for seq in peaks[1:-1]) and not (abs(peaks[-1]-p)<=2).any():
-            reasons.append(f"Missing profile vowel at {seconds[p]:.2f}s")
+    samples = None
+    if gap.shape[1] == 2 and margin_sigma is not None:
+        samples = profile_samples(gap, margin_sigma, peaks, fps)
+        if not samples["usable"]:
+            reasons.append(samples.get("reason", "Profile and front lip observations disagree"))
+    else:
+        for p in peaks[-1]:
+            if not any((abs(seq-p)<=2).any() for seq in peaks[:-1]):
+                reasons.append(f"Unmatched profile vowel at {seconds[p]:.2f}s")
+        for p in peaks[0]:
+            if all((abs(seq-p)<=1).any() for seq in peaks[1:-1]) and not (abs(peaks[-1]-p)<=2).any():
+                reasons.append(f"Missing profile vowel at {seconds[p]:.2f}s")
     for i in range(0, len(seconds)-round(fps)+1, max(1, round(.5*fps))):
         sl = slice(i, i+round(fps))
         if np.ptp(front[sl]) < .25*np.ptp(front):
@@ -159,10 +216,11 @@ def time_profile(seconds, fps, gap, lids, uncertainty, blink, *, opened=None):
                 if not any(abs(event-other)*fps<=1.01 for other in b):
                     reasons.append(f"Profile blink disagreement at {event:.2f}s")
     return dict(tracker="GLR", tracked=len(seconds), timing=timing, blinks=closures,
-                openings=[seconds[k].tolist() for k in peaks], reasons=reasons)
+                openings=[seconds[k].tolist() for k in peaks], reasons=reasons,
+                **({"samples": samples} if samples is not None else {}))
 
 
-def review(report, track, data, gap):
+def review(report, track, data, gap, *, margin_sigma=None):
     """Retain the raw detector coverage as well as the separate observations."""
     if len(track["seconds"]) != len(gap) or float(data["fps"]) != float(track["fps"]):
         raise ValueError("Different camera clocks for profile checks")
@@ -184,7 +242,7 @@ def review(report, track, data, gap):
     opened = ((score < .4) & np.isfinite(principal["points"]).all((-2, -1))).all(1)
     eye, lids, sigma = near_eye(data)
     result = time_profile(track["seconds"], float(track["fps"]), gap, lids, sigma,
-                          base["blinks"][0], opened=opened)
+                          base["blinks"][0], opened=opened, margin_sigma=margin_sigma)
     result["visibleEye"] = eye
     base["tracked"] = report["tracked"]
     base["profile"] = result

@@ -124,3 +124,36 @@ class Master(unittest.TestCase):
         result = self.review()
         self.assertFalse(result["usable"])
         self.assertIn("Panel 1", str(result["reasons"]))
+
+    def test_paired_peak_check_uses_complete_margin_tracks(self):
+        # Both views show the same sustained opening, but pick different
+        # ends as their largest sample. Both crests remain directly visible.
+        front = np.array([0]*10+[6, 12, 19, 18, 17, 17, 17, 17.5, 18, 17, 9, 3]+[0]*12, float)
+        side = front.copy()
+        side[12], side[18] = 18, 19
+        data = np.column_stack((front, side))
+        peaks = [np.array([12]), np.array([18])]
+        sigma = np.full(data.shape, .65)
+        proof = profile.profile_samples(data, sigma, peaks, 24)
+        self.assertTrue(proof["usable"], proof)
+        self.assertEqual(proof["panels"][0]["peaks"], [[12, 12]])
+        self.assertEqual(proof["panels"][1]["peaks"], [[18, 18]])
+        # Change only a release between the peaks. The peak times are
+        # identical but a real closing and reopening must still be caught.
+        data[15:17, 1] = 0.
+        self.assertFalse(profile.profile_samples(data, sigma, peaks, 24)["usable"])
+
+    def test_pair_refuses_uncertain_edges_missing_peaks_and_delays(self):
+        peaks = [np.array([12, 21, 33, 47, 54])]*2
+        sigma = np.full_like(self.gap, .5)
+        for offset in (-2, 2):
+            x = self.gap.copy()
+            x[:, 1] = np.roll(x[:, 1], offset)
+            self.assertFalse(profile.profile_samples(x, sigma, peaks, 24)["usable"])
+        self.assertFalse(profile.profile_samples(self.gap, sigma*10, peaks, 24)["usable"])
+        with self.assertRaises(ValueError):
+            profile.profile_samples(self.gap, sigma[:24], peaks, 24)
+        with self.assertRaises(ValueError):
+            profile.profile_samples(self.gap, sigma*np.nan, peaks, 24)
+        self.gap[28:38, 1] = 0.
+        self.assertFalse(profile.profile_samples(self.gap, sigma, peaks, 24)["usable"])
