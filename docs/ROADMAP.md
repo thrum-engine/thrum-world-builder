@@ -5,6 +5,18 @@ This roadmap synthesizes the active tracks across [`landscapes/`](../landscapes/
 
 ---
 
+## 0. Unified World-Building & Asset Architecture (Cross-Stack Plan)
+
+Master blueprint: [`WORLD-BUILDING-ARCHITECTURE.md`](WORLD-BUILDING-ARCHITECTURE.md) — unites terrain/erosion, sloped cities/buildings, beings (with modular `overlay`/`groom`/`wardrobe`/`equipment` kits), non-human races, animals/monsters, motions/speech, vehicles/boats, and jointed mechanisms across `world-builder/`, `assets/`, `engine/`, and `projects/showcases/`. Keeps zero embedded LLMs inside tools/UIs (intelligence stays in the coding harness; `:5210` Reference Studio, `thrum view`/`:5173`, and `thrum tools` `F1` remain deterministic instruments).
+
+- **Phase 1:** Universal Kit Contract v2 (`manifest.json`/`index.json` across all 6 kit categories) & public-SDK World Compiler (retiring `grove-thrum-probe`).
+- **Phase 2:** Fast Rust/`wgpu` geomorphology & physical erosion kernel + terrain-adaptive sloped city/road/parcel solver + physics-settled dressing & `edits.json` ID round-trip via `pixel`.
+- **Phase 3:** Multi-archetype `:5210` Reference Studio (external Midjourney intake, dressed→bare peeling, `Tab` blink-compare) + `GNM Body v4` sculpt → `.character.glb` + `faces.md`/`cloth.md`/runtime `wear()` + 5-layer loadouts & motion retargeting.
+- **Phase 4:** Non-human humanoid races, taxonomic/custom creatures & monsters (non-human `Figure` gaits & slope alignment), vehicles/boats, and `.mechanism.ron` jointed machines with headless probes.
+- **Phase 5:** Project-local `thrum-world` MCP, 4 new specialist skills, and flagship eroded-valley + sloped-town playable showcase in `projects/showcases/`.
+
+---
+
 ## 1. Landscapes Track (`landscapes/`)
 
 Detailed historical phase notes live in [`landscapes/docs/plans/ROADMAP.md`](../landscapes/docs/plans/ROADMAP.md).

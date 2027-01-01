@@ -11,11 +11,14 @@ Full-frame overviews and global medians hide local failures: a body with a `3°`
 
 An inspection is complete when you have:
 
-1. Run [audit_cli.py](../../craft/thrum_pipeline/verify/sculpt_fidelity/audit_cli.py) on the exported GLB and read its JSON output alongside both generated sheets (`audit_regions_zoom.png` and `audit_hotspots.png`) at high resolution.
-2. Checked the same build in `/sculpt.html` using a deep link pinned to the exact character, subject, stage, view, and mode, confirming the live mesh and normals match the offline export.
+1. Run [audit_cli.py](../../craft/thrum_pipeline/verify/sculpt_fidelity/audit_cli.py) (with `--gate-profile grind` and `--trace-dir` when substeps exist; `--scope generic` for non-humanoid assets) on the exported GLB and read its JSON output alongside the generated high-zoom plates at high resolution:
+   - **`audit_top_blobs_16x.png`** — asset-agnostic top-8 worst interior `>20°` error blobs and `|Mesh Clay − Ref Clay|` anomalies rendered at 16× (`Ref Clay | Mesh Clay | Ref Normal | Mesh Normal | Highlight Errors`).
+   - **`audit_thin_appendages_15x.png`** — auto-detected thin extremities (fingers, claws, toes, horns) rendered Front AND Back at 15× with contour curvature (`p95_turn_deg`).
+   - **`audit_regions_zoom.png`**, **`audit_hotspots.png`**, and (when tracing) **`audit_substep_trace.png`**.
+2. Checked the same build live in `/sculpt.html` at **`14×+` zoom** on any previously problematic zone using a deep link pinned to the exact character, subject, stage, view, and mode (`mode=clay`, `mode=normal`, AND `mode=error&channel=normal`), confirming `0` console/WebGL errors and visual parity with offline plates.
 3. Reported the main finding first, separating **verified observations** (seen directly in zoomed pixels or measured output, naming the region, angle, channel, and file path) from **suspected causes**, and stating clearly whether each defect is fixed or still open.
 
-Passing global medians or Front-only checks never waive a visible local defect.
+Passing global medians or `3×` Front-only overviews never waive a visible `14×` local defect. Always inspect `Ref Clay` vs `Mesh Clay` alongside `Highlight Errors` — smooth normals hide clay bumps, and clay alone hides gradual normal drift.
 
 ## What to look for (traps that fool a quick glance)
 

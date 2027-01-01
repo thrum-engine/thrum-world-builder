@@ -119,14 +119,15 @@ thrum-world-builder/
 ├── docs/
 │   ├── ROADMAP.md          # Unified milestones & active resume handoffs
 │   └── CONTRACTS.md        # Coordinates, units, asset-vs-engine boundary, holdouts
-├── skills/                 # All 11 active agent skills (landscapes + craft)
+├── skills/                 # All 13 active agent skills (landscapes + craft)
 ├── landscapes/             # Procedural worlds, biomes & botanicals (Node 24 + Git LFS)
 └── craft/                  # Characters, Playground, sculpt & buildings (Python 3.13/bpy + Three.js)
 ```
 
-All **11 active agent skills** live under [`skills/`](skills/) (`build-game-world`, `build-asset-family`,
+All **13 active agent skills** live under [`skills/`](skills/) (`build-game-world`, `build-asset-family`,
 `review-game-asset`, `thrum-sculpt-build`, `thrum-visual-inspection`, `thrum-surface-review`, `thrum-face-review`,
-`thrum-hair-review`, `thrum-motion-inspection`, `thrum-building-build`, `thrum-building-review`) — see
+`thrum-hair-review`, `thrum-likeness-pass`, `thrum-motion-inspection`, `minimax-h3-image`, `thrum-building-build`,
+`thrum-building-review`) — see
 [`AGENTS.md`](AGENTS.md) for the full skill map.
 
 ### Active Resume Handoffs

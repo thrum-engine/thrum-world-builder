@@ -22,14 +22,14 @@ This document defines the invariants shared between `landscapes/`, `craft/`, [`t
 
 ## 3. Cache-First `thrum-assets` Contract
 
-- **`thrum-assets`** holds only finished, verified, drop-in MIT/CC0 kits (`assets/<biome>/<id>/<id>.gltf`, `.bin`, `textures/`, `manifest.json`, `preview.png`, `LICENSE`, plus root `index.json`).
+- **`thrum-assets`** holds finished MIT/CC0 kits. The [v2 kit contract and commands](../contracts/README.md) cover self-contained GLBs, Grove glTF and buffers, tileable soils and companion data. Read `entry` and `semantics` from the checked manifest. Each kit under `assets/<biome>/<id>/` contains `manifest.json`, `preview.png`, `LICENSE` and a hashed payload. The library root has `index.json`.
 - **`landscapes/`** owns the procedural generators and lossless MIT raw ingredients (`landscapes/factory/environments/grove/sources/`, pinned in [`contracts/thrum-assets.lock.json`](../contracts/thrum-assets.lock.json) and [`landscapes/assets.lock.json`](../landscapes/assets.lock.json)).
 - `defaultAssetsRoot()` in [`landscapes/factory/scripts/grove/thrum-assets.mjs`](../landscapes/factory/scripts/grove/thrum-assets.mjs) resolves in order:
   1. `THRUM_ASSETS` environment variable
   2. `../../assets` (when mounted inside `thrum-studio/world-builder/landscapes`)
   3. `../../thrum-assets` (sibling `thrum-assets` beside `thrum-world-builder`)
   4. `../thrum-assets` (legacy fallback)
-- Whenever a pre-built kit is absent or its `speciesFingerprint` mismatches, `landscapes/` falls back seamlessly to deterministic procedural generation.
+- Botanical cache misses fall back to procedural generation. Species fingerprints cover the selected registration and atlas groups, the module, its helper dependencies and approved inputs. Registering another species leaves unrelated geometry reusable. An explicit SDK kit pin fails if its release or bytes have changed.
 
 ## 4. Character & Sculpt Schemas (`contracts/`)
 

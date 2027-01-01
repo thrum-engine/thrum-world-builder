@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://thrum.dev/contracts/index.v2.schema.json",
+  "title": "Thrum asset catalogue, version 2",
+  "description": "The index itself is MIT. Consult each kit's license. A v2 index can pin untouched schema 1 species alongside schema 2 kits.",
+  "type": "object",
+  "required": ["schema", "license", "count", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": 2},
+    "license": {"const": "MIT"},
+    "count": {"type": "integer", "minimum": 0},
+    "assets": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["schema", "kind", "id", "biome", "license", "label", "fingerprint", "path", "manifest", "manifestSHA256", "preview"],
+        "if": {"properties": {"schema": {"const": 2}}},
+        "then": {"required": ["version", "entry"]},
+        "properties": {
+          "schema": {"enum": [1, 2]},
+          "kind": {"$ref": "#/definitions/name"},
+          "id": {"$ref": "#/definitions/name"},
+          "biome": {"$ref": "#/definitions/name"},
+          "label": {"type": "string", "minLength": 1},
+          "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "license": {"enum": ["MIT", "CC0-1.0"]},
+          "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+          "path": {"type": "string", "pattern": "^assets/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$"},
+          "manifest": {"$ref": "#/definitions/file"},
+          "manifestSHA256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "entry": {"$ref": "#/definitions/file"},
+          "gltf": {"$ref": "#/definitions/file"},
+          "preview": {"$ref": "#/definitions/file"}
+        }
+      }
+    }
+  },
+  "definitions": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
+    "file": {"type": "string", "pattern": "^assets/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/(?:textures/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*$"}
+  }
+}

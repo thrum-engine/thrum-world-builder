@@ -5,6 +5,7 @@ Read [VISION.md](VISION.md) first, then follow the subproject instructions for t
 - **Landscapes, biomes, foliage, props & world layout:** [`landscapes/AGENTS.md`](landscapes/AGENTS.md)
 - **Characters, Playground, sculpting, hair & buildings:** [`craft/AGENTS.md`](craft/AGENTS.md)
 - **Shared contracts & schemas:** [`docs/CONTRACTS.md`](docs/CONTRACTS.md) and [`contracts/`](contracts/)
+- **Unified world-building & asset architecture (all domains):** [`docs/WORLD-BUILDING-ARCHITECTURE.md`](docs/WORLD-BUILDING-ARCHITECTURE.md)
 - **Roadmap & active handoffs:** [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 ## Active Workstreams (Start Here)
@@ -16,7 +17,7 @@ Read [VISION.md](VISION.md) first, then follow the subproject instructions for t
 | **Buildings & Street Assets** *(walkable shop houses, interiors, hinged doors, Thrum packages — Rook & Reed / Ivy Loom)* | [`craft/docs/asset-production.md`](craft/docs/asset-production.md) · `craft/thrum_pipeline/buildings/` · `craft/thrum_pipeline/asset/` | `craft/.venv/bin/python craft/thrum.py asset plan ...` (cached builds live in gitignored `craft/workspace/city/production/`) |
 | **Landscapes, Biomes & PNW Botanicals** *(terrain, `blueprint`, `edit`, `embed`, species → `thrum-assets`)* | [`landscapes/AGENTS.md`](landscapes/AGENTS.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · `landscapes/factory/scripts/grove/` | `node landscapes/factory/scripts/grove/cli.mjs describe` · `npm --prefix landscapes test` |
 
-## Unified `skills/` (11 Active Skills)
+## Unified `skills/` (13 Active Skills)
 
 All skills live at the repository root under [`skills/`](skills/) (and are symlinked into `.agents/skills/` when mounted inside [`thrum-studio`](https://github.com/thrum-engine/thrum-studio)):
 
@@ -28,6 +29,8 @@ All skills live at the repository root under [`skills/`](skills/) (and are symli
 | Craft | [`skills/thrum-sculpt-build/SKILL.md`](skills/thrum-sculpt-build/SKILL.md) | Build/debug GNM pure-quad Catmull-Clark & shell sculpts |
 | Craft | [`skills/thrum-visual-inspection/SKILL.md`](skills/thrum-visual-inspection/SKILL.md) | Run `audit_cli` and multi-angle bare-clay visual inspection |
 | Craft | [`skills/thrum-surface-review/SKILL.md`](skills/thrum-surface-review/SKILL.md) | Evaluate skin surface, microdetail, pores, and delit response |
+| Craft | [`skills/thrum-likeness-pass/SKILL.md`](skills/thrum-likeness-pass/SKILL.md) | Bring a finished head as close to its reference pictures as it goes, area by area, and mend the step that causes each difference |
+| Craft | [`skills/minimax-h3-image/SKILL.md`](skills/minimax-h3-image/SKILL.md) | Draw photorealistic stills, sheets and turnarounds with MiniMax H3 Image |
 | Craft | [`skills/thrum-face-review/SKILL.md`](skills/thrum-face-review/SKILL.md) | Review facial likeness, skull alignment, pupils, and expressions |
 | Craft | [`skills/thrum-hair-review/SKILL.md`](skills/thrum-hair-review/SKILL.md) | Review hair cards, strand roots, silhouette, and wind inertia |
 | Craft | [`skills/thrum-motion-inspection/SKILL.md`](skills/thrum-motion-inspection/SKILL.md) | Inspect oral seals, jaw articulation, and motion deformation |

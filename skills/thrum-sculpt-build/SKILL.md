@@ -9,21 +9,28 @@ Build a clean, watertight bare-clay sculpt that honors the calibrated reference 
 
 ## What done looks like
 
-A sculpt stage is ready only when `audit_cli.py` exits `0` on every audited view, you have inspected the generated zoomed plates (`audit_regions_zoom.png` and `audit_hotspots.png`) and the live `/sculpt.html` view, and previously locked views show no regression.
+A sculpt stage is ready only when you have run an **autonomous grind-to-zero loop** until `audit_cli.py` is clean on every audited view, inspected the generated 16×/15× microscope plates (`audit_top_blobs_16x.png`, `audit_thin_appendages_15x.png`, `audit_regions_zoom.png`, `audit_hotspots.png`) and the live `/sculpt.html` view at `14×+` zoom, and confirmed previously locked views show zero regression.
 
 ```sh
-THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.verify.sculpt_fidelity.audit_cli \
+THRUM_OFFLINE=1 .venv/bin/python -P -m thrum_pipeline.verify.sculpt_fidelity.audit_cli \
   --mesh PATH/TO/sculpt.glb \
+  --base-mesh PATH/TO/00_base_l0.glb \
+  --trace-dir PATH/TO/substeps \
   --cameras PATH/TO/solved_cameras.json \
   --views-dir PATH/TO/views \
   --maps-dir PATH/TO/maps \
   --views front \
+  --gate-profile grind \
   --out-dir PATH/TO/audit_out
 ```
 
-Add `--locked-mesh PREV.glb --locked-views front` whenever adding a new view on top of locked views, and `--trace-dir PATH/TO/substeps/` to attribute failing patches across intermediate solver meshes (`audit_substep_trace.png`).
+Use `--scope generic` for non-humanoid assets (creatures, props, buildings), and add `--locked-mesh PREV.glb --locked-views front` whenever adding a new view on top of locked views.
 
-When the gate fails, investigate the failing regions, trace which sub-step introduced each defect, fix the underlying cause, and re-run until it passes. Do not present a build as ready while the gate is red; if you are genuinely blocked, report the failing checks, the zoomed crop, and the sub-step trace.
+### Autonomous grind-to-zero discipline
+
+1. **Always bisect substeps before editing solver code:** Inspect `audit_top_blobs_16x.png` and `audit_substep_trace.png` (`00_base → 01_inplane → 02_prealign → 03_poisson → 04_sculpt`) to pinpoint *which exact substep* introduced a defect before changing parameters. Never patch downstream symptoms of an upstream shrinkage or misalignment.
+2. **Use the generic backbone & fast checkpoints:** Route new characters, creatures, props, and buildings through `thrum_pipeline.sculpt.universal_sculpt.sculpt_single_view_universal(...)` rather than duplicating solver stages, and pass `--resume-from 01_inplane_l0` / `02_prealign_l1` during inner tuning loops to skip unchanged upstream steps.
+3. **Do not hand off a view while real local blobs remain:** Never ask the user to approve or advance a view while `audit_top_blobs_16x.png` shows a real (`>3–4 mm` wide) interior red error cluster or clay bump, or while `audit_thin_appendages_15x.png` shows dipped tips, web creases, or back-side dents. Keep grinding autonomously until only unavoidable 1–2 px grazing seam hairlines remain, or report the exact failing blob, substep trace, and blocker.
 
 ## Prior art worth reading before inventing
 

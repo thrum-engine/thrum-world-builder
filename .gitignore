@@ -18,3 +18,10 @@ craft/workspace/
 craft/sources/
 craft/exports/
 craft/web/dist/
+
+# Left behind by tools and trials on this machine
+.ui-review/
+craft/refit_*/
+/craft/look.jpg
+/craft/seen.json
+/craft/actors
