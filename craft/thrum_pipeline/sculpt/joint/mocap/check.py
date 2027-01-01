@@ -4,6 +4,7 @@
     … check <actor id> Film=Walk@3,Run@9,Idle@15 …                                           one sequence as somebody asks for it, under a name of its own
 
 It looks at the bones after everybody has moved them (web/lab/motion/tools/trace.mjs), so it judges clips, what lies between them, and whoever adds to them.
+`--surfaces` also measures both arms against the posed torso and legs, including transitions.
 `again` judges the traces that are there. Whoever adds a clip, a person or a layer runs it before anybody looks.
 """
 
@@ -62,6 +63,7 @@ class Seen:
         num = np.array([[float(v) for v in q[1:]] for q in r])
         self.t, self.rest, self.plant, self.ground, self.way, self.load = num[:, 0], num[:, 1], num[:, 2:4] > 0.5, num[:, 4:6], num[:, 6:8], num[:, 8]
         self.contact = d.get("contact", [])
+        self.clearance = d.get("clearance")
         self.low = num[:, 9:11] if num.shape[1] > 10 else None  # the lowest skin of each foot as it is drawn, millimetres
         self.F, self.time = len(r), np.arange(len(r)) / RATE
         self.clips, self.acts = {c["name"]: c for c in d["clips"]}, d["acts"]
@@ -134,6 +136,19 @@ def elbows(s: Seen, side: str) -> np.ndarray:
 def runs_of(on: np.ndarray, least: int = 1) -> list[tuple[int, int]]:
     e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
     return [(int(a), int(b)) for a, b in zip(e[::2], e[1::2]) if b - a >= least]
+
+
+def arm_clearance(frames, samples, worst):
+    """Minimum signed distances to posed triangles, upper arm to hand, left then right."""
+    if samples is None:
+        return {}
+    gaps = np.asarray(samples, dtype=float)
+    if not frames or gaps.shape != (frames, 6) or not np.isfinite(gaps).all():
+        raise ValueError("Invalid arm surface measurements")
+    for i, side in enumerate(("left", "right")):
+        for j, part in enumerate(("upper arm", "forearm", "hand")):
+            worst(-gaps[:, 3*i+j], 1., f"{side} {part} through body by {{:.2f}} mm", 1)
+    return {"arm gap mm": gaps.min(axis=0).tolist()}
 
 
 def hand_contacts(frames, samples, worst):
@@ -222,6 +237,7 @@ class Check:
                 add(i, what.format(x[i]), x[i] / limit)
 
         told.update(hand_contacts(s.F, s.contact, worst))
+        told.update(arm_clearance(s.F, s.clearance, worst))
 
         # Joints
         bent = {}
@@ -478,7 +494,7 @@ def ways(rows: list[dict]) -> dict[str, tuple[list, float]]:
     return out
 
 
-def main(who: str, only: list[str], again: bool, show: int) -> None:
+def main(who: str, only: list[str], again: bool, show: int, *, surfaces: bool = False) -> None:
     folder = HOME / "check" / who
     folder.mkdir(parents=True, exist_ok=True)
     rows = json.loads((OUT / who / "clips.json").read_text())
@@ -495,7 +511,7 @@ def main(who: str, only: list[str], again: bool, show: int) -> None:
         raise ValueError(f"No playable motion in {who}")
     if not again:
         for name, (acts, long) in todo.items():
-            r = sp.run(["node", str(TRACE), who, name, json.dumps(acts), str(round(long, 2)), *([os.environ["EXTRA"]] if "EXTRA" in os.environ else [])], env={**os.environ, "OUT": str(folder)}, capture_output=True, text=True)
+            r = sp.run(["node", str(TRACE), who, name, json.dumps(acts), str(round(long, 2)), *([os.environ["EXTRA"]] if "EXTRA" in os.environ else [])], env={**os.environ, "OUT": str(folder), "THRUM_ARM_CLEARANCE": str(int(surfaces))}, capture_output=True, text=True)
             if r.returncode or ":off" in r.stdout:
                 raise RuntimeError(f"Trace failed for {name}: {r.stdout[-400:]} {r.stderr[-600:]}")
     missing = [k for k in todo if not all((folder / f"{k}.{ext}").is_file() for ext in ("json", "f32"))]
@@ -508,6 +524,8 @@ def main(who: str, only: list[str], again: bool, show: int) -> None:
     faults, told = [], {}
     for s in seen:
         if s.name in todo:
+            if surfaces and s.clearance is None:
+                raise ValueError(f"{s.name} needs a new trace with --surfaces")
             f, told[s.name] = c.judge(s)
             faults += f
     for name, t in told.items():
@@ -520,4 +538,5 @@ def main(who: str, only: list[str], again: bool, show: int) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], [x for x in sys.argv[2:] if x not in ("again", "all")], "again" in sys.argv, 400 if "all" in sys.argv else 45)
+    main(sys.argv[1], [x for x in sys.argv[2:] if x not in ("again", "all", "--surfaces")],
+         "again" in sys.argv, 400 if "all" in sys.argv else 45, surfaces="--surfaces" in sys.argv)
