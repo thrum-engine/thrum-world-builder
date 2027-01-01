@@ -526,10 +526,11 @@ def build(skin: Skin, dental: Dental, arches: Arches, ch: Character, teeth: np.n
             from .mouth_scatter import surfaces, neighbours
 
             labels = np.where(tone[m1, 0] > .5, one.crown[m1], 0)
-            outer, inner = surfaces(p1[m1], n1[m1], triangles, labels, axis)
+            adjacent = neighbours(p1[m1], n1[m1], labels, axis)
+            outer, inner = surfaces(p1[m1], n1[m1], triangles, labels, axis, adjacent=adjacent)
             pack.add(k + "_outer", outer)
             pack.add(k + "_inner", inner)
-            pack.add(k + "_adjacent", neighbours(p1[m1], n1[m1], labels, axis))
+            pack.add(k + "_adjacent", adjacent)
     pack.add("tongue_position", f32(tongue)), pack.add("tongue_normal", f32(surface_normals(tongue, tq1)))
     pack.add("tongue_line", f32(dorsal(tongue, middle)[1]))
     pack.add("tongue_index", np.vstack([tq1[:, [0, 1, 2]], tq1[:, [0, 2, 3]]]).astype(np.uint16))

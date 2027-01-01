@@ -19,18 +19,15 @@ def layers(distance=SPREAD):
 class Diffusion(unittest.TestCase):
     def test_one_wall_gets_light_from_the_other(self):
         front, back = surfaces(*layers())
-        area = np.sqrt(3) / 3  # area per vertex in units of SPREAD squared
-        def weight(distance):
-            low = np.sqrt(max(distance**2 - area/(2*np.pi), 0.))
-            return np.exp(-low) - np.exp(-np.sqrt(low**2 + area/np.pi))
-        projected = (weight(1) + 2*weight(np.sqrt(5))) / (weight(0) + 2*weight(2))
-        np.testing.assert_allclose(front[:3, 3], 1/(1+projected))
+        # Equal samples on opposite sides have equal lateral weights.
+        # Only attenuation over the thickness separates their responses.
+        np.testing.assert_allclose(front[:3, 3], 1/(1+np.exp(-1)))
         np.testing.assert_allclose(front[:3, 3], back[3:, 3])
         np.testing.assert_allclose(front[:, 3] + back[:, 3], 1)
         np.testing.assert_allclose(front[:, 2], 1)
         np.testing.assert_allclose(back[:, 2], -1)
         thick = surfaces(*layers(4*SPREAD))[1]
-        self.assertTrue((thick[:3, 3] < back[:3, 3]).all())
+        np.testing.assert_allclose(thick[:3, 3], 1/(1+np.exp(4)))
 
     def test_neighbours_and_gums_do_not_share_enamel(self):
         p, n, f, labels, axis = layers()
@@ -42,9 +39,7 @@ class Diffusion(unittest.TestCase):
         np.testing.assert_array_equal(surfaces(p, n, f, labels, axis)[1], 0)
 
     def test_equal_walls_exchange_light_according_to_their_distance(self):
-        # The integral of exp(-r/d)/(2*pi*r*d) on an infinite plane
-        # separated by h is exp(-h/d). The other side receives this
-        # share after normalizing by the two planes' combined integral.
+        # Each parallel face has unit integral before depth attenuation.
         # Sample size covers over six spread lengths in every direction.
         steps = 33
         u = np.linspace(-6, 6, steps)
@@ -69,6 +64,50 @@ class Diffusion(unittest.TestCase):
         for a,b in zip(first, second, strict=True):
             np.testing.assert_allclose(a[:, :3]@turn, b[:, :3])
             np.testing.assert_allclose(a[:, 3], b[:, 3])
+
+    def test_lateral_footprint_with_unequal_patches(self):
+        p, n, f, labels, origin = layers()
+        # The farther triangle has a quarter of the area. Its three
+        # vertices are at different lateral distances from the exit.
+        p[3:, :2] *= .5
+        a, b = surfaces(p, n, f, labels, origin)
+        front = 1 + 2*np.exp(-2.)
+        back = .25*np.exp(-1.) * (np.exp(-.125) + np.exp(-1.125) + np.exp(-.875))
+        np.testing.assert_allclose(b[0, 3]/a[0, 3], back/front, rtol=2.e-6)
+
+    def test_contact_filters_incident_not_exit_area(self):
+        p, n, f, labels, origin = layers()
+        cap = np.zeros((len(p), 4))
+        cap[3:, :3] = n[3:]
+        cap[3:, 3] = .5
+        a, b = surfaces(p, n, f, labels, origin)
+        outer, inner = surfaces(p, n, f, labels, origin, adjacent=cap)
+        # Half of a hemisphere in solid angle projects to 75% of a disk.
+        np.testing.assert_allclose(inner[:, 3]/outer[:, 3], .25*b[:, 3]/a[:, 3], rtol=2.e-6)
+        np.testing.assert_allclose(outer[:, 3]+inner[:, 3], 1.)
+        cap[3:, :3] *= -1
+        for before, after in zip((a, b), surfaces(p, n, f, labels, origin, adjacent=cap)):
+            np.testing.assert_allclose(before, after)
+
+    def test_narrow_rim_does_not_replace_the_two_broad_surfaces(self):
+        p, n, f, labels, origin = layers()
+        # A third patch tangent to the arch direction, midway between them.
+        x = np.concatenate((p, (p[:3]+p[3:])*.5))
+        normal = np.concatenate((n, np.tile((1., 0., 0.), (3,1))))
+        a, b = surfaces(x, normal, np.vstack((f, [6, 7, 8])), np.full(9,11), origin)
+        np.testing.assert_allclose(a[:, :2], 0., atol=1.e-6)
+        np.testing.assert_allclose(b[:, :2], 0., atol=1.e-6)
+        np.testing.assert_allclose(a[6:, 3], .5)
+        np.testing.assert_allclose(b[6:, 3], .5)
+
+    def test_covered_and_invalid_contact(self):
+        p, n, f, labels, origin = layers()
+        cap = np.c_[n, np.ones(len(p))]
+        for a, b in zip(surfaces(*layers()), surfaces(*layers(), adjacent=cap)):
+            np.testing.assert_allclose(a, b)
+        for bad in (cap[1:], cap[:, :3], cap*2, cap+np.nan):
+            with self.assertRaises(ValueError):
+                surfaces(*layers(), adjacent=bad)
 
     def test_invalid_inputs(self):
         p, n, f, labels, axis = layers()

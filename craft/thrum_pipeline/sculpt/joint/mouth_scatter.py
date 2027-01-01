@@ -15,7 +15,22 @@ from scipy.spatial.distance import cdist
 SPREAD = .0014
 
 
-def surfaces(positions, normals, triangles, crowns, axis, *, spread=SPREAD):
+def _access(normal, adjacent):
+    """Fraction of the projected hemisphere not taken by the adjacent tooth.
+
+    The stored spherical cap has solid angle 2π times its fourth component.
+    Its area projected perpendicular to its axis is π sin²(theta). Use the
+    same cosine projection and convention as the runtime diffuse return.
+    """
+    cap = np.asarray(adjacent, float)
+    if (cap.shape != (len(normal), 4) or not np.isfinite(cap).all()
+            or np.any((cap[:, 3] < 0) | (cap[:, 3] > 1))):
+        raise ValueError("Invalid crown contact coverage")
+    facing = (normal * cap[:, :3]).sum(1).clip(0, 1)
+    return 1. - facing * cap[:, 3] * (2. - cap[:, 3])
+
+
+def surfaces(positions, normals, triangles, crowns, axis, *, spread=SPREAD, adjacent=None):
     """Return two N by 4 arrays of unit normals and shares, in the rest jaw.
 
     A row belongs to one anatomical tooth. Use a zero label for soft tissue.
@@ -33,23 +48,48 @@ def surfaces(positions, normals, triangles, crowns, axis, *, spread=SPREAD):
     a, b, c = p[f].transpose(1, 0, 2)
     share = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 6
     area = np.bincount(f.ravel().astype(np.intp), np.repeat(share, 3), minlength=len(p))
-    outward = ((p[:, [0, 2]] - axis) * normal[:, [0, 2]]).sum(1) > 0
+    radial = p[:, [0, 2]] - axis
+    outward = (radial * normal[:, [0, 2]]).sum(1) > 0
+    exposed = _access(normal, adjacent) if adjacent is not None else np.ones(len(p))
     outside, inside = np.zeros((2, len(p), 4), dtype=np.float32)
     for tooth in np.unique(labels[labels > 0]):
         ids = np.flatnonzero((labels == tooth) & (area > 0))
+        if not len(ids):
+            continue
         front = outward[ids]
+        # The two diffuse lobes represent the cheek and tongue faces.
+        # Integrate each in its projected area. A narrow edge running
+        # along the ray does not gather as much incident energy as a
+        # broad face, even when both have the same triangle area.
+        toward = radial[ids]
+        radius = np.linalg.norm(toward, axis=1, keepdims=True)
+        unit = np.divide(toward, radius, out=np.zeros_like(toward), where=radius > 0)
+        pole = np.average(unit, axis=0, weights=area[ids])
+        length = np.linalg.norm(pole)
+        availability = exposed[ids]
+        if length > 0:
+            pole /= length
+            along = abs(normal[ids][:, [0, 2]] @ pole)
+            if np.any(along > 1.e-8):
+                availability = availability * along
+        depth = toward @ pole
         for offset in range(0, len(ids), 256):
             sample = ids[offset:offset+256]
-            # The diffusion length describes energy per unit radius. At
-            # distance r that energy is shared around an annulus of
-            # circumference 2*pi*r. Integrate over each sample's own
-            # area, including at the origin where 1/r would be singular.
-            radius2 = cdist(p[sample], p[ids], metric="sqeuclidean")
-            disk = area[ids] / np.pi
-            lo = np.sqrt(np.maximum(radius2 - .5*disk, 0.))
-            hi = np.sqrt(lo*lo + disk)
-            kernel = np.exp(-lo/spread) * -np.expm1(-(hi-lo)/spread)
-            kernel /= kernel.sum(1, keepdims=True)
+            # The depth integral through parallel plates a distance h
+            # apart is exp(-h / spread). Let light diffuse transversely
+            # with a finite Gaussian footprint of the same length. This
+            # keeps the response of a flat plate without a 1/r peak at
+            # the origin that makes a sharp edge reflect mainly itself.
+            r2 = cdist(p[sample], p[ids], metric="sqeuclidean")
+            axial = abs(depth[offset:offset+len(sample), None] - depth)
+            lateral2 = np.maximum(0., r2 - axial**2)
+            kernel = np.exp(-axial/spread - .5*lateral2/spread**2) * area[ids]
+            projected = kernel * availability
+            total = projected.sum(1, keepdims=True)
+            # If no exposed patch is reachable, keep the local directions.
+            # The contact term in the shader still sees the blocked surface.
+            weights = np.where(total > 0, projected, kernel)
+            kernel = weights / weights.sum(1, keepdims=True)
             for out, keep in ((outside, front), (inside, ~front)):
                 if not keep.any():
                     continue
@@ -140,4 +180,3 @@ def neighbours(positions, normals, crowns, axis):
             result[ids[more]] = cap[more]
             best[more] = score[more]
     return result
-
