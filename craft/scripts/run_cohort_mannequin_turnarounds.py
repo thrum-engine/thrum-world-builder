@@ -64,7 +64,7 @@ from thrum_pipeline.playground.runpod_client import (
     pod_lifecycle_action,
     reset_h3_vram,
     start_h3_bootstrap,
-    update_pod_lease,
+    stop_behind,
 )
 from thrum_pipeline.playground.storage import PlaygroundStore, project_dir
 from thrum_pipeline.playground.turnaround_check import (
@@ -1883,7 +1883,7 @@ def main() -> None:
             pid = str(pod_state.get("pod_id") or "")
             if pid and (time.monotonic() - float(pod_state["last_refresh"])) >= 15.0 * 60.0:
                 try:
-                    update_pod_lease(pid, lease_capped_main)
+                    stop_behind({"id": pid}, time.time() + lease_capped_main * 60)
                     pod_state["last_refresh"] = time.monotonic()
                 except Exception:
                     pass
@@ -1899,7 +1899,7 @@ def main() -> None:
         pod_state["pod_id"] = pod_id
         pod_state["is_existing"] = is_existing
         try:
-            update_pod_lease(pod_id, lease_capped_main)
+            stop_behind({"id": pod_id}, time.time() + lease_capped_main * 60)
         except Exception as exc:
             print(f"[RunPod Lease WARN] Initial refresh failed on {pod_id}: {exc}", flush=True)
         pod_state["last_refresh"] = time.monotonic()
