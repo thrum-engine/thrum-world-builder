@@ -35,8 +35,8 @@ def verify(cast: Path, meta: dict) -> None:
     views = meta.get("views", [])
     if meta.get("master") != cast.name or len(views) != 2:
         raise ValueError("This film belongs to a different master")
-    for view, (name, yaw) in zip(views, (("head", 0), ("profile", 90)), strict=True):
-        if (view.get("field") != name or view.get("yaw") != yaw
+    for view, (name, allowed) in zip(views, (("head", (0,)), ("profile", (-90, 90))), strict=True):
+        if (view.get("field") != name or view.get("yaw") not in allowed
                 or digest(cast/(name+".png")) != view.get("portrait_sha256")):
             raise ValueError(f"The locked {name} differs from the film")
 
@@ -48,8 +48,8 @@ def from_project(project: str, folder: Path) -> dict:
     return result
 
 
-def measure(image, noise, model, yaw):
-    """Robust scaled camera estimate in pixels per mm, including a profile."""
+def oriented(image, noise, model, profile):
+    """Read the side from the photographed skull, without reflecting it."""
     points = np.column_stack((model*1000., np.ones(len(model))))
     if (points.shape != (len(image), 4) or image.shape != (len(points), 2)
             or noise.shape != (len(points),) or not np.isfinite(points).all()
@@ -62,12 +62,21 @@ def measure(image, noise, model, yaw):
             raise ValueError("Unable to measure the casting camera")
         weight = (noise**2+np.square(points@fit-image).sum(1))**-.5
     scale = np.linalg.norm(fit[:3], axis=0)
+    yaw = (90 if fit[2, 0] < 0 else -90) if profile else 0
     expected = [1., 0., 0.] if not yaw else [0., 0., -np.sign(yaw)]
     if not (scale.min() > 0 and fit[:3, 0]@expected > np.cos(np.deg2rad(15))*scale[0]
             and -fit[1, 1] > np.cos(np.deg2rad(15))*scale[1]):
         raise ValueError("Expected the locked front and true profile portraits")
     lo, hi = np.quantile(image, [.01, .99], axis=0)
-    return (lo+hi)/2, (hi[1]-lo[1])/scale[1], scale[1]
+    return yaw, ((lo+hi)/2, (hi[1]-lo[1])/scale[1], scale[1])
+
+
+def measure(image, noise, model, yaw):
+    """Validate a requested camera and return its crop measurements."""
+    seen, pose = oriented(image, noise, model, bool(yaw))
+    if seen != yaw:
+        raise ValueError("The portrait is the opposite profile")
+    return pose
 
 
 def crops(shapes, poses, width, height):
@@ -101,16 +110,18 @@ def prepare(cast: Path, folder: Path, *, width=640, height=768):
     marks, uncertainty, ids = face_reader.landmarks(images, follow=False)
     head = face_reader.Head(ids)
     good = head.rigid & (head.eye < 0)
-    poses = []
-    for i, yaw in enumerate((0, 90)):
-        scale = shapes[i][0]/images[i].shape[1]
-        poses.append(measure(marks[i, good]*scale, uncertainty[i, good]*scale, head.mean[good], yaw))
+    poses, yaws = [], []
+    for i, image in enumerate(images):
+        scale = shapes[i][0]/image.shape[1]
+        yaw, pose = oriented(marks[i, good]*scale, uncertainty[i, good]*scale, head.mean[good], i == 1)
+        poses.append(pose)
+        yaws.append(yaw)
     boxes, pitch = crops(shapes, poses, width, height)
     views, graph = [], []
     for i, (path, box) in enumerate(zip(paths, boxes, strict=True)):
         x, y, w, h = box
         graph.append(f"[{i}:v]crop={w}:{h}:{x}:{y}:exact=1,scale={width}:{height}:flags=lanczos,setsar=1[v{i}]")
-        views.append(dict(field=path.stem, yaw=i*90, panel=[i*width,0,width,height], crop=box,
+        views.append(dict(field=path.stem, yaw=yaws[i], panel=[i*width,0,width,height], crop=box,
                           original=list(shapes[i]), portrait_sha256=hashes[i]))
     folder.mkdir(parents=True)
     file = folder/"angles.png"

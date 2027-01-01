@@ -62,6 +62,12 @@ class Master(unittest.TestCase):
             master.measure(pixels, np.ones(300), xyz, 90)
         side = master.measure(xyz[:, [2, 1]]*-5000+[600, 700], np.ones(300), xyz, 90)
         self.assertAlmostEqual(side[2], 5., places=4)
+        opposing = xyz[:, [2, 1]]*[5000, -5000]+[700, 600]
+        yaw, other = master.oriented(opposing, np.ones(300), xyz, True)
+        self.assertEqual(yaw, -90)
+        self.assertAlmostEqual(other[2], side[2], places=4)
+        with self.assertRaisesRegex(ValueError, "opposite profile"):
+            master.measure(opposing, np.ones(300), xyz, 90)
         boxes, pitch = master.crops([(2100, 2250), (1600, 1600)], [front, side], 640, 768)
         for (x, y, w, h), pose in zip(boxes, (front, side), strict=True):
             self.assertLessEqual(abs(h-pitch*pose[2]*768), .5)
