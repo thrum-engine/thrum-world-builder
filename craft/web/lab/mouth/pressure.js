@@ -39,6 +39,47 @@ function table(data,width,n,format){
   return texture
 }
 
+export function contactField(data,rows,slot){
+  const {lip_anchor:at,lip_field:links}=data
+  const patch=new Float32Array(rows.length/2)
+  if(at==null&&links==null)return {patch,links:new Float32Array()}
+  if(!(at instanceof Uint32Array)||!(links instanceof Float32Array)
+    ||at.length%3||links.length%2||!at.length||links.length/2>=2**24){
+    throw Error('Incomplete lip motion surface')
+  }
+  let offset=0
+  for(let i=0;i<at.length;i+=3){
+    const v=at[i],n=at[i+2]
+    if(v>=slot.length||at[i+1]!==offset||offset+n>links.length/2){
+      throw Error('Lip motion row is outside the bound surface')
+    }
+    const id=slot[v]-1
+    // Vertices on the fixed perimeter supply samples only.
+    if(id>=0){patch[2*id]=offset;patch[2*id+1]=n}
+    offset+=n
+  }
+  if(2*offset!==links.length)throw Error('Unused lip motion samples')
+  for(let i=0;i<links.length;i+=2){
+    const v=links[i]
+    if(!Number.isInteger(v)||v<0||v>=slot.length||!Number.isFinite(links[i+1])){
+      throw Error('Invalid lip motion sample')
+    }
+  }
+  return {patch,links}
+}
+
+// The tooth-contact surface for both the initial guess and the fitted skin.
+// Coordinates are metres in the resting arch. Each half of the atlas
+// contains the full angular and height range of one dental arch.
+export function reachSurface({stepY,heights,span}){
+  return `float reachAt(vec3 p,float row){
+  float a=degrees(atan(p.x-axis.x,p.z-axis.y)),h=(p.y-(row<.5?base.x:base.y))/${(stepY*heights).toFixed(6)};
+  if(h<0.||h>1.)return 0.;
+  h=clamp(h,${(.5/heights).toFixed(6)},${(1-.5/heights).toFixed(6)});
+  return .01*texture(reach,vec2((a+${span.toFixed(1)})/${(2*span).toFixed(1)},.5*(h+row))).r;
+}`
+}
+
 function shader(vertexShader,uniforms,body){
   return new T.RawShaderMaterial({vertexShader,uniforms,glslVersion:T.GLSL3,depthWrite:false,depthTest:false,
     fragmentShader:`precision highp float;
@@ -61,14 +102,47 @@ ${body}`})
 
 // Store the pose before contact and the minimum outward displacement.
 // Both teeth and jaw poses are frozen while the membrane relaxes.
-const prepare=`
-void main(){
-  vec4 row=texelFetch(rows,ivec2(gl_FragCoord.xy),0);
-  ivec2 id=address(int(row.x));
+// An affine displacement field on the connected skin, applied before contact.
+// Rest points include the measured change of shape from the portrait.
+const prepare=lips=>`
+uniform sampler2D lipPatch,lipStencil,reach;
+uniform vec2 base;
+uniform float bite;
+${reachSurface(lips)}
+vec3 reference(ivec2 id){return texelFetch(rest,id,0).xyz+texelFetch(shift,id,0).xyz;}
+vec4 motion(ivec2 id){
   vec4 r=texelFetch(rest,id,0),d=texelFetch(coarse,id,0);
   vec3 p=skin(r.w)*(r.xyz+d.xyz)+r.w*jawMove;
-  float pressure=row.z>0.?d.w:0.;
-  result=vec4(p-radial(p)*pressure,pressure);
+  return vec4(p-radial(p)*d.w,d.w);
+}
+void main(){
+  ivec2 here=ivec2(gl_FragCoord.xy);
+  vec4 row=texelFetch(rows,here,0);
+  ivec2 id=address(int(row.x));
+  if(row.z==0.){result=vec4(0.);return;}
+  vec4 now=motion(id);
+  vec2 at=texelFetch(lipPatch,here,0).rg;
+  int off=int(at.x),n=int(at.y);
+  if(n==0){result=now;return;}
+  vec3 centre=now.xyz-reference(id),adjust=vec3(0.);
+  for(int j=0;j<n;j++){
+    vec2 sample_=texelFetch(lipStencil,cell(off+j),0).rg;
+    ivec2 t=address(int(sample_.x));
+    adjust+=sample_.y*((motion(t).xyz-reference(t))-centre);
+  }
+  // Re-evaluate the unilateral constraint at the actual location,
+  // including the hinge and the thickness of the loaded tissue.
+  vec3 start=now.xyz+adjust,p=start;
+  vec4 f=texelFetch(follow,id,0),s=texelFetch(shift,id,0);
+  float thick=f.w>0.?f.w*(1.-.9*bite*f.z):f.w;
+  float before=length(p.xz-axis);
+  for(int k=0;k<2;k++){
+    vec2 out_=p.xz-axis;float far=length(out_);vec3 q=transpose(jawTurn)*(p-jawMove);
+    float o=max(reachAt(p,0.)+thick-far,reachAt(q,1.)+thick-length(q.xz-axis));
+    float e=clamp(.8*(thick-.0009),.0003,.0035);o=o<-e?0.:o>e?o:(o+e)*(o+e)/(4.*e);
+    if(far>.004)p.xz+=out_/far*min(o*s.w,.02);
+  }
+  result=vec4(start,max(0.,length(p.xz-axis)-before));
 }`
 
 // Projected Jacobi on the connected skin. A spring carries the additional
@@ -111,7 +185,9 @@ void main(){
   int i=int(texelFetch(slot,here,0).r)-1;
   if(i>=0){
     vec4 initial=texelFetch(freePose,cell(i),0);
-    vec3 extra=texelFetch(previous,cell(i),0).xyz-initial.w*radial(initial.xyz);
+    vec4 r=texelFetch(rest,here,0);
+    vec3 current=skin(r.w)*(r.xyz+d.xyz)+r.w*jawMove;
+    vec3 extra=initial.xyz+texelFetch(previous,cell(i),0).xyz-current;
     if(any(notEqual(extra,vec3(0.))))d.xyz+=inverse(skin(texelFetch(rest,here,0).w))*extra;
   }
   result=d;
@@ -126,11 +202,14 @@ export class Pressure{
     this.free=field()
     this.work=[field(),field()]
     const sheets=[table(rows,WIDTH,4,T.RGBAFormat),table(edges,WIDTH,2,T.RGFormat),table(slot,target.width,1,T.RedFormat)]
+    const {patch,links}=contactField(lips.data,rows,slot)
+    sheets.push(table(patch,WIDTH,2,T.RGFormat),table(links,WIDTH,2,T.RGFormat))
     const params=this.params={rest:u.rest,jawTurn:u.jawTurn,jawMove:u.jawMove,axis:u.axis,shift:u.shift,follow:u.follow,
+      lipPatch:{value:sheets[3]},lipStencil:{value:sheets[4]},reach:u.reach,base:u.base,bite:u.bite,
       bodyWidth:{value:target.width},rows:{value:sheets[0]},links:{value:sheets[1]},slot:{value:sheets[2]},
       coarse:{value:this.coarse.texture},freePose:{value:this.free.texture},previous:{value:null},first:{value:true}}
     const pass=source=>shader(lips.material.vertexShader,params,source)
-    this.prepare=pass(prepare)
+    this.prepare=pass(prepare(lips))
     this.relax=pass(relax)
     this.release=pass(release)
     this.owned=[this.coarse,this.free,...this.work,...sheets,this.prepare,this.relax,this.release]
@@ -161,4 +240,3 @@ export class Pressure{
 
   dispose(){for(const q of this.owned)q.dispose()}
 }
-

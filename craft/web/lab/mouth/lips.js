@@ -4,7 +4,7 @@
 import * as T from 'three'
 import {readLips,readBorder,TOUCH_MM} from './capture.js'
 import {ridge,softest} from './jaw.js'
-import {Pressure} from './pressure.js'
+import {Pressure,reachSurface} from './pressure.js'
 import {applyLipShape} from './lip-shape.js'
 
 const WIDE=512,N=33,clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
@@ -102,6 +102,10 @@ export class Lips{
   spread(index){
     const {face,rest,ink,motion:{row,n},data}=this,set=face.sets.find(s=>s.name==='low'),k=face.sets.indexOf(set),scale=face.space.about.scale,R=face.rest,S=this.shift,near=new Map(),p=new T.Vector3(),much=[]
     this.calm=near
+    // The fitted mesh filters the combined motion before dental contact.
+    // Applying a second filter to just the expression basis would put
+    // the two surfaces in different poses.
+    if(data.lip_anchor)return new Uint16Array(4*n)
     data.vertex.forEach((v,i)=>{
       if(ink[4*v]>0||data.follow[4*i+3]<=-.5)return
       p.set(R[4*v]+S[4*v],R[4*v+1]+S[4*v+1],R[4*v+2]+S[4*v+2]);const e=p.x<this.axis[0]?0:N-1,far=p.distanceTo(rest[0][e]);if(far>CALM)return
@@ -369,12 +373,7 @@ export class Lips{
       moreTurn:{value:new T.Matrix3()},moreMove:{value:new T.Vector3()},upper:{value:this.move[0]},lower:{value:this.move[1]},brimAt:{value:this.brimMap},brim:{value:this.brim},goneU:{value:this.gone[0]},goneL:{value:this.gone[1]},touch:{value:this.touch},line:{value:null},lined:{value:0},axis:{value:new T.Vector2(...this.axis)},base:{value:new T.Vector2(...this.base)},bite:{value:0},still:{value:1}}
     this.material=new T.RawShaderMaterial({glslVersion:T.GLSL3,uniforms:this.u,vertexShader:FULL,depthTest:false,depthWrite:false,fragmentShader:`precision highp float;precision highp int;precision highp sampler2D;out vec4 result;
 uniform sampler2D moved,rest,follow,shift,reach,carry,calm,twin,brimAt;uniform highp sampler2DArray line;uniform vec2 brim[${N}];uniform float low[${this.motion.n}];uniform float touch[${N}],lined;uniform mat3 jawTurn,moreTurn;uniform vec3 jawMove,moreMove,upper[${N}],lower[${N}],goneU[${N}],goneL[${N}];uniform vec2 axis,base;uniform float bite,still;
-float reachAt(vec3 p,float row){
-  float a=degrees(atan(p.x-axis.x,p.z-axis.y)),h=(p.y-(row<.5?base.x:base.y))/${(this.stepY*this.heights).toFixed(6)};
-  if(h<0.||h>1.)return 0.;
-  h=clamp(h,${(.5/this.heights).toFixed(6)},${(1-.5/this.heights).toFixed(6)});
-  return .01*texture(reach,vec2((a+${this.span.toFixed(1)})/${(2*this.span).toFixed(1)},.5*(h+row))).r;
-}
+${reachSurface(this)}
 void main(){
   ivec2 here=ivec2(gl_FragCoord.xy);vec4 d=texelFetch(moved,here,0),f=texelFetch(follow,here,0),r=texelFetch(rest,here,0);
   vec4 own=texelFetch(carry,here,0);bool ours=f.w>-.5;float along=own.r-(d.w<.5?r.w:0.); // skin the face does not move hangs on the bone already
