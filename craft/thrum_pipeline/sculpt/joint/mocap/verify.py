@@ -235,6 +235,25 @@ def verify(actor: str, performer: str) -> dict:
                 samples=sum(row["samples"] for row in rows), tracks=digest, transfers=measured)
 
 
+def spoken(lines: dict, row: dict, movie: str) -> None:
+    """Group alternate voice clocks by the original performance."""
+    name, text = row["id"], row["text"]
+    words, after = [], 0
+    for start, stop, *_ in row["words"]:
+        if not after <= start < stop <= len(text):
+            raise ValueError(f"{name} has a word outside its script")
+        words.append(text[start:stop].casefold().replace("’", "'"))
+        after = stop
+    if not words or not all(word.strip() for word in words):
+        raise ValueError(f"{name} has no aligned words")
+    line = lines.setdefault(name, {"words": words, "movies": []})
+    if words != line["words"]:
+        raise ValueError(f"{name} has different words across readings")
+    if movie not in line["movies"]:
+        line["movies"].append(movie)
+        line["movies"].sort()
+
+
 def face_files(actor: str, captured: bool, *, public: Path | None = None, rest: Path | None = None) -> dict:
     """Check all fitted face data the animation graph promises the viewer."""
     from ....contract import ROOT
@@ -294,17 +313,20 @@ def face_files(actor: str, captured: bool, *, public: Path | None = None, rest: 
         folder = perform.HOME/"capture"/person
         refs = replay.files(person, folder, json.loads((folder/"takes.json").read_text()))
         seen = set()
+        dialogue = result["dialogue"] = {}
         for row in book["takes"]:
             face = row["face"]
             meta = face["capture"]
             key = row["id"], meta.get("from_voice", row["voice"])
             movie, slate = refs[key]
             recording = observations.find(movie, slate)
+            film_id = digest(movie)
             if (meta.get("measurements") != (recording.identity if recording else None) or
-                    meta["source"] != digest(slate)[:16]+"-"+digest(movie)[:16] or
+                    meta["source"] != digest(slate)[:16]+"-"+film_id[:16] or
                     not meta.get("registered") or meta.get("clock")!="camera" or
                     not face["file"].endswith("."+digest(page/face["file"])[:12]+".face.bin")):
                 raise ValueError(f"Unverified speech performance {key}")
+            spoken(dialogue, row, film_id)
             seen.add(key)
         if seen != set(refs):
             raise ValueError("Captured readings and viewer take list differ")

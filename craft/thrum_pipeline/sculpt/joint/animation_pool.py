@@ -47,6 +47,10 @@ def members(spec: dict) -> list[Member]:
     if (not name.fullmatch(spec["performer"]) or not isinstance(moves, list) or not moves
             or not all(isinstance(s, str) and s for s in moves) or len(set(moves)) != len(moves)):
         raise ValueError("Choose a motion library and a distinct set of named recordings")
+    lines = spec.get("shared_lines", [])
+    if (not isinstance(lines, list) or not all(isinstance(s, str) and s.strip() for s in lines)
+            or len(set(lines)) != len(lines)):
+        raise ValueError("Choose distinct line ids for dialogue comparison")
     group = [Member(**r) for r in spec["members"]]
     if len(group) < 2:
         raise ValueError("A transfer test needs at least two subjects")
@@ -82,6 +86,7 @@ def compare(spec: dict, rows: list[dict]) -> list[str]:
     if len(rows) != len(group):
         raise ValueError("Missing or extra animation receipt")
     first = rows[0]
+    scripts, films = {}, {}
     required = set(spec["movements"])
     seen = {key: {} for key in ("body", "skeleton", "face", "mouth")}
     for member, row in zip(group, rows, strict=True):
@@ -95,6 +100,19 @@ def compare(spec: dict, rows: list[dict]) -> list[str]:
             raise ValueError(f"{actor} has different expression coverage")
         if member.speech and not (row.get("captures", 0) > 0 and row.get("readings", 0) > 0):
             raise ValueError(f"{actor} lost its recorded dialogue")
+        if member.speech:
+            for name in spec.get("shared_lines", []):
+                line = (row.get("dialogue") or {}).get(name) or {}
+                words, movies = line.get("words"), line.get("movies")
+                if (not isinstance(words, list) or not words or scripts.setdefault(name, words) != words
+                        or not isinstance(movies, list) or not movies):
+                    raise ValueError(f"{actor} needs an independent recording of the same words for {name}")
+                for movie in movies:
+                    if not isinstance(movie, str) or not re.fullmatch(r"[a-f0-9]{64}", movie):
+                        raise ValueError(f"{actor} has no verified source film for {name}")
+                    owner = films.setdefault(movie, actor)
+                    if owner != actor:
+                        raise ValueError(f"{actor} has the film from {owner} for {name}")
         for key, owners in seen.items():
             value = row.get(key)
             if not value:

@@ -119,3 +119,35 @@ class AnimationPoolTests(unittest.TestCase):
             with self.subTest(label=label), self.assertRaises(ValueError):
                 pool.members(spec)
 
+    def test_same_lines_require_independent_films_and_the_same_words(self):
+        self.spec["shared_lines"] = ["reply"]
+        for index in (0, 2):
+            self.spec["members"][index]["speech"] = True
+            self.rows[index].update(captures=1, readings=2, dialogue={
+                "reply": {"words":["maybe", "later"], "movies":[str(index)*64]}})
+        self.assertEqual(pool.compare(self.spec, self.rows), ["Bend"])
+        for bad in (None, {}, {"reply":{"words":["tonight"], "movies":["2"*64]}},
+                    {"reply":{"words":["maybe","later"], "movies":[]}},
+                    {"reply":{"words":["maybe","later"], "movies":["2"*64, "0"*64]}}):
+            changed = copy.deepcopy(self.rows)
+            changed[2]["dialogue"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "c-v1.*reply"):
+                pool.compare(self.spec, changed)
+
+    def test_shared_lines_must_name_comparable_readings(self):
+        for bad in ("reply", [None], [""], ["yes", "yes"]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pool.members({**self.spec, "shared_lines":bad})
+
+    def test_repeated_voice_uses_one_movie(self):
+        from thrum_pipeline.sculpt.joint.mocap.verify import spoken
+        take = {"id":"reply", "text":"Maybe later!", "words":[[0,5,.1,.4],[6,11,.4,.7]]}
+        dialogue = {}
+        spoken(dialogue, take, "a"*64)
+        spoken(dialogue, {**take, "text":"maybe later."}, "a"*64)
+        spoken(dialogue, take, "b"*64)
+        self.assertEqual(dialogue, {"reply":{"words":["maybe", "later"], "movies":["a"*64,"b"*64]}})
+        for row in ({**take, "text":"Maybe today!"}, {**take, "words":[]},
+                    {**take, "words":[[6,150,.1,.4]]}):
+            with self.assertRaises(ValueError):
+                spoken(dialogue, row, "c"*64)
