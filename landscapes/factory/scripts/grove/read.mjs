@@ -102,6 +102,9 @@ export function read(out,id,bounds,options={}){
   // Materialise only the requested export and its neighbourhood. The whole
   // world is available through the independent page index.
   for(const [key,p] of Object.entries(scene.layout.index)){
+    // A census asks for an empty patch. The origin may lie inside a
+    // page on a rectangular or offset site, rather than at its edge.
+    if(x1<=x0||z1<=z0)break
     if(p.x>=x1||p.z>=z1||p.x+p.w<=x0||p.z+p.h<=z0)continue
     pages.push(key)
     const tile=page(key)

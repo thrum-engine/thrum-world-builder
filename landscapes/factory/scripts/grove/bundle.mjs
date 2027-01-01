@@ -38,13 +38,19 @@ export function bundle(out,sample=join(repo,'examples'),archive=true){
     const {manifest:pkg,lock}=dependencies()
     add('runtime','factory/package.json',pretty(pkg))
     add('runtime','factory/package-lock.json',pretty(lock))
-    folder(tools,/^(?!bundle\.mjs$).+\.(mjs|py|gd|md)$/)
-    folder(join(tools,'species'),/\.mjs$/)
-    folder(join(tools,'props'),/\.mjs$/)
+    // The full library publisher needs the workspace contracts. The portable
+    // runtime validates game recipes against its embedded schemas.
+    folder(tools,/^(?!(?:bundle|kit)\.mjs$).+\.(mjs|py|gd|md)$/)
+    folder(join(tools,'sdk'),/\.(?:mjs|rs\.in|html)$/)
+    for(const family of ['species','props','machines','soil','settle'])folder(join(tools,family),/\.mjs$/)
+    for(const dir of ['planning','planning/biomes','planning/settings','planning/assemblies'])folder(join(tools,dir),/\.(?:mjs|json)$/)
+    local('factory/scripts/grove/machines/README.md')
+    folder(join(repo,'factory/examples/flood'),/\.(?:json|md)$/)
+    folder(join(repo,'factory/examples/flood/world'),/\.json$/)
+    folder(join(tools,'erosion'),/\.rs$/)
     local('factory/scripts/grove/distribution/archive.py')
     folder(join(tools,'integration'),/\.(mjs|json|rs|in)$/)
     folder(join(tools,'integration/host'),/\.(gd|godot|tscn|md)$/)
-    folder(join(tools,'thrum-game'),/\.(rs|in|wgsl)$/)
     folder(join(tools,'godot'),/\.(gd|godot|gdshader|tscn)$/)
     folder(join(repo,'factory/viewers/grove'),/\.(js|html|css|mjs)$/)
     folder(join(repo,'factory/scripts/world'),/\.(mjs|json)$/)
@@ -69,8 +75,15 @@ export function bundle(out,sample=join(repo,'examples'),archive=true){
       if(optional&&!existsSync(file))continue
       copy('runtime','examples/'+from,file)
     }
+    // The offline layout study keeps two camera plans as reference data.
+    // They never enter a new SDK game's authoring folder.
+    for(const id of ['river-bend','cinder']){
+      const path='examples/world/'+id+'.thrum.json'
+      if(!Object.hasOwn(manifest.runtime,path))copy('runtime',path)
+    }
     copy('game','tools/grove.mjs',join(dist,'entry.mjs'))
     copy('game','.grove/guide.md',join(tools,'README.md'))
+    copy('game','.grove/soundscapes.md',join(tools,'soundscapes.md'))
     add('game','.grove/.gdignore','')
     add('game','.grove/.gitignore','runtime/\n')
     for(const skill of ['build-game-world','build-asset-family','review-game-asset']){

@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {copyFileSync,existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs'
 import {join,resolve,basename} from 'node:path'
 import {tools,json,save,fileHash} from '../files.mjs'
-import {init,doctor} from '../project.mjs'
+import {init,doctor,templates} from '../project.mjs'
 import {layoutFor} from '../layout.mjs'
 import {gamePlan} from '../game.mjs'
 import {landscape} from '../build.mjs'
@@ -96,59 +96,6 @@ if(extensions){
     await studio({game,cli,inventory,proof,retain})
   }
 }
-async function checkShelter(dir,scene,site){
-  const {foundationDistance}=await import('../foundation.mjs')
-  const {distanceTo}=await import('../../world/habitat.mjs')
-  const {stats:{scatter,embeds},textures}=json(join(dir,'projection.json'))
-  const {bounds,posts=[],panels=[],abutments=[],decks=[]}=json(join(dir,'walk.json'))
-  if(crossing)assert.equal(decks.reduce((n,r)=>n+r.count,0),35)
-  assert.equal(embeds.placements,scene.placements)
-  if(lines)assert.equal(posts.length,scene.posts)
-  if(walls)assert.equal(panels.length,scene.panels)
-  const root=join(base,'scatter',scatter.version)
-  let scanned=0
-  for(const page of json(join(root,'product.json')).layer.pages){
-    const raw=readFileSync(join(root,page.hash+'.bin'))
-    for(let i=0;i<raw.length;i+=28){
-      const x=raw.readFloatLE(i),z=raw.readFloatLE(i+8),r=raw.readFloatLE(i+12)
-      assert(foundationDistance(site,x,z)>r-.0001,'Fine cover inside the shelter or apron')
-      for(const post of posts)assert(Math.hypot(x-post.x,z-post.z)>r+post.radius-.0001,'Fine cover inside '+post.id)
-      for(const panel of panels)assert(distanceTo(panel,x,z)>r-.0001,'Fine cover inside '+panel.id)
-      for(const edge of abutments)assert(distanceTo(edge,x,z)>r-.0001,'Fine cover inside '+edge.id)
-      scanned++
-    }
-  }
-  assert(scanned>0&&scanned===scatter.total)
-  const {navigatorFor}=await import('../ramble.mjs')
-  const {draws,shots,lights=[]}=json(join(dir,'probe.json'))
-  assert.equal(lights.length,lamps?6:0)
-  if(lamps){
-    assert.equal(embeds.lights,6)
-    assert.equal(draws.filter(d=>d.emissive&&d.energy>1).length,3)
-    assert(lights.every(l=>l.candela[0]>l.candela[1]&&l.candela[1]>l.candela[2]&&l.radius>0))
-  }
-  const fitted=draws.filter(d=>d.ownMaterial)
-  assert.equal(fitted.length,embeds.draws,'Every prop primitive must use its imported material')
-  const finishes=fitted.filter(d=>d.orm)
-  const surfaces=new Set(finishes.map(d=>d.orm))
-  assert.equal(surfaces.size,lamps||stock?3:2,'Share a single surface map for each of timber, stone and copper')
-  for(const name of surfaces)assert(existsSync(join(dir,'source',name+'.linear.map.png')))
-  assert(finishes.some(d=>d.normal&&d.rough===1))
-  const first=shots.find(s=>s.name==='Rise')
-  const navigate=navigatorFor(join(base,'products'),scene.id,bounds)
-  const {points,metres,gap}=navigate(first,scene.visit)
-  const [x,z]=points.at(-1)
-  assert(Math.hypot(x-site.center[0],z-site.center[1])<.6)
-  const approach={scanned,metres,gap,astc:textures.payload,textureBytes:textures.total,
-    modelDraws:fitted.length,surfaceDraws:finishes.length,surfaces:surfaces.size}
-  if(scene.gate){
-    const [u,v]=scene.gate
-    approach.gate=Math.min(...points.map(([x,z])=>Math.hypot(x-u,z-v)))
-    assert(approach.gate<.65,'The walker missed the opening')
-  }
-  return approach
-}
-
 for(const id of ['river-bend','cinder']){
   const c=id==='cinder',x=c?14:25,pool=c?-22:-24,rim=c?24.7:36.8,stones=c?10.35:20.85
   const terrain=join(game,'world/grove',c?'cinder-terrain.json':'world.json')
@@ -225,7 +172,7 @@ for(const id of ['river-bend','cinder']){
   }
   apply()
   const site=layoutFor(world).embeds[0]
-  let gate,level
+  let level
   if(embed&&planning){
     const [plan]=gamePlan(game,id)
     const land=landscape(plan.file,plan)
@@ -240,7 +187,9 @@ for(const id of ['river-bend','cinder']){
   }
   if(!godot){
     const {worldXZ}=await import('../foundation.mjs')
-    const settings=join(game,'world',id+'.thrum.json'),s=json(settings)
+    // Historical camera plans are still useful for offline perspective review.
+    const settings=join(game,'world',id+'.thrum.json')
+    const s=json(join(templates,'world',id+'.thrum.json'))
     s.projection.rect=c?[-38,-67,40,22]:[-38,-55,48,33]
     s.projection.views=[
       {name:'Rise',x:x+5,z:-22,yaw:c?12:37,pitch:-8,height:1.65},
@@ -296,7 +245,7 @@ for(const id of ['river-bend','cinder']){
             target('Courses',...bank(4.72,1.47),.84,...bank(3.01,1.36),17))
         }
         const i=road.spans.findIndex(([a],i)=>i!==a)
-        gate=road.posts[i].center.map((q,j)=>(q+road.posts[i+1].center[j])/2)
+        const gate=road.posts[i].center.map((q,j)=>(q+road.posts[i+1].center[j])/2)
         const [u,v]=gate
         s.opening={name:'Rise',pitch:-5,yaw:176,fov:66}
         s.visit.unshift([u+2,v-.38,.46],[u,v,.42],[u-1.6,v+.34,.44],[u-2.84,v-4.64,.75],
@@ -335,7 +284,7 @@ for(const id of ['river-bend','cinder']){
   assert(chart.paths.every(p=>!p.issues.length)&&chart.water.profiles.every(p=>p.wet))
   assert(chart.earthwork.cutM3>0&&chart.earthwork.fillM3>0)
   if(planning||!flags.length)continue
-  const [built,checked]=cli(metal||godot?'deliver':'check',id)
+  const [built,checked]=cli(godot?'deliver':'check',id)
   const result=json(checked.report)
   assert(result.ok&&result.budget.ok&&result.verifiedAllKeys)
   if(extensions){
@@ -464,35 +413,12 @@ for(const id of ['river-bend','cinder']){
     }
     study.physics=check
   }
-  if(metal){
-    const s=json(join(game,'world',id+'.thrum.json'))
-    const [capture]=cli('native',id,'stills',...(lamps?['--light','dusk']:c?[]:['--light','golden']))
-    study.budget=capture.budget
-    assert(capture.summary.images.every(q=>!q.clipped))
-    study.stills=capture.summary.images.map(q=>({name:q.name,flow:q.flow,file:retain(join(capture.out,q.file),id+'-'+q.file)}))
-    retain(join(capture.out,'receipt.json'),id+'-receipt.json')
-    if(lamps){
-      const {lamplight}=await import('./lamplight.mjs')
-      const [control]=cli('native',id,'stills','--light','control')
-      study.lamplight=await lamplight(id,capture,control,retain)
-    }
-    if(embed){
-      const dir=join(base,'exhibit',basename(resolve(capture.out,'..')))
-      const posts=(study.lines??[]).reduce((n,f)=>n+f.posts,0)
-      const panels=(study.lines??[]).reduce((n,f)=>n+(f.panels??0),0)
-      const placements=(crossing?2:1)+posts+panels+(study.lines??[]).reduce((n,f)=>n+f.rails,0)
-      study.approach=await checkShelter(dir,{id,visit:s.visit,posts,placements,panels,gate},site)
-    }
-    if(crossing){
-      const {opening,visit,looks}=traverse
-      const settings=join(proof,id+'-walk.json')
-      save(settings,{...s,opening,visit,looks})
-      const [{summary}]=cli('native',id,'physics','--walk','--settings',settings)
-      assert(summary.grounded&&!summary.blocked&&!summary.wadedM&&summary.travelM>13)
-      assert.equal(summary.leg,summary.knots-1)
-      study.traversal=summary
-    }
-  }
+}
+if(metal){
+  const {publishStudy,reviewStudy}=await import('./public-study.mjs')
+  const content=await publishStudy(game,{render:true})
+  for(const [id,study] of Object.entries(report))
+    study.metal=await reviewStudy(game,content,id,'offscreen',proof)
 }
 assert.equal(fileHash(choices),prior)
 save(join(proof,'layout.json'),report)

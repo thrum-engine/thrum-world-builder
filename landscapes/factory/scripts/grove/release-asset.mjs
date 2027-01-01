@@ -3,7 +3,7 @@ import {copyFileSync,cpSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileS
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {json,save,sources} from './files.mjs'
-import {inspect} from './catalog.mjs'
+import {groveEnvelope} from './kit-audit.mjs'
 import {ATLAS_GROUPS} from './species-registry.mjs'
 import {optimizeLosslessPng,speciesFingerprint} from './thrum-assets.mjs'
 import {installKit,kitFiles,kitFingerprint} from './kit-library.mjs'
@@ -34,8 +34,8 @@ async function meshKit(pack,id,{dir,base,species,registry,mesh}){
   doc.scenes=doc.nodes.map(({name},i)=>({name,nodes:[i]}))
   save(join(pack,id+'.gltf'),doc)
   if(!species)return {biome:'families',registry}
-  const {biome,scientific,archetype,layer,variants,ranges,pitch,crownRadius,stemRadius,wind,transmission,roughness}=species
-  return {biome,scientific,archetype,layer,variants,ranges,pitch,crownRadius,stemRadius,wind,transmission,
+  const {biome,scientific,archetype,layer,variants,ranges,pitch,crownRadius,stemRadius,niche,soilDepth,wind,transmission,roughness}=species
+  return {biome,scientific,archetype,layer,variants,ranges,pitch,crownRadius,stemRadius,niche,soilDepth,wind,transmission,
     roughness,fingerprint:speciesFingerprint(id)}
 }
 
@@ -92,8 +92,6 @@ export async function publishAsset(kind,id,assetsRoot,{game,source,panelSize=512
         const {checkStampCoverage}=await import('./stamp-source.mjs')
         checkStampCoverage(mesh)
       }
-      const check=await inspect(join(pack,id+'.gltf'))
-      assert.equal(check.warnings,0,'Invalid published glTF '+JSON.stringify(check))
     }else mesh=textureKit(pack,directory,report)
     const preview=join(pack,'preview.png')
     copyFileSync(join(directory,sheets[0].file),preview)
@@ -101,10 +99,10 @@ export async function publishAsset(kind,id,assetsRoot,{game,source,panelSize=512
     // Keep game paths, source files, art studies and working reports private.
     const rights=notice(pack,provenance)
     const files=kitFiles(pack)
-    const manifest={schema:1,license:'MIT',kind,id,label,rights,
+    const manifest=await groveEnvelope(pack,{license:'MIT',kind,id,label,rights,
       ...(mesh.textures?{widths:report.widths}:{units:'metres',up:'+Y'}),
       ...mesh,stats:report.variants,continuity:report.continuity,
-      fingerprint:mesh.fingerprint??kitFingerprint(kind,id,rights,mesh,files),files}
+      fingerprint:mesh.fingerprint??kitFingerprint(kind,id,rights,mesh,files),files})
     save(join(pack,'manifest.json'),manifest)
     return installKit(assetsRoot,pack)
   }finally{rmSync(work,{recursive:true,force:true})}

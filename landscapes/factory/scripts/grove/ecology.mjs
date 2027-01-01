@@ -59,7 +59,8 @@ export function habitat(spec,world,data,rocks=[],plates){
   const direction=sun*Math.PI/180
   const X=Math.sin(direction),Z=-Math.cos(direction)
   const pockets=trapping(rocks,world.grid,data)
-  const {flow,sinks}=drainage(h,nx,nz)
+  const {fields}=data
+  const {flow,sinks}=fields?{flow:fields.flow,sinks:data.sinks}:drainage(h,nx,nz)
   const buffer=new Uint8Array(h.length*4)
   const shade=new Float32Array(h.length),woody=new Float32Array(h.length)
   const moistureAt=new Float32Array(h.length),lightAt=new Float32Array(h.length)
@@ -70,12 +71,14 @@ export function habitat(spec,world,data,rocks=[],plates){
     const a=h[p-(j>0?nx:0)],b=h[p+(j+1<nz?nx:0)]
     const face=((l-r)*X+(a-b)*Z)/(2*step)
     const hollow=clamp((l+r+a+b-4*h[p])/(2*step),-.6,.6)
-    const sunlit=clamp((.835+.6*face)/Math.hypot(1,(l-r)/(2*step),(a-b)/(2*step)))
+    const sunlit=fields?.insolation[p]??clamp((.835+.6*face)/Math.hypot(1,(l-r)/(2*step),(a-b)/(2*step)))
     const water=1-ramp(.17,2.38,h[p]-rows[j].stage)
     const seeps=ramp(.72,5.1,Math.log(flow[p]))
     const patch=noise(x*.067,z*.079,spec.seed+100)
     const wet=.262+moisture+.14*pockets[p]+.34*water+.313*seeps+.34*(patch-.5)+.28*hollow+.125*(1-sunlit)
-    lightAt[p]=sunlit;moistureAt[p]=clamp(wet)
+    const soil=fields?.wetness[p]
+    lightAt[p]=sunlit
+    moistureAt[p]=clamp(fields?wet+.44*(soil-.38)-.18*fields.bedrock_exposure[p]:wet)
   }
   function deposit(field,x,z,radius,value){
     const u=(x-ax)/step,v=(z-az)/step,w=Math.max(1.05,radius/step)

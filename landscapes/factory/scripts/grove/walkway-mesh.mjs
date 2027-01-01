@@ -92,13 +92,15 @@ function elevations(model,rays){
 
 function plank(f,model){
   const {size:[w,h,d],centre:[cx,,cz]}=measure(model)
-  const k=f.width/d
+  // A wide landing may use a longer cut of the same stock. Keep the
+  // authored vertical gauge independent of that cut when requested.
+  const k=f.width/d,vertical=f.thickness===undefined?k:f.thickness/h
   assert(w>0&&h>0&&d>0,f.id+' requires a solid board along X with width along Z')
   const rays=[]
   for(const x of [-.38,0,.38])for(const z of [-.42,0,.42])rays.push({x:cx+x*w,z:cz+z*d})
   for(const {y} of elevations(model,rays))
-    assert(Math.abs(y-h)*k<=.001,f.id+' needs a flat board top within 1 mm')
-  return {model,w,h,k,cx,cz}
+    assert(Math.abs(y-h)*vertical<=.001,f.id+' needs a flat board top within 1 mm')
+  return {model,w,h,k,vertical,cx,cz}
 }
 
 // Timber is upright in the source. Align its Y axis with the line from
@@ -150,8 +152,8 @@ export async function makeWalkway(f,boards,timber,maxBytes=Infinity,guards){
   const {id,width,runs,support:{scale=1,inset,spacing}}=f
   const {add,finish}=batch(id,f.points[0])
   const stock=boards.map(b=>plank(f,b))
-  const thick=stock[0].h*stock[0].k
-  assert(thick>=.025&&stock.every(p=>Math.abs(p.h*p.k-thick)<.001),
+  const thick=stock[0].h*stock[0].vertical
+  assert(thick>=.025&&stock.every(p=>Math.abs(p.h*p.vertical-thick)<.001),
     id+' needs boards of equal thickness at least 25 mm after fitting the width')
   const shape=measure(timber)
   const {size:[w,h,d],centre:[cx,,cz],baseX,baseZ,radius}=shape
@@ -175,7 +177,7 @@ export async function makeWalkway(f,boards,timber,maxBytes=Infinity,guards){
     const {u,v,level,count,rise,enter,leave,length}=r
     const gap=rise?0:f.boardGap??0
     for(let i=0;i<count;i++){
-      const {model,w,h,k,cx,cz}=stock[board++%stock.length]
+      const {model,w,h,k,vertical,cx,cz}=stock[board++%stock.length]
       const start=i?gap/2:0,trim=start+(i+1<count?gap/2:0)
       add(model,r,(x,y,z,a,b,c)=>{
         const t=(i+.5+(x-cx)/w)/count,s=(z-cz)*k
@@ -184,7 +186,7 @@ export async function makeWalkway(f,boards,timber,maxBytes=Infinity,guards){
         // skew board. Only the longitudinal derivative changes.
         const shift=start-(.5+(x-cx)/w)*trim
         const nx=a*w*count/(length+s*(leave-enter)-count*trim)
-        return [trim?px+u*shift:px,level+rise*i+(y-h)*k,trim?pz+v*shift:pz,nx,b/k,c/k-mix(enter,leave,t)*nx]
+        return [trim?px+u*shift:px,level+rise*i+(y-h)*vertical,trim?pz+v*shift:pz,nx,b/vertical,c/k-mix(enter,leave,t)*nx]
       })
     }
     // Turn the pile on its side. On stairs it meets the underside of

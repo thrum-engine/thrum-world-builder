@@ -10,6 +10,7 @@ import sharp from 'sharp'
 import {build,section as slice,sample} from '../world/terrain.mjs'
 import {clamp,ramp} from './math.mjs'
 import {publish,save,sha,tools,fileHash,stamp} from './files.mjs'
+import {publishGeomaps} from './geomaps.mjs'
 export {sample}
 
 export function section(world,z){
@@ -76,17 +77,18 @@ export function survey(world,input){
       surface[p]=role|Math.round(255*mask)<<8|[8,11,18,24][role]<<16
     }
   }
-  return {h,nx,nz,rows,surface,substrate:input.substrate}
+  return {h,nx,nz,rows,surface,substrate:input.substrate,fields:input.fields,sinks:input.erosionReport?.sinks,
+    hydrologyReport:input.hydrologyReport,weatherReport:input.weatherReport}
 }
 
 // A terrain-only output is useful to any game with its own ecosystem.
 export async function publishSurvey(out,world,input){
   const {views,name,...region}=world
-  const key='terrain-'+stamp([region,input?.geology,input?.relief,input&&sha(Buffer.from(input.h.buffer,input.h.byteOffset,input.h.byteLength)),
+  const key='terrain-'+stamp([region,input?.geology,input?.relief,input?.erosionReport,input?.hydrologyReport,input?.weatherReport,input?.settlementReport,fileHash(join(tools,'geomaps.mjs')),input&&sha(Buffer.from(input.h.buffer,input.h.byteOffset,input.h.byteLength)),
     fileHash(join(tools,'survey.mjs')),fileHash(join(tools,'layout.mjs')),fileHash(join(tools,'../world/terrain.mjs')),fileHash(join(tools,'math.mjs')),sharp.versions,process.version])
   const dir=join(out,key)
   const report=await publish(dir,async path=>{
-    const {h,surface,nx,nz,rows}=survey(world,input)
+    const data=survey(world,input),{h,surface,nx,nz,rows}=data
     writeFileSync(join(path,'heights.f32'),Buffer.from(h.buffer,h.byteOffset,h.byteLength))
     writeFileSync(join(path,'surface.u32'),Buffer.from(surface.buffer))
     const color=Buffer.alloc(nx*nz*3)
@@ -100,8 +102,11 @@ export async function publishSurvey(out,world,input){
       for(let t=0;t<3;t++)color[k*3+t]=Math.round(palette[t]*(.39+.81*f))
     }
     await sharp(color,{raw:{width:nx,height:nz,channels:3}}).png().toFile(join(path,'relief.png'))
-    save(join(path,'survey.json'),{region,format:'f32le',nx,nz,units:'metres',up:'+Y',order:'X then Z',diagonal:'00-11',low,high,source:input?.relief?'shoals':input?.geology?'stratified':input?'imported':'generated',geology:input?.geology,shallows:input?.relief})
-    const files=Object.fromEntries(['heights.f32','surface.u32','survey.json','relief.png'].map(f=>[f,fileHash(join(path,f))]))
+    const plates=await publishGeomaps(path,world,data)
+    save(join(path,'survey.json'),{region,format:'f32le',nx,nz,units:'metres',up:'+Y',order:'X then Z',diagonal:'00-11',low,high,
+      source:input?.erosionReport?.eroded?'eroded':input?.relief?'shoals':input?.geology?'stratified':input?'imported':'generated',
+      geology:input?.geology,shallows:input?.relief,erosion:input?.erosionReport,hydrology:input?.hydrologyReport,weather:input?.weatherReport,settlement:input?.settlementReport})
+    const files=Object.fromEntries(['heights.f32','surface.u32','survey.json','relief.png',...plates].map(f=>[f,fileHash(join(path,f))]))
     return {key,nx,nz,low,high,heights:files['heights.f32'],files}
   })
   return {dir,report}

@@ -32,6 +32,7 @@ import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {Model} from '../mesh.mjs'
+import {bladeReach,filament,rib} from '../leaf-axis.mjs'
 import {clamp,mix,ramp,blend,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -413,7 +414,7 @@ export const atlasGroups={
 
 export const spec={
   id:'bleedingheart',label:'Pacific bleeding heart',scientific:'Dicentra formosa',biome:'temperate',
-  archetype:'forb',layer:'ground',variants:[0,1],
+  archetype:'forb',layer:'ground',generators:['leaf-axis'],variants:[0,1],
   atlas:['bleedingheart-sheet','pnw-bark'],foliageMat:'bleedingheart',woodMat:'pnwbark',barkStrip:3,leafSlot:0,
   ranges:[2.4,6.4,15.5],pitch:.68,crownRadius:.20,stemRadius:.01,soilDepth:.14,
   niche:{dy:[.24,14],slope:[0,.84],moisture:[.48,1],sun:[.08,.72],shade:[.22,.92],trail:.26,affinity:'humus-carpet'},
@@ -423,7 +424,7 @@ export const spec={
     {style:'bleedingheart',height:.32,spread:.29,leaves:15,scapes:4,blooms:5},
     {style:'bleedingheart',height:.39,spread:.36,leaves:19,scapes:5,blooms:6}
   ],
-  estMeshKiB:240
+  estMeshKiB:536,libraryMeshKiB:890
 }
 
 // ---------------------------------------------------------------------------
@@ -673,13 +674,32 @@ function sculptInnerDrop(surf,origin,down,side,front,L,W,dropTint,wind,lod){
 
 function sculptBleedingHeartBlossom(surf,origin,hangDir,faceOutDir,cfg){
   const {
-    length=.028,width=.0215,tint=[1,1,1],dropTint=[1,1,1],wind=still,lod=0
+    length=.028,width=.0215,tint=[1,1,1],dropTint=[1,1,1],wind=still,lod=0,detail=false
   }=cfg
   const down=hangDir.clone().normalize()
   let front=faceOutDir.clone().addScaledVector(down,-faceOutDir.dot(down))
   if(front.lengthSq()<1e-6)front=point().crossVectors(down,point(1,0,0))
   front.normalize()
   const side=point().crossVectors(down,front).normalize()
+
+  // The pendant profile reads at distance through the two shoulders,
+  // the notch between them and the pale drop. Give the closest flowers
+  // separate recurved tips, a keeled inner petal and clasping sepals.
+  if(lod===2){
+    emitShapedOvoid(surf,plus(origin,down,.39*length),down,.57*width,.35*width,.56*length,4,2,
+      OUTER_HEART_UV,tint,wind,{rightRef:side})
+    return
+  }
+  if(lod||!detail){
+    for(const sign of [-1,1]){
+      const cheek=plus(origin,side,sign*.205*width).addScaledVector(down,.31*length)
+      emitShapedOvoid(surf,cheek,plus(down,side,-sign*.17),.317*width,.31*width,.47*length,
+        lod?4:5,lod?2:3,OUTER_HEART_UV,tint,wind,{rightRef:side,taper:-.27})
+    }
+    emitShapedOvoid(surf,plus(origin,down,.74*length),down,.147*width,.19*width,.31*length,
+      lod?3:4,2,INNER_DROP_UV,dropTint,wind,{rightRef:side,keel:.11})
+    return
+  }
 
   emitShapedOvoid(surf,plus(origin,down,-.0005),down,.0016,.0016,.0023,lod===0?6:4,3,
     SEPAL_UV,[1.02,.95,.96],wind,{taper:-.22,rightRef:side})
@@ -699,16 +719,16 @@ function sculptBleedingHeartBlossom(surf,origin,hangDir,faceOutDir,cfg){
 
 function sculptBleedingHeartBud(surf,origin,hangDir,sideRef,size,wind,lod){
   const down=hangDir.clone().normalize()
-  emitShapedOvoid(surf,plus(origin,down,.0005),down,.0014,.0014,.0018,lod===0?5:4,2,SEPAL_UV,[1.0,.94,.95],wind)
+  if(!lod)emitShapedOvoid(surf,plus(origin,down,.0005),down,.0014,.0014,.0018,lod===0?5:4,2,SEPAL_UV,[1.0,.94,.95],wind)
   const budCenter=plus(origin,down,size*.52)
   emitShapedOvoid(surf,budCenter,down.clone().negate(),size*.33,size*.26,size*.56,
-    lod===0?6:5,lod===0?4:3,BUD_UV,[1.0,.96,.98],wind,{keel:.14,taper:.22,rightRef:sideRef})
+    lod===0?5:4,lod===0?3:2,BUD_UV,[1.0,.96,.98],wind,{keel:.14,taper:.22,rightRef:sideRef})
 }
 
 function emitDividedBlade(surf,shape,origin,dir,across,face,len,tint,windFn,{curl=-.28,cup=.12,turn=0,flip=1,lod=0}){
   const along=dir.clone().normalize()
-  const rows=lod===0?[shape[0],shape[2],shape[4],shape[6]]:lod===1?[shape[0],shape[3],shape[6]]:[shape[0],shape[6]]
-  const colFracs=[-1,0,1]
+  const rows=lod===0?[shape[0],shape[2],shape[4],shape[6]]:[shape[0],shape[3],shape[6]]
+  const colFracs=lod===2?[-1,1]:[-1,0,1]
   const cols=colFracs.length
 
   // Determine the 2x2 cell's safe UV bounds so padding the blade envelope outward
@@ -784,11 +804,11 @@ function emitBezierStalk(wood,p0,ctrl,p1,r0,r1,segs,sides,strip,colorFn,windFn,b
     const f=flare>0?1+flare*Math.pow(1-ramp(0,.26,t),1.75):1
     rads.push(mix(r0,r1,t)*f)
   }
-  barkTube(wood,pts,rads,sides,strip,{cap,tile:.14,color:colorFn,wind:windFn})
+  barkTube(wood,pts,rads,sides,strip,{cap,pointed:!cap,tile:.14,color:colorFn,wind:windFn})
   return pts
 }
 
-function emitCubicStalk(wood,p0,c1,c2,p1,r0,r1,segs,sides,strip,colorFn,windFn,barkTube,{cap=false,flare=0}={}){
+function emitCubicStalk(wood,p0,c1,c2,p1,r0,r1,segs,sides,strip,colorFn,windFn,barkTube,{cap=false,flare=0,flat=null}={}){
   const pts=[],rads=[]
   for(let i=0;i<=segs;i++){
     const t=i/segs,mt=1-t
@@ -801,7 +821,10 @@ function emitCubicStalk(wood,p0,c1,c2,p1,r0,r1,segs,sides,strip,colorFn,windFn,b
     const f=flare>0?1+flare*Math.pow(1-ramp(0,.28,t),1.8):1
     rads.push(mix(r0,r1,t)*f)
   }
-  barkTube(wood,pts,rads,sides,strip,{cap,tile:.14,color:colorFn,wind:windFn})
+  if(flat){
+    const across=point().crossVectors(p1.clone().sub(p0),UP).normalize()
+    rib(flat,pts,rads,pts.map(()=>across),SEPAL_UV,windFn,colorFn)
+  }else barkTube(wood,pts,rads,sides,strip,{cap,tile:.14,color:colorFn,wind:windFn})
   return pts
 }
 
@@ -834,8 +857,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const cCos=Math.cos(crownDirAz),cSin=Math.sin(crownDirAz)
   const cPerpX=-cSin,cPerpZ=cCos
   const rzSpan=.040
-  const rzSegs=lod===0?16:lod===1?8:5
-  const rzSides=lod===0?10:lod===1?6:5
+  const rzSegs=lod===0?8:lod===1?6:5
+  const rzSides=lod===0?7:lod===1?5:3
   const rzPath=[],rzRad=[]
   for(let i=0;i<=rzSegs;i++){
     const u=i/rzSegs
@@ -861,9 +884,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const crownAnchor=(az,radialBias=.0014,yOff=-.0014)=>{
     const proj=Math.cos(az)*cCos+Math.sin(az)*cSin // -1..+1 along rhizome axis
     const uRz=clamp(.5+.28*proj,.22,.78)
-    const f=uRz*rzSegs,i=Math.min(rzSegs-1,Math.floor(f)),t=f-i
-    const onRz=rzPath[i].clone().lerp(rzPath[i+1],t)
-    return point(onRz.x+Math.cos(az)*radialBias,onRz.y+yOff,onRz.z+Math.sin(az)*radialBias)
+    const station=2*uRz-1,bend=.0048*Math.sin(uRz*Math.PI*1.6)
+    return point(cCos*rzSpan*station+cPerpX*bend+Math.cos(az)*radialBias,
+      -.0055-.0085*station*station+.0022*Math.sin(uRz*Math.PI)+yOff,
+      cSin*rzSpan*station+cPerpZ*bend+Math.sin(az)*radialBias)
   }
 
   if(lod===0){
@@ -877,13 +901,13 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const scTip=point(scBase.x+cPerpX*sideSgn*.0045+cCos*.002,scBase.y+.0095,scBase.z+cPerpZ*sideSgn*.0045+cSin*.002)
       emitBezierStalk(wood,scBase,
         point(mix(scBase.x,scTip.x,.5),scBase.y+.006,mix(scBase.z,scTip.z,.5)),
-        scTip,.0042,.0012,4,5,strip,
+        scTip,.0042,.0012,2,4,strip,
         u=>blend(crownBark,sheathBase,u),()=>still,barkTube,{cap:true})
     }
   }
 
   if(lod<2){
-    const rootCount=lod===0?6:4
+    const rootCount=lod===0?5:2
     for(let k=0;k<rootCount;k++){
       const ka=crownDirAz+k*(TAU/rootCount)+r(-.32,.32)
       const basePt=crownAnchor(ka,.0012,-.0028)
@@ -904,7 +928,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
         basePt.y-r(.014,.021),
         basePt.z+Math.sin(ka)*rLen
       )
-      const rPts=emitCubicStalk(wood,basePt,c1,c2,tip,.0022,.0005,lod===0?7:4,lod===0?5:4,strip,
+      const rPts=emitCubicStalk(wood,basePt,c1,c2,tip,.0022,.0005,lod===0?4:2,3,strip,
         t=>scale(crownBark,.86-.24*t),()=>still,barkTube,{cap:true,flare:.45})
       if(lod===0&&k%2===0){
         const fb=rPts[3].clone()
@@ -920,12 +944,13 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   // 2. Lush, billowing, compact feathery glaucous blue-green basal mound with
   //    smoothly flared, buried-core petioles & graceful acute Y-forked petiolules!
-  const totalLeaves=lod===0?form.leaves:lod===1?Math.max(8,Math.round(form.leaves*.62)):Math.max(5,Math.round(form.leaves*.42))
-  const clumpBiasAz=r(0,TAU)
+  const totalLeaves=form.leaves
+  const clumpBiasAz=random(species.id,variant,'aspect')(0,TAU)
   const moundMaxY=H*.38
   const leafCands=[]
 
   for(let k=0;k<totalLeaves;k++){
+    const r=random(species.id,variant,'frond',k)
     const u=k/Math.max(1,totalLeaves-1)
     const az=k*2.39996+r(-.24,.24)
     const phase=r(.05,.95)
@@ -933,7 +958,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
     const petReach=mix(S*.36,S*.09,Math.pow(u,.86))*r(.86,1.14)*asym
     const hubY=mix(.038,moundMaxY,Math.pow(u,.88))*r(.86,1.12)
-    const divLen=mix(S*.39,S*.27,Math.pow(u,1.10))*r(.88,1.12)*(lod===2?1.26:lod===1?1.12:1)
+    const divLen=bladeReach(env,az,mix(S*.39,S*.27,u**1.1)*r(.88,1.12))
     const basePitch=mix(-.10,.42,Math.pow(u,.92))+r(-.12,.12)
     const leafCurl=mix(-.34,-.18,u)*r(.84,1.16)
 
@@ -951,13 +976,13 @@ export function grow(species,variant,lod=0,env=null,helpers){
       mix(rootPt.y,hubPt.y,.92)+.008,
       mix(rootPt.z,hubPt.z,.74)-Math.cos(az)*r(-.006,.006)
     )
-    const petSegs=lod===0?5:lod===1?3:2
-    const petSides=lod===0?4:lod===1?4:3
+    const petSegs=lod===2?2:3
+    const petSides=lod===0?4:3
     const hubWind=windTuple(wProf,clamp(hubY/H),.32,0,phase)
     emitCubicStalk(wood,rootPt,c1,c2,hubPt,.00180,.00112,petSegs,petSides,strip,
       t=>blend(sheathBase,petioleGlaucous,ramp(.04,.22,t)),
       (t,p)=>t===0||p.y<=.004?still:windTuple(wProf,clamp(hubY/H*t),.32*t,0,phase),
-      barkTube,{flare:lod<2?1.05:0})
+      barkTube,{flare:lod<2?1.05:0,flat:lod===2?foliage:null})
 
     // Exact tangent of the petiole arriving at hubPt so forked petiolules branch
     // in smooth organic Y-curves rather than sharp T-intersections!
@@ -975,17 +1000,17 @@ export function grow(species,variant,lod=0,env=null,helpers){
     const tPetLen=divLen*.11
     const tDir=along.clone().addScaledVector(fc,r(-.10,.06)).normalize()
     const tBase=plus(hubPt,tDir,tPetLen)
-    if(lod<2){
+    if(lod)filament(foliage,hubPt,tBase,.00110,ac,SEPAL_UV,petioleGlaucous,hubWind,hubWind)
+    else{
       emitBezierStalk(wood,hubPt,plus(hubPt,petTang,tPetLen*.52),
         plus(tBase,tDir,.006).addScaledVector(fc,-.0014),
-        .00110,.00086,lod===0?3:2,lod===0?4:3,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
+        .00110,.00086,2,3,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
     }
-    emitDividedBlade(foliage,forms[tCell],lod<2?tBase:hubPt,tDir,ac,fc,divLen*r(.96,1.08),leafTint,
-      ty=>windTuple(wProf,clamp((hubY+ty*divLen*.25)/H),.34+.38*ty,.85*ty,phase),
+    emitDividedBlade(foliage,forms[tCell],tBase,tDir,ac,fc,divLen*r(.96,1.08),leafTint,
+      ty=>windTuple(wProf,clamp((hubY+ty*divLen*.25)/H),.32+.38*ty,.85*ty,phase),
       {curl:leafCurl,cup:r(.10,.16),turn:r(-.16,.16),flip:(k%2)?1:-1,lod})
 
-    const emitLaterals=lod<2||(k%2===0)
-    if(emitLaterals){
+    {
       for(const sgn of [-1,1]){
         // Graceful natural acute ~46 deg V-fork (never a 90 deg T-bar!)
         const latDir=along.clone().multiplyScalar(.68)
@@ -998,20 +1023,21 @@ export function grow(species,variant,lod=0,env=null,helpers){
         const lLen=divLen*r(.78,.90)
         const lPetLen=divLen*.10
         const lBase=plus(hubPt,latDir,lPetLen)
-        if(lod<2){
+        if(lod)filament(foliage,hubPt,lBase,.00105,lAc,SEPAL_UV,petioleGlaucous,hubWind,hubWind)
+        else{
           emitBezierStalk(wood,hubPt,plus(hubPt,petTang,lPetLen*.46).addScaledVector(ac,sgn*lPetLen*.22),
             plus(lBase,latDir,.006).addScaledVector(lFc,-.0014),
-            .00105,.00084,lod===0?3:2,lod===0?4:3,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
+            .00105,.00084,2,3,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
         }
         const lCell=(tCell+(sgn>0?1:2))%3
-        emitDividedBlade(foliage,forms[lCell],lod<2?lBase:hubPt,latFrame.along,lAc,lFc,lLen,
+        emitDividedBlade(foliage,forms[lCell],lBase,latFrame.along,lAc,lFc,lLen,
           scale(leafTint,r(.94,1.03)),
-          ty=>windTuple(wProf,clamp((hubY+ty*lLen*.2)/H),.34+.36*ty,.82*ty,phase),
+          ty=>windTuple(wProf,clamp((hubY+ty*lLen*.2)/H),.32+.36*ty,.82*ty,phase),
           {curl:leafCurl*r(.85,1.12),cup:r(.09,.15),turn:sgn*r(.04,.18),flip:sgn,lod})
       }
     }
 
-    if(lod===0&&u<.65&&k%2===0){
+    if(lod<2&&u<.65&&k%2===0){
       for(const sgn of [-1,1]){
         // Forward-sweeping ~60 deg basal sub-pinna Y-branch (never backward/90 deg T-fork!)
         const bDir=along.clone().multiplyScalar(.42)
@@ -1021,9 +1047,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
         const bLen=divLen*r(.56,.66)
         const bPetLen=divLen*.09
         const bBase=plus(hubPt,bDir,bPetLen)
-        emitBezierStalk(wood,hubPt,plus(hubPt,petTang,bPetLen*.42).addScaledVector(ac,sgn*bPetLen*.28),
+        if(lod)filament(foliage,hubPt,bBase,.00096,bFrame.across,SEPAL_UV,petioleGlaucous,hubWind,hubWind)
+        else emitBezierStalk(wood,hubPt,plus(hubPt,petTang,bPetLen*.42).addScaledVector(ac,sgn*bPetLen*.28),
           plus(bBase,bDir,.004).addScaledVector(bFrame.normal,-.0012),
-          .00096,.00080,3,4,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
+          .00096,.00080,2,3,strip,()=>petioleGlaucous,()=>hubWind,barkTube)
         emitDividedBlade(foliage,forms[(tCell+2)%3],bBase,bFrame.along,bFrame.across,bFrame.normal,bLen,
           scale(leafTint,r(.92,1.00)),
           ty=>windTuple(wProf,clamp((hubY+ty*bLen*.15)/H),.32+.34*ty,.78*ty,phase),
@@ -1042,9 +1069,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   // 3. Silky-smooth (44-seg, 10-sided) bowing leafless rose-tinted 3D flower scapes
   //    rising gracefully above the feathery blue-green mound!
-  const scapeCount=lod===0?form.scapes:lod===1?Math.max(2,Math.round(form.scapes*.72)):Math.max(2,Math.round(form.scapes*.5))
-  const scapeSegs=lod===0?14:lod===1?8:5
-  const scapeSides=lod===0?5:lod===1?4:3
+  const scapeCount=form.scapes
   let heroCorollaCam=null
   const placedHearts=[]
 
@@ -1086,9 +1111,11 @@ export function grow(species,variant,lod=0,env=null,helpers){
     return pos
   }
 
-  const scapeBaseAz=r(.18,.68)
+  const scapeBaseAz=random(species.id,variant,'flowering')(.18,.68)
   const scapeAzimuths=[]
   for(let s=0;s<scapeCount;s++){
+    const r=random(species.id,variant,'scape',s)
+    const scapeSegs=s?10:15,scapeSides=s?3:4
     const az=scapeBaseAz+s*(TAU/scapeCount)+r(-.24,.24)
     scapeAzimuths.push(az)
     const phase=r(.05,.95)
@@ -1125,7 +1152,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
       return {p,tang,rad}
     }
 
-    const blooms=lod===0?form.blooms:lod===1?Math.max(3,Math.round(form.blooms*.68)):Math.max(2,Math.round(form.blooms*.45))
+    const blooms=form.blooms
     const scapeOut=point(Math.cos(az),0,Math.sin(az))
     const scapeSide=point(sideX,0,sideZ)
 
@@ -1142,7 +1169,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const outSwing=r(.017,.025)
       const dropLen=mix(.031,.018,bt)*r(.92,1.10)
 
-      const bScale=mix(1.04,.78,Math.pow(bt,1.15))*r(.95,1.05)*(lod===2?1.18:lod===1?1.08:1)
+      const bScale=mix(1.04,.78,Math.pow(bt,1.15))*r(.95,1.05)
       const fLen=.0285*bScale
       const fWid=.0218*bScale
 
@@ -1166,12 +1193,12 @@ export function grow(species,variant,lod=0,env=null,helpers){
       // Slender silky-smooth tapered pedicel (8-sided at LOD 0)
       const pedR0=Math.max(.00102,Math.min(scR*.82,.00108))
       const pedR1=.00088
-      const pedSegs=lod===0?6:lod===1?4:3
-      const pedSides=lod===0?4:lod===1?4:3
+      const pedSegs=lod===0?(s?4:8):lod===1?3:2
+      const pedSides=3
       const pedPts=emitCubicStalk(wood,onScape,c1,c2,pEnd,pedR0,pedR1,pedSegs,pedSides,strip,
         t=>blend(scapeRoseCol,[.86,.56,.64],t),
-        t=>windTuple(wProf,nodeH,u*.78,mix(.12,.52,t),phase),
-        barkTube)
+        t=>windTuple(wProf,nodeH,u*.78,(.42+.35*bt)*t,phase),
+        barkTube,{flat:lod?foliage:null})
 
       const hangDir=point(Math.cos(az)*r(.04,.12)+sideX*altSign*.05,-1,Math.sin(az)*r(.04,.12)+sideZ*altSign*.05).normalize()
       const yawOff=r(-.35,.35)+altSign*.20
@@ -1183,10 +1210,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const dropTint=[r(.99,1.04),r(.98,1.03),r(.98,1.04)]
 
       sculptBleedingHeartBlossom(foliage,blossomTop,hangDir,faceOut,{
-        length:fLen,width:fWid,tint:petalTint,dropTint,wind:nodeW,lod
+        length:fLen,width:fWid,tint:petalTint,dropTint,wind:nodeW,lod,detail:s===0&&b>=1&&b<=3
       })
 
-      if(lod===0&&b===0&&s<3){
+      if(lod<2&&b===0&&s<3){
         const forkBase=pedPts[Math.floor(pedPts.length*.34)].clone()
         const sSign=-altSign
         const rawFTop=forkBase.clone()
@@ -1197,8 +1224,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
         const fHoriz=fTop.clone().sub(forkBase);fHoriz.y=0
         const fc1=forkBase.clone().addScaledVector(fHoriz,.42).addScaledVector(UP,.0055)
         const fc2=fTop.clone().addScaledVector(UP,.015).addScaledVector(fHoriz,.04)
-        emitCubicStalk(wood,forkBase,fc1,fc2,plus(fTop,UP,-.0020),.00096,.00084,7,5,strip,
-          t=>blend(scapeRoseCol,[.86,.56,.64],t),()=>nodeW,barkTube)
+        emitCubicStalk(wood,forkBase,fc1,fc2,plus(fTop,UP,-.0020),.00096,.00084,4,3,strip,
+          t=>blend(scapeRoseCol,[.86,.56,.64],t),()=>nodeW,barkTube,{flat:lod?foliage:null})
         const fHang=point(sideX*sSign*.08,-1,sideZ*sSign*.08).normalize()
         const fFace=scapeOut.clone().multiplyScalar(.72).addScaledVector(scapeSide,sSign*.69).normalize()
         sculptBleedingHeartBlossom(foliage,fTop,fHang,fFace,{
@@ -1222,11 +1249,11 @@ export function grow(species,variant,lod=0,env=null,helpers){
       }
     }
 
-    const budCount=lod===0?2:1
+    const budCount=lod===2?1:2
     for(let bd=0;bd<budCount;bd++){
       const bu=bd===0?.935:1.0
       const {p:bOnScape,tang:bTang}=scapeAt(bu)
-      const budW=windTuple(wProf,clamp(bOnScape.y/H),.85,.82,phase)
+      const budW=windTuple(wProf,clamp(bOnScape.y/H),bu*.78,.38,phase)
       const bOut=bd===0?.018:.024
       const bLat=(bd===0?-1:1)*.012
       const bSize=bd===0?.0145:.0105
@@ -1235,8 +1262,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const bHoriz=bTop.clone().sub(bOnScape);bHoriz.y=0
       const bc1=bOnScape.clone().addScaledVector(bTang,.010).addScaledVector(bHoriz,.35)
       const bc2=bTop.clone().addScaledVector(UP,.008).addScaledVector(bHoriz,.03)
-      emitCubicStalk(wood,bOnScape,bc1,bc2,plus(bTop,UP,-.0015),.00098,.00084,lod===0?6:4,lod===0?4:3,strip,
-        ()=>[.82,.48,.56],()=>budW,barkTube)
+      emitCubicStalk(wood,bOnScape,bc1,bc2,plus(bTop,UP,-.0015),.00098,.00084,lod===0?4:2,3,strip,
+        ()=>[.82,.48,.56],t=>windTuple(wProf,clamp(bOnScape.y/H),bu*.78,t*.38,phase),barkTube,{flat:lod?foliage:null})
       const bHang=point(Math.cos(az)*.15,-1,Math.sin(az)*.15).normalize()
       sculptBleedingHeartBud(foliage,bTop,bHang,scapeSide,bSize,budW,lod)
     }
@@ -1265,7 +1292,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
   ]
 
   model.tags={
-    species:species.id,archetype:'forb',variant,lod,inspect,
+    species:species.id,archetype:'forb',variant,lod,inspect,growth:{scapes:scapeCount,leaves:totalLeaves},supports:[rzPath[0].toArray(),rzPath.at(-1).toArray()],
     animation:{wind:wProf,touchRadius:wProf.touchRadius,height:H,reach:S}
   }
   return model

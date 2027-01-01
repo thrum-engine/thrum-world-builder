@@ -4,24 +4,20 @@ import {Ray,Vector3} from 'three'
 import {triangles,cameraSamples,passages} from './lens.mjs'
 import {through,brushCost} from './ramble.mjs'
 import {shooting} from './thrum-scene.mjs'
-import {optionsFor} from './cli.mjs'
 
 test('a still can change the output size while retaining the camera, game settings and material options',()=>{
   const probe={shots:[{name:'Opening',eye:[0,1.6,0],at:[0,1.5,-1],fov:61}],extent:[640,360],sun:[24,12]}
   const scene={world:{grid:{origin:[-4,-4],width:8,length:8}}},settings={extent:[1280,720]}
-  const request=['native','alpine','stills','--extent']
-  const {f}=optionsFor([...request,'3840x2160'])
+  const f={extent:[3840,2160]}
   const normal=shooting(probe,scene,'stills',settings)
   const large=shooting(probe,scene,'stills',settings,f)
   assert.deepEqual(normal.extent,[1280,720])
   assert.deepEqual(large,{...normal,extent:[3840,2160]})
   assert.deepEqual(probe.extent,[640,360])
   assert.deepEqual(settings.extent,[1280,720])
-  for(const s of ['239x540','3840x2160.0','1280','4096x4097','320 x 320','640x480x2','+640x480'])
-    assert.throws(()=>optionsFor([...request,s]),e=>e.diagnostic?.path==='--extent')
-  for(const argv of [['browser','alpine','inspect'],['native','alpine','film'],
-    ['native','alpine','stills','--against','recording']])
-    assert.throws(()=>optionsFor([...argv,'--extent=1024x768']),/Invalid still size/)
+  for(const extent of [[239,540],[4096,4097],[1280],[800,540,2],[1280,720.1]])
+    assert.throws(()=>shooting(probe,scene,'stills',settings,{extent}),/Invalid native extent/)
+  assert.throws(()=>shooting(probe,scene,'film',settings,f),/Choose a still/)
 })
 
 test('close rays see the opaque centre, pass through a cutout and ignore the far surface',()=>{
@@ -86,11 +82,6 @@ test('invalid water settings fail before submitting a native or browser frame',(
 
 test('native timing traces use simulation steps, not elapsed frame times',async()=>{
   const {studyShots}=await import('./views.mjs')
-  const {metalCapture}=await import('./thrum-run.mjs')
-  const metal={metal:{percent:75}}
-  assert.deepEqual(metalCapture(metal,'taau','cinder',true),{world:'cinder',percent:75,walk:true})
-  assert.throws(()=>metalCapture(metal,'recipe','cinder'),/reconstruction/)
-  assert.throws(()=>metalCapture({metal:{percent:60}},'taau','cinder'),/supported/)
   const samples=Array.from({length:161},(_,i)=>({eye:[1,2,-i],at:[1,2,-i-1],
     order:i+18,fov:47,elapsedUs:i===8?456000:3000}))
   const tape={samples,fps:30}

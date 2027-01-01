@@ -28,8 +28,13 @@ export function foundationDistance(f,x,z){
   return a?Math.min(body,rectDistance(u-a.center[0],v-a.center[1],a.size)):body
 }
 export function foundation(f,inside){
-  const {id,asset,entry,size,scale=1,yaw=0,feather=3}=f
-  assert(typeof asset==='string'&&/\.glb$/i.test(asset),id+' needs a game-local GLB asset')
+  assert(typeof f.asset==='string'&&/\.glb$/i.test(f.asset),f.id+' needs a game-local GLB asset')
+  return foundationPlan(f,inside)
+}
+
+// A parcel can be surveyed before a building kit is selected.
+export function foundationPlan(f,inside){
+  const {id,entry,size,scale=1,yaw=0,feather=3}=f
   assert(inside(f.center)&&Array.isArray(size)&&size.length===2&&size.every(v=>finite(v)&&v>=.3&&v<=48),
     id+' needs a centre and a wall footprint of 0.3–48 m per side')
   assert(finite(scale)&&scale>0&&finite(yaw)&&feather>=1&&

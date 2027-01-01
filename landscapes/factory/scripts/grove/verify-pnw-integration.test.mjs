@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {init,templates} from './project.mjs'
 import {ATLAS_GROUPS,SPECIES} from './species-registry.mjs'
-import {json} from './files.mjs'
+import {fileHash,json} from './files.mjs'
 import {
   ALL_21_SPECIES,
   BUDGET_CAPS,
@@ -18,10 +18,14 @@ import {
   assertDeliveryUnmodified,
   buildRiverBend21Stand,
   enableRiverBendInSitu,
+  sdkPopulation,
+  studyStand,
   summarizeResidentSpecies,
   validateWorldEvidence,
   verifyPngDimensions
 } from './verify-pnw-integration.mjs'
+import {pack} from './sdk/compile.mjs'
+import {checkCapture} from './integration/public-study.mjs'
 
 function makeFakePng(width,height){
   const buf=Buffer.alloc(32)
@@ -59,8 +63,18 @@ test('buildRiverBend21Stand preserves starter families and adds all 13 registere
   assert.equal(ALL_21_SPECIES.length,21)
 })
 
-test('all 13 registered PNW species use dedicated cutout atlases without pnw-leaves',()=>{
-  assert.equal(Object.keys(SPECIES).length,13)
+test('the 21-species SDK study reserves room by trimming one rock variant in the scratch recipe only',()=>{
+  const base=json(join(templates,'world/stand.json'))
+  const stand=studyStand(base)
+  assert.deepEqual(stand.understory.rock,base.understory.rock.slice(0,9))
+  assert.equal(base.understory.rock.length,10)
+  const full=buildRiverBend21Stand(base)
+  assert.deepEqual(stand.floor,full.floor)
+  for(const id of ALL_21_SPECIES)assert.deepEqual(stand.understory[id],full.understory[id])
+})
+
+test('all PNW and additional registered species use dedicated cutout atlases without pnw-leaves',()=>{
+  assert.equal(Object.values(SPECIES).filter(s=>s.biome==='temperate').length,13)
   for(const [id,s] of Object.entries(SPECIES)){
     assert(!s.atlas.includes('pnw-leaves')&&s.foliageMat!=='pnwleaves'&&s.accentMat!=='pnwleaves',
       `${id} must not reference pnw-leaves`)
@@ -108,9 +122,7 @@ test('scratch init keeps grove.json delivery caps, choices, and Cinder Reach unm
       readFileSync(join(dir,'world/grove/cinder.json'),'utf8'),
       readFileSync(join(templates,'world/cinder.json'),'utf8')
     )
-    const cinderThrum=json(join(dir,'world/cinder.thrum.json'))
-    assert.equal(cinderThrum.projection.inSitu,undefined)
-    assert.equal(cinderThrum.projection.views.length,5)
+    assert.deepEqual(Object.keys(scratchGrove.worlds),['river-bend','cinder'])
 
     // Mutating any cap must be rejected.
     const weakened=structuredClone(scratchGrove)
@@ -119,6 +131,38 @@ test('scratch init keeps grove.json delivery caps, choices, and Cinder Reach unm
   }finally{
     rmSync(dir,{recursive:true,force:true})
   }
+})
+
+test('public SDK population counts match packed rows and exactly one pinned tree',t=>{
+  const game=mkdtempSync(join(tmpdir(),'pnw-bank-'))
+  t.after(()=>rmSync(game,{recursive:true,force:true}))
+  const folder='assets/world/bend',name=folder+'/fir-1-p0.data.bin'
+  mkdirSync(join(game,folder),{recursive:true})
+  const held='fir/-6/-8',files={[name]:true}
+  const world={id:'bend',groups:[{asset:'fir-1',count:2}],placements:2}
+  const packed=pack([held,held+'0'].map(id=>({id,x:0,y:0,z:0,yaw:0,scale:[1,1,1]})),{x:0,z:0})
+  writeFileSync(join(game,name),packed)
+  assert.deepEqual(sdkPopulation(game,world,files,held),{fir:2})
+  assert.throws(()=>sdkPopulation(game,world,files,'fir/-6'),/pinned/)
+  assert.throws(()=>sdkPopulation(game,world,{},held),/Incomplete placement bank/)
+  writeFileSync(join(game,name),packed.subarray(0,-1))
+  assert.throws(()=>sdkPopulation(game,world,files,held),/Invalid SDK placement/)
+})
+
+test('a visit must match the SDK build, planned sequence and exact frame bytes',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'pnw-shot-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const path=join(dir,'start.png')
+  writeFileSync(path,makeFakePng(960,540))
+  const frame={id:'start',file:'start.png',sha256:fileHash(path),width:960,height:540}
+  const content={report:{key:'recipe',worlds:[{id:'bend'}]},files:{'src/rules/world.rs':'rust'}}
+  const receipt={name:'bend',target:'offscreen',plan:{frames:[{id:'start'}],size:[960,540]},
+    frames:[frame],delivery:{key:'recipe',adapter:'rust'}}
+  checkCapture(receipt,content,dir)
+  assert.throws(()=>checkCapture({...receipt,delivery:{adapter:'other'}},content,dir),/Different SDK game/)
+  assert.throws(()=>checkCapture({...receipt,frames:[]},content,dir))
+  writeFileSync(path,makeFakePng(640,480))
+  assert.throws(()=>checkCapture(receipt,content,dir),/Changed frame/)
 })
 
 test('summarizeResidentSpecies aggregates projection stats.types by species prefix',()=>{

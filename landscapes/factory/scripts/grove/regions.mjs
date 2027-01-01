@@ -19,7 +19,9 @@ export function previous(out,id){
   return {area,layout,regions:json(join(area,'regions.json'))}
 }
 export function regionInputs(input,stand,blocks,keys){
-  const {decisions,zones=[],corridor,shallows=[],...rest}=input.recipe
+  // Weathering is local here. The resulting elevations and habitat bytes
+  // below own the page key, not another district's field hashes.
+  const {decisions,zones=[],corridor,shallows=[],erosion,streets,...rest}=input.recipe
   const {paths=[],features=[],...survey}=input.survey
   const common=digest({...input,survey,recipe:rest,keys})
   const {meta:{origin:[x0,z0],step,nx,nz},buffer}=stand.context

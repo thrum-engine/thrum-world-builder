@@ -1,0 +1,11 @@
+{
+  "schema":1,
+  "points":{"jetty":[4,-3.5],"seep":[-24,-18]},
+  "berths":{"skiff":{"at":[2.4,-3.5],"draft":0.20,"margin":0.18}},
+  "cases":[
+    {"id":"unflooded","name":"Initial marsh","hydrology":{"events":0}},
+    {"id":"reach","name":"Present channel","after":"unflooded","hydrology":{"events":3}},
+    {"id":"surge","name":"Storm surge","after":"reach","hydrology":{"events":1,"strength":1.7,"surge":2.18}},
+    {"id":"shoal","name":"Shallow alternative","terrain":{"river":{"depth":0.76}}}
+  ]
+}

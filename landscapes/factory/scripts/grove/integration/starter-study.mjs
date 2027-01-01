@@ -54,16 +54,15 @@ function walkTrail(id,layout){
 
 function confirm(s,stops){
   assert(s.grounded&&s.leg===s.knots-1&&s.checkpoints.length===stops.length)
-  if(godot)assert(s.contactTicks>=s.ticks*.99&&s.peakPages<=25)
-  else assert.equal(s.blocked,0)
+  assert(s.contactTicks>=s.ticks*.99&&s.peakPages<=25)
   for(const [i,[x,z,r=1.5]] of stops.entries()){
     const [u,v]=s.checkpoints[i].arrival.at
     assert(Math.hypot(u-x,v-z)<=r+.0001,'Missed stop '+i)
   }
 }
 
-function visit(id){
-  const file=join(game,'world',id+(godot?'.godot':'.thrum')+'.json')
+function godotVisit(id){
+  const file=join(game,'world',id+'.godot.json')
   const {visit:stops}=json(file)
   const run=(...pace)=>{
     const {out,summary}=cli('native',id,'physics','--settings',file,'--map',...pace)
@@ -81,31 +80,6 @@ function visit(id){
     return summary
   }
   return {sprint:run(),walk:run('--walk')}
-}
-
-function walkCamp(id,layout){
-  // Take the spur from the opening view. First stop at the pad, then
-  // repeat the trip including a return to the fork and the main trail.
-  const settings=json(join(game,'world',id+'.thrum.json'))
-  const {paths,features}=json(layout),main=paths.find(p=>p.id===names[id]).points
-  const spur=paths.find(p=>p.id==='camp-spur').points
-  const fork=main.findIndex(([x,z])=>x===spur[0][0]&&z===spur[0][1])
-  assert(fork>=2)
-  assert.deepEqual(spur.at(-1),features.find(f=>f.id==='camp').center)
-  const out=[...main.slice(2,fork),...spur]
-  const circuit=[...out,...spur.slice(0,-1).reverse(),...main.slice(fork+1)]
-  const walk=(name,route)=>{
-    const file=join(proof,id+'-'+name+'.json')
-    save(file,{...settings,visit:route.map(p=>[...p,.68]),looks:[]})
-    const {summary:s}=cli('native',id,'physics','--walk','--settings',file)
-    confirm(s,json(file).visit)
-    assert.equal(s.wadedM,0)
-    const [x,z]=route.at(-1)
-    const remaining=Math.hypot(s.foot[0]-x,s.foot[2]-z)
-    assert(remaining<.8,'Missed destination on '+name+' in '+id)
-    return {...s,remaining}
-  }
-  return {camp:walk('camp',out),circuit:walk('circuit',circuit)}
 }
 
 function verifyPad(rows){
@@ -128,7 +102,7 @@ for(const id of flags.includes('--all')?selectStarters('all'):Object.keys(names)
     study.survey=verifyPad(preview.pads)
   }
   if(plan)continue
-  cli('deliver',id)
+  cli(godot?'deliver':'check',id)
   const file=join(base,'checks',id+'.json'),result=json(file)
   assert(result.ok&&result.budget.ok)
   assert.deepEqual(result.incision,preview.incision,'A channel cut changed after surveying '+id)
@@ -149,7 +123,7 @@ for(const id of flags.includes('--all')?selectStarters('all'):Object.keys(names)
     assert(Math.abs(study.pad.level-study.survey.level)<=.001)
     study.trail={id:scene.roam.path,metres:scene.roam.metres,clearance:scene.roam.clearance}
   }
-  if(flags.includes('--visits'))study.visits=visit(id)
+  if(godot&&flags.includes('--visits'))study.visits=godotVisit(id)
   if(godot){
     const {summary}=cli('native',id,'physics')
     assert(summary.heightError<=.001&&summary.peakPages<=25&&summary.exited>0)
@@ -161,27 +135,20 @@ for(const id of flags.includes('--all')?selectStarters('all'):Object.keys(names)
       assert(Math.abs(study.walk.metres-2*(length(names[id])+2*length('camp-spur')))<3)
     }
   }
-  const light=['river-bend','alpine'].includes(id)?['--light','golden']:[]
-  if(metal){
-    const {out,budget,summary,engineRevision}=cli('native',id,'stills',...light)
-    assert.equal(budget.format,'ASTC4x4')
-    assert(budget.texturePayloadWithCover<=64*1024**2&&budget.geometryWithCover<=96*1024**2)
-    assert(summary.images.length&&summary.images.every(q=>!q.clipped))
-    assert(summary.images.every(q=>!!q.flow===(id!=='canyon')),'Unexpected water activity in '+id)
-    const images=summary.images.map(q=>({name:q.name,flow:q.flow,file:retain(join(out,q.file),id+'-'+q.file)}))
-    study.metal={engineRevision,images,budget,receipt:retain(join(out,'receipt.json'),id+'-receipt.json')}
-    if(names[id])study.walk=walkCamp(id,layout)
-  }
-  if(browser){
-    const {out,adapter,version,issues,budget,travel,images}=cli('browser',id,'inspect',...light)
-    assert.deepEqual(issues,[])
-    assert(travel>2&&images>3)
-    const file=join(out,'receipt.json')
-    for(const q of json(file).images)retain(join(out,q.file),id+'-web-'+q.file)
-    study.browser={adapter,version,images,budget,travel,receipt:retain(file,id+'-web.json')}
-  }
   save(join(proof,'starters.json'),report)
   console.log(id,study.check,'verified')
+}
+if(!plan&&!godot){
+  const {publishStudy,reviewStudy}=await import('./public-study.mjs')
+  const offscreen=metal||flags.includes('--visits')
+  const content=await publishStudy(game,{render:offscreen||browser})
+  for(const [id,study] of Object.entries(report)){
+    const scene=content.report.worlds.find(w=>w.id===id)
+    assert(scene,'Missing SDK scene '+id)
+    study.sdk={placements:scene.placements,groups:scene.groups.length}
+    if(offscreen)study.metal=await reviewStudy(game,content,id,'offscreen',proof)
+    if(browser)study.browser=await reviewStudy(game,content,id,'chrome-webgpu',proof)
+  }
 }
 save(join(proof,'starters.json'),report)
 console.log(proof)

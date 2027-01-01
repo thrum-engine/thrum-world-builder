@@ -106,6 +106,7 @@ float visibility(vec3 p,float bias){
 export const foliageVS=`
 attribute vec4 color;
 attribute vec4 _wind;
+flat varying vec2 plantCover;
 varying vec2 tex;
 varying vec3 pos,n,tint;
 varying float relativeHeight;
@@ -133,20 +134,32 @@ void main(){
     dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),
     dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),
     dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz))));
-  tint=color.rgb*instanceColor;
+  tint=color.rgb*instanceColor.r;
+  plantCover=instanceColor.gb;
   relativeHeight=p.y-instanceMatrix[3].y;
   pos=p.xyz;
   tex=uv;
   gl_Position=projectionMatrix*viewMatrix*p;
 }`
-export const depthFS=`
+export const plantCoverage=`
+flat varying vec2 plantCover;
+uniform float leafCutoff;
+void keepPlant(vec2 pixel){
+  if(plantCover.x==0.&&plantCover.y==1.)return;
+  float d=fract(52.9829189*fract(dot(floor(pixel),vec2(.06711056,.00583715))));
+  if(d<plantCover.x||d>=plantCover.y)discard;
+}`
+const depth=plants=>(plants?plantCoverage:'')+`
 uniform sampler2D albedo;
 uniform float mask;
 varying vec2 tex;
 void main(){
-  if(mask>.5&&texture2D(albedo,tex).a<.5)discard;
+  if(mask>.5&&texture2D(albedo,tex).a<${plants?'leafCutoff':'.5'})discard;
+  ${plants?'keepPlant(gl_FragCoord.xy);':''}
   gl_FragColor=vec4(1.);
 }`
+export const depthFS=depth(false)
+export const foliageDepthFS=depth(true)
 
 export const surface=air+shadows+`
 uniform float reflection,fall,snow;
@@ -187,7 +200,7 @@ vec3 normalMap(vec3 N,vec3 mapped){
   return normalize(N*mapped.z+(t*mapped.x+bt*mapped.y)*q);
 }
 `
-export const foliageFS=surface+normalMap+`
+export const foliageFS=surface+normalMap+plantCoverage+`
 uniform sampler2D albedo,slopeMap,orm;
 uniform float mask,hasTexture,detail,leaf,shore,emission,billboard,gill;
 varying vec3 tint;
@@ -195,12 +208,13 @@ varying float relativeHeight;
 void main(){
   if(reflection>.5&&pos.y+pos.z*fall<-.012)discard;
   vec4 base=hasTexture>.5?texture2D(albedo,tex):vec4(1.);
-  if(mask>.5&&base.a<.5)discard;
+  if(mask>.5&&base.a<leafCutoff)discard;
   vec3 normal=normalize(n);
   if(!gl_FrontFacing&&billboard<.5)normal*=-1.;
   if(billboard>.5)normal=vec3(0.,1.,0.);
   vec3 m=detail>.5?texture2D(orm,tex).rgb:vec3(1.,.88,0.);
   if(detail>.5)normal=normalMap(normal,(texture2D(slopeMap,tex).xyz*2.-1.)*vec3(.73,.73,1.));
+  keepPlant(gl_FragCoord.xy);
   float local=smoothstep(-.008,.194,relativeHeight);
   float ao=m.r*mix(.58,1.,local);
   float range=length(pos-cameraPosition);

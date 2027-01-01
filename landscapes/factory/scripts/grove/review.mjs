@@ -10,7 +10,7 @@ import {serve} from './serve.mjs'
 import {save,json,fileHash,repo,tools,stamp} from './files.mjs'
 import {read,library} from './read.mjs'
 import {inspect,catalog} from './catalog.mjs'
-import {specimen} from './family.mjs'
+import {gameSpecimens} from './family.mjs'
 
 const require=createRequire(import.meta.url)
 const surround=[['front',18,7],['right',108,4],['rear',198,16],['left',288,3],['above',39,78],['below',218,-69]]
@@ -126,9 +126,10 @@ async function record(session,lib,id,base,{glb,sections,size=864,tile=396,levels
   const shots=[],detail=[],distance=[],masks=[]
   let framing
   const names=glb?[null]:sub.levels.map(l=>l.name).slice(0,levels?undefined:1)
+  const write=glb?null:gameSpecimens(lib)
   for(const [i,name] of names.entries()){
     const file=glb||join(folder,'level-'+i+'.glb')
-    const check=glb?{}:specimen(lib,name,file)
+    const check=glb?{}:await write(name,file)
     const verification=await inspect(file)
     const frame=await load(file)
     const level={name:name||basename(file),sha256:fileHash(file),verification,...frame,...check}

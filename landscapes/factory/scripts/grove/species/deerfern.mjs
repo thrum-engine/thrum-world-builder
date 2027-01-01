@@ -44,6 +44,7 @@ import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {Model} from '../mesh.mjs'
+import {bladeReach,rib} from '../leaf-axis.mjs'
 import {clamp,mix,ramp,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -393,7 +394,7 @@ async function renderFertileColumn(photos,outW,outH,cfg){
     for(let i=0;i<pairs;i++){
       const uRaw=(i+.45)/pairs
       const stag=side>0?.010:0
-      const tb=clamp(uRaw+stag+r(-.005,.005),.012,.974)
+      const tb=clamp(uRaw+stag+r(-.006,.006)+.006*Math.sin(i*.97+cfg.seed),.012,.974)
       const vy=baseV-tb*vSpan
       const yPhys=(1-vy)*aspect
 
@@ -406,19 +407,22 @@ async function renderFertileColumn(photos,outW,outH,cfg){
       }else{
         env=Math.pow(Math.max(0,1-(tb-.62)/.38),.85)
       }
-      env=clamp(env*r(.92,1.07),0,1)
+      // Narrow fertile pinnae lose tips at different rates as they dry.
+      // Keep gaps in pairs irregular without disconnecting the midrib.
+      const wear=Math.sin(31.7*i+side*7.7+cfg.seed*2.7)
+      env=clamp(env*r(.89,1.10)*(1-.36*ramp(.91,.993,wear)),0,1)
       const len=cfg.maxHalfW*env
       if(len<.065)continue
 
       // Widely spaced narrow skeletal comb pinnae (~24-30% of vertical slot pitch ->
       // crisp ~70-76% open sky gaps between consecutive narrow fertile pinnae!).
       const pitchPhys=(vSpan*aspect)/pairs
-      const halfThick=pitchPhys*mix(.155,.130,tb)*r(.92,1.08)
+      const halfThick=pitchPhys*mix(.155,.130,tb)*r(.88,1.15)
       // Authentic Struthiopteris spicant fertile pinna posture:
       // Broadly spreading (~12-30 deg upward tilt, NOT steep 55 deg broom needles!)
       // curving gently upward like delicate skeletal fishbone ribs!
-      const baseTilt=mix(.14,.44,Math.pow(tb,1.18))+r(-.03,.03)
-      const curve=mix(.14,.26,tb)*r(.88,1.14)
+      const baseTilt=mix(.14,.44,Math.pow(tb,1.18))+r(-.067,.067)+.038*Math.sin(i*1.3+side)
+      const curve=mix(.14,.26,tb)*r(.7,1.25)
 
       pinnae.push({
         side,tb,yPhys,len,halfThick,baseTilt,curve,
@@ -707,7 +711,7 @@ export const atlasGroups={
 
 export const spec={
   id:'deerfern',label:'Deer fern',scientific:'Struthiopteris spicant',biome:'temperate',
-  archetype:'fern',layer:'ground',variants:[0,1,2],
+  archetype:'fern',layer:'ground',generators:['leaf-axis'],variants:[0,1,2],
   atlas:['deerfern-leaves'],foliageMat:'deerfern',leafSlot:0,
   ranges:[3.8,9.8,22],pitch:.84,crownRadius:.25,stemRadius:.018,soilDepth:.14,
   niche:{dy:[.32,26],slope:[.12,1.08],moisture:[.46,1],sun:[0,.58],shade:[.34,1],trail:.28,affinity:'shaded-bank'},
@@ -721,7 +725,7 @@ export const spec={
     // v2: Compact younger bank clump (14 sterile rosette fronds + 3 tall erect fertile spikes)
     {fronds:14,height:.36,width:.110,curl:.76,lift:.58,dimorphic:true,fertile:3,fertileScale:1.48,fertileWidth:.062}
   ],
-  estMeshKiB:350
+  estMeshKiB:236,libraryMeshKiB:392
 }
 
 // ============================================================================
@@ -932,7 +936,7 @@ function emitScalyRhizomeCrown(surf,rScale,lod,r){
   }
 }
 
-function sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,steps){
+function sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,steps,floor){
   const ca=Math.cos(az),sa=Math.sin(az)
   const side=point(-sa,0,ca)
   const pts=[],tans=[],ups=[]
@@ -945,6 +949,7 @@ function sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,ste
       const cp=Math.cos(pitch),sp=Math.sin(pitch)
       x+=ca*cp*ds+side.x*sideSway*ds*t
       y+=sp*ds
+      y=Math.max(y,(floor?.(x,z)??0)+.023*ramp(0,.35,t))
       z+=sa*cp*ds+side.z*sideSway*ds*t
     }
     const tang=point(ca*Math.cos(pitch)+side.x*sideSway*t,Math.sin(pitch),sa*Math.cos(pitch)+side.z*sideSway*t).normalize()
@@ -971,27 +976,41 @@ function interpSpine(spine,u){
 // 3. Custom Dimorphic Deer Fern Generator
 // ============================================================================
 
-export function grow(species,variant,lod=0,_env=null,helpers){
+export function grow(species,variant,lod=0,env=null,helpers){
   const form=species.forms[variant]
   assert(form,`Missing ${species.id} form ${variant}`)
-  const r=random('deerfern-v3',species.id,variant)
+  const stream=(...keys)=>random('deerfern-v3',species.id,variant,...keys)
   const model=new Model(`${species.id}-${variant}-${lod}`)
   const surf=model.part(species.foliageMat)
   const wProf=species.wind
-  const {fronds,height:H,width:W,curl,lift,fertile,fertileScale,fertileWidth}=form
-
+  const {fronds:sterileCount,height:H,width:W,curl,lift,fertile:fertileCount,fertileScale,fertileWidth}=form
   const rScale=.86+H*.40
-  emitScalyRhizomeCrown(surf,rScale,lod,r)
+  emitScalyRhizomeCrown(surf,rScale,lod,stream('root'))
+  // Keep the fold at the rachis, even on the last level. A flat frond
+  // disappears edge-on, leaving its tip hanging in the air.
+  const rows=[7,5,3][lod],sCols=lod?2:4,fCols=2
 
-  const sterileCount=lod===0?fronds:lod===1?Math.max(8,Math.round(fronds*.58)):Math.max(5,Math.round(fronds*.36))
-  const fertileCount=lod===0?fertile:lod===1?Math.max(2,Math.round(fertile*.70)):Math.max(2,Math.round(fertile*.45))
-
-  // LOD 0 uses cols=4 (5 vertices across sterile width!) for true glossy 3D
-  // convex pinna camber + grooved central rachis channel!
-  const sRows=lod===0?7:lod===1?4:3
-  const sCols=lod===0?4:lod===1?2:1
-  const fRows=lod===0?7:lod===1?4:3
-  const fCols=lod===0?2:lod===1?2:1
+  // Only the wiry spore spikes need a round stalk up to the very tip.
+  // The broader sterile blades carry a painted midrib past the stipe.
+  function stalk(spine,start,fertile,pin){
+    const uv=fertile?FERTILE_RACHIS_UV:STERILE_RACHIS_UV
+    const gauge=fertile&&lod?1.32:1
+    const base=fertile?.0046*gauge:.0035,tip=fertile?.0022*gauge:.0008
+    const last=fertile?rows:lod?0:3
+    const path=[],radii=[],sides=[],wind=[]
+    for(let i=-1;i<=last;i++){
+      const u=i<0?0:mix(start,1,i/rows)
+      const {p}=interpSpine(spine,u)
+      path.push(p)
+      radii.push(mix(base,tip,u**.76)*rScale)
+      sides.push(spine.side)
+      wind.push(pin(u,p))
+    }
+    const color=t=>[mix(.94,1.05,t),mix(.94,1.06,t),mix(.92,1.02,t)]
+    const motion=(_,p,i)=>wind[i]
+    if(lod&&!fertile)rib(surf,path,radii,sides,uv,motion,color)
+    else emitOrganicTube(surf,path,radii,3,uv,{pointed:true,colorFn:color,windFn:motion})
+  }
 
   let heroSterile=null
   let heroFertile=null
@@ -1000,14 +1019,15 @@ export function grow(species,variant,lod=0,_env=null,helpers){
   // --------------------------------------------------------------------------
   // A. Low Spreading Outer Evergreen Sterile Rosette (13-22 fronds)
   // --------------------------------------------------------------------------
-  const azBase=r(0,TAU)
+  const azBase=stream('azimuth')(0,TAU)
   for(let k=0;k<sterileCount;k++){
+    const r=stream('sterile',k)
     const ring=k/Math.max(1,sterileCount-1)
     const az=azBase+k*2.399963+r(-.17,.17)
     if(lod===0&&ring<.55)sterileAzs.push(((az%TAU)+TAU)%TAU)
     const phase=r(.04,.96)
-    const totalLen=H*mix(.70,1.14,Math.pow(ring,.62))*r(.88,1.10)
-    const bladeW=W*mix(.86,1.08,ring)*r(.92,1.08)*(lod===2?1.16:1)
+    const totalLen=bladeReach(env,az,H*mix(.70,1.14,ring**.62)*r(.88,1.10))
+    const bladeW=W*mix(.86,1.08,ring)*r(.92,1.08)
 
     // Lush natural Struthiopteris spicant rosette:
     // Inner younger sterile fronds lift softly (~45-58 deg) around the center;
@@ -1019,43 +1039,26 @@ export function grow(species,variant,lod=0,_env=null,helpers){
     const rStart=mix(.014,.026,ring)*rScale
     const yStart=mix(.005,-.003,ring)*rScale
 
-    const spine=sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,12)
+    const spine=sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,12,env?.supportFloor)
 
-    // 1. Real 3D short dark scaly lower stipe -> grooved green sterile rachis
-    if(lod<2){
-      const rSegs=lod===0?6:4
-      const rPath=[],rRad=[]
-      for(let j=0;j<=rSegs;j++){
-        const u=mix(0,.95,j/rSegs)
-        const s=interpSpine(spine,u)
-        rPath.push(plus(s.p,s.up,-mix(.0003,.0010,ramp(.08,.22,u))))
-        rRad.push(mix(.0035,.0008,Math.pow(u,.76))*rScale)
-      }
-      emitOrganicTube(surf,rPath,rRad,3,STERILE_RACHIS_UV,{
-        pointed:true,
-        colorFn:t=>[mix(.94,1.05,t),mix(.94,1.06,t),mix(.92,1.02,t)],
-        windFn:(t,p)=>(p.y<=.0001&&Math.hypot(p.x,p.z)<.15)||t===0?still:helpers.windTuple(wProf,clamp(Math.max(p.y,t*H*.42)/(H*fertileScale)),t,t*t*.5,phase)
-      })
-    }
-
-    // 2. 3D cambered glossy evergreen sterile blade (starts right after short
-    //    bare scaly stipe ~9-12% with tiny rounded basal auricles!)
     const stipeFrac=.09+r(0,.03)
+    const pin=(u,p)=>!u||p.y<=.001?still:helpers.windTuple(wProf,
+      clamp(Math.max(p.y,u*H*.42)/(H*fertileScale)),u,u*u,phase)
+    stalk(spine,stipeFrac,false,pin)
     const uvRect=STERILE_UVS[(k+variant)%2===0?0:1]
     const [u0,v0,u1,v1]=uvRect
     const baseBright=mix(1.05,.94,ring)*r(.96,1.04)
 
     const vStart=surf.count
     const iStart=surf.i.length
-    for(let j=0;j<=sRows;j++){
-      const t=j/sRows
+    for(let j=0;j<=rows;j++){
+      const t=j/rows
       const uSpine=mix(stipeFrac,1.0,t)
       const s=interpSpine(spine,uSpine)
       const sideRot=spine.side.clone().applyAxisAngle(s.tang,twist*t)
       const upRot=point().crossVectors(sideRot,s.tang).normalize()
       const halfW=bladeW*.5
-      const w=(s.p.y<=.0001&&Math.hypot(s.p.x,s.p.z)<.15)?still:helpers.windTuple(wProf,clamp(Math.max(s.p.y,uSpine*H*.42)/(H*fertileScale)),uSpine,t*t,phase)
-
+      const w=pin(uSpine,s.p)
       for(let i=0;i<=sCols;i++){
         const u=i/sCols,sx=(u-.5)*2,asx=Math.abs(sx)
         // Natural 3D glossy-evergreen pinna camber (cols=4):
@@ -1063,7 +1066,7 @@ export function grow(species,variant,lod=0,_env=null,helpers){
         // (asx=0.5), then gently arching convexly downward toward the pinna tips (asx=1)!
         const camber=sCols>=4
           ?(Math.sin(asx*Math.PI*.84)*halfW*.14 - asx*asx*halfW*.06)*(1-.40*t)
-          :asx*halfW*.15*(1-.42*t)
+          :asx*halfW*.28*(1-.40*t)
         const q=plus(s.p,sideRot,sx*halfW).addScaledVector(upRot,camber+.0010)
         const n=plus(upRot,sideRot,-sx*.18).normalize()
         const sh=baseBright*(.90+.14*t+.04*(1-asx))
@@ -1096,10 +1099,11 @@ export function grow(species,variant,lod=0,_env=null,helpers){
   const fAzBase=azBase+.45
   const fH=H*fertileScale
   for(let k=0;k<fertileCount;k++){
+    const r=stream('fertile',k)
     const az=fAzBase+k*(TAU/fertileCount)+r(-.25,.25)
     const phase=r(.04,.96)
     const totalLen=fH*r(.90,1.08)
-    const bladeW=fertileWidth*r(.93,1.08)*(lod===2?1.24:1)
+    const bladeW=fertileWidth*r(.93,1.08)
 
     // Stiffly erect central fertile posture (80-87 deg at base, rising straight
     // out of the heart of the rosette with varied natural heights & graceful tip nod!)
@@ -1110,43 +1114,24 @@ export function grow(species,variant,lod=0,_env=null,helpers){
     const rStart=r(.004,.012)*rScale
     const yStart=-.004*rScale
 
-    const spine=sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,12)
+    const spine=sampleFrondSpine(az,totalLen,pitch0,archCurl,sideSway,rStart,yStart,12,env?.supportFloor)
 
-    // 1. Long glossy dark chestnut-black 3D wiry stipe & rachis running all the
-    //    way to u = 0.99 so tips stay solid and connected (worstDetached === 0!).
-    if(lod<2){
-      const rSegs=lod===0?7:4
-      const rSides=lod===0?4:3
-      const rPath=[],rRad=[]
-      for(let j=0;j<=rSegs;j++){
-        const u=mix(0,.99,j/rSegs)
-        const s=interpSpine(spine,u)
-        rPath.push(s.p.clone())
-        rRad.push(mix(.0046,.0022,Math.pow(u,.65))*rScale)
-      }
-      emitOrganicTube(surf,rPath,rRad,rSides,FERTILE_RACHIS_UV,{
-        pointed:true,
-        colorFn:t=>[mix(.94,1.06,t),mix(.94,1.05,t),mix(.92,1.03,t)],
-        windFn:(t,p)=>p.y<=.0001||t===0?still:helpers.windTuple(wProf,clamp(p.y/fH),t*.85,t*t*.4,phase)
-      })
-    }
-
-    // 2. Narrow skeletal fertile pinna blade with rich rust-cinnamon sori
-    //    starting above the bare wiry dark lower stipe (stipeFrac ~ 0.19-0.22)
     const stipeFrac=.19+r(0,.03)
+    const pin=(u,p)=>!u||p.y<=.001?still:helpers.windTuple(wProf,clamp(p.y/fH),u*.9,u*u*.85,phase)
+    stalk(spine,stipeFrac,true,pin)
     const uvRect=FERTILE_UVS[k%2===0?0:1]
     const [u0,v0,u1,v1]=uvRect
 
     const vStart=surf.count
     const iStart=surf.i.length
-    for(let j=0;j<=fRows;j++){
-      const t=j/fRows
+    for(let j=0;j<=rows;j++){
+      const t=j/rows
       const uSpine=mix(stipeFrac,1.0,t)
       const s=interpSpine(spine,uSpine)
       const sideRot=spine.side.clone().applyAxisAngle(s.tang,twist*t)
       const upRot=point().crossVectors(sideRot,s.tang).normalize()
       const halfW=bladeW*.5
-      const w=s.p.y<=.0001?still:helpers.windTuple(wProf,clamp(s.p.y/fH),uSpine*.90,t*t*.85,phase)
+      const w=pin(uSpine,s.p)
 
       for(let i=0;i<=fCols;i++){
         const u=i/fCols,sx=(u-.5)*2
@@ -1228,6 +1213,7 @@ export function grow(species,variant,lod=0,_env=null,helpers){
   model.tags={
     species:species.id,archetype:'fern',variant,lod,
     inspect:[sterileCam,fertileCam,crownCam],
+    growth:{sterile:sterileCount,fertile:fertileCount},supports:[[0,-.038*rScale,0]],
     animation:{wind:wProf,touchRadius:wProf.touchRadius,height:fH,reach:H*.96}
   }
   return model

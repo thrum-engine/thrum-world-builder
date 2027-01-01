@@ -5,36 +5,39 @@ import {stampKinds,stampRanges} from './stamp-source.mjs'
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
-import {json} from './files.mjs'
+import {fileHash,inputChecks,json} from './files.mjs'
 import {extensions,familyPaths,local,toolchain} from './project.mjs'
 import {search} from './recipe.mjs'
 import {extensionName,biomeData} from './game-data.mjs'
 import {listBiomes,listSpecies,SPECIES} from './species-registry.mjs'
 import {inputSchemas} from './input-schema.mjs'
 import {defaultAssetsRoot,loadPrebuiltSpecies} from './thrum-assets.mjs'
-import {kitFiles} from './kit-library.mjs'
+import {kitFiles,supportedIndex,supportedKit} from './kit-library.mjs'
 import {propList,trailProps} from './props/index.mjs'
 import {loadPrebuiltProp} from './prop-kit.mjs'
 
 const edition='0123456789abcdef0123'
 const examples={
-  doctor:[[]],describe:[['schema','world'],['command','blueprint'],['assets']],
-  init:[['preview','both'],['thrum','canyon'],['godot','alpine'],['thrum','all']],list:[['rock']],reference:[['art/reference.png']],
+  kits:[[],['{"low_tide_m":1.2}'],['{"sockets":["lamp","vendor"]}']],
+  brief:[[],['gorge']],visit:[['walk'],['walk','--target','chrome-webgpu'],['walk','--feedback','walk.notes.json']],sdk:[[],['--dry-run'],['--force']],doctor:[[]],describe:[['schema','world'],['command','blueprint'],['assets']],
+  bootstrap:[[],['--dry-run']],init:[['thrum','gorge'],['preview','both'],['thrum','canyon'],['godot','alpine'],['thrum','all']],list:[['rock']],reference:[['art/reference.png']],
   craft:[['family','rock'],['species','cedar'],['prop','shelter'],['material','rust','gravel'],['leaves','summer','art/study.png']],
-  material:[['gravel','art/bed.png','--as','rust']],asset:[['fir']],adopt:[['brief.json']],
+  material:[['gravel','art/bed.png','--as','rust']],asset:[['fir'],['alder','--motion'],['ladyfern','--wind-loop','12']],adopt:[['brief.json']],
   prop:[['waylamp'],['waylamp','--as','beacon']],stamp:[['rock'],['windthrow','2']],
   review:[['rock','rock-6']],outlines:[['fir']],blueprint:[['all'],['river-bend','--bounds=-40,-60,40,40'],['river-bend','--perspective']],
   embed:[['all']],terrain:[['all']],build:[['river-bend']],check:[['river-bend']],deliver:[['all']],
+  flood:[['river-bend','flood-study.json']],
+  drywalk:[['river-bend','evacuation.json']],
   edit:[['river-bend','show'],['river-bend','carve','camp','35','15','5','--dry-run','--map'],
     ['river-bend','link','spur','2','25','18','32','14'],['cinder','embed','refuge','../props/shelter.glb','36','10','6','5'],
     ['cinder','thin','view','32','14','7','.4'],['cinder','apply','changes.json','--dry-run'],['cinder','remove','view','--dry-run']],
-  why:[['river-bend','26','16']],pick:[['river-bend','26','16','3']],zone:[['river-bend','glade.json']],
-  place:[['river-bend','visits.json','--map']],field:[['river-bend']],seek:[['river-bend','26','16','5','tree']],
+  why:[['river-bend','26','16'],['river-bend','26','16','--survey']],pick:[['river-bend','26','16','3']],zone:[['river-bend','glade.json']],
+  place:[['river-bend','visits.json','--map']],field:[['river-bend'],['alpine','--survey']],
+  seek:[['river-bend','26','16','5','tree'],['alpine','-9','-19','18','{"slope":[0,0.12]}','--survey']],
   keep:[['river-bend','fir/-6/-8']],move:[['river-bend','fir/-6/-8','-25','-36']],
   omit:[['river-bend','fir/-6/-8']],release:[['river-bend','fir/-6/-8']],
-  native:[['river-bend','stills','--light','golden','--extent','3840x2160'],['alpine','physics','--settings','world/alpine.godot.json','--walk','--map']],
-  browser:[['river-bend','inspect']],
-  stage:[['river-bend']],editions:[['river-bend']],attach:[['river-bend','--dry-run']],
+  native:[['alpine','physics','--settings','world/alpine.godot.json','--walk','--map']],
+  stage:[['all']],editions:[['river-bend']],attach:[['all','--dry-run']],
   revisions:[['before','after','rock-6']],circuit:[['race-demo']],example:[['ridge-demo','preview']],
   route:[['delta']],footing:[['river-bend']],preview:[['cinder']],evidence:[['cinder','--video','30']],
   surfaces:[['all']],appearance:[['all']],portable:[['river-bend']],contacts:[['cinder',edition]],
@@ -48,21 +51,23 @@ const examples={
 // These switches describe possible side effects, including optional forms.
 // Creating reports and disposable build products is separate from changing
 // a game's inputs or activating an edition.
-const writes=new Set(['init','adopt','reference','material','prop','example','circuit','keep','move','omit','release','zone','edit','attach','deliver','activate'])
-const code=new Set(['asset','review','outlines','adopt','craft','move','build','check',
+const writes=new Set(['bootstrap','sdk','init','adopt','reference','material','prop','example','circuit','keep','move','omit','release','zone','edit','attach','deliver','activate'])
+const code=new Set(['sdk','asset','review','outlines','adopt','craft','move','build','check',
   'deliver','attach','stage','portable','preview','evidence','surfaces','appearance'])
-const project=new Set(('route blueprint edit embed terrain build why seek place footing field check keep move omit release '+
-  'preview evidence surfaces appearance portable stage editions contacts changes activate attach zone pick diff deliver browser native').split(' '))
-const noOutput=new Set('doctor describe init reference adopt list circuit example compare zone'.split(' '))
-const world=new Set('route blueprint embed terrain build check preview evidence surfaces appearance portable stage attach deliver browser native'.split(' '))
+const project=new Set(('brief bootstrap sdk visit route blueprint flood edit embed terrain build why seek place footing field check keep move omit release '+
+  'preview evidence surfaces appearance portable stage editions contacts changes activate attach zone pick diff deliver native').split(' '))
+const noOutput=new Set('brief bootstrap kits sdk doctor describe init reference adopt list circuit example compare zone'.split(' '))
+project.add('drywalk')
+const world=new Set('route blueprint embed terrain build check preview evidence surfaces appearance portable stage attach deliver native'.split(' '))
 const generation=new Set('build check preview evidence surfaces appearance portable stage attach deliver'.split(' '))
 const playback='settings light views duration benchmark record walk against still-air no-flow-bands'
 const switches={
+  bootstrap:'dry-run',sdk:'dry-run force',visit:'target feedback',asset:'motion wind-loop',
   edit:'dry-run expect map bounds perspective settings',
   material:'crop as tileable flip-y',prop:'as',craft:'size',review:'world',outlines:'world',blueprint:'bounds perspective settings',place:'bounds map',
-  footing:'settings',field:'bounds history',preview:'port',evidence:'video duration benchmark roam',
-  surfaces:'against',appearance:'against',activate:'dry-run',attach:'dry-run',deliver:'final',workload:'against edition',
-  trace:'candidate',continuity:'pixels frames site against edition',browser:playback+' port cases fallback',native:playback+' diagnose no-timing map extent'
+  footing:'settings',field:'bounds history survey',seek:'survey',why:'survey',preview:'port',evidence:'video duration benchmark roam',
+  surfaces:'against',appearance:'against',activate:'dry-run',attach:'dry-run force',stage:'dry-run force',deliver:'dry-run force',workload:'against edition',
+  trace:'candidate',continuity:'pixels frames site against edition',native:playback+' map'
 }
 function flags(name,options){
   const keys=['game']
@@ -73,9 +78,14 @@ function flags(name,options){
   return Object.fromEntries(keys.map(k=>[k,options[k].type]))
 }
 const related={
-  init:['game','world','terrain','trial','layout','biome'],blueprint:['world','terrain','layout','path','feature','blueprint'],
+  brief:['worldBrief','kitSearch'],kits:['kitSearch'],
+  bootstrap:['game','world','production','visits'],sdk:['game','world','terrain','production','cast','settle'],visit:['visits'],
+  flood:['flood','hydrology','erosion','terrain'],
+  drywalk:['drywalk','hydrology','production'],
+  init:['game','world','terrain','trial','layout','biome'],blueprint:['world','terrain','layout','path','feature','erosion','hydrology','settlement','blueprint'],
   edit:['layout','path','feature','zone','choices','error'],
-  native:['visit'],browser:['visit'],
+  native:['visit'],
+  terrain:['world','terrain','erosion','hydrology','settlement'],field:['erosion','hydrology'],why:['erosion','hydrology'],seek:['surveyRanges','hydrology'],
   embed:['feature','prop'],prop:['prop','feature'],craft:['brief','prop','material'],material:['material'],
   asset:['brief'],adopt:['brief'],zone:['zone'],build:['game','world','terrain','biome','species','atlasGroups'],
   check:['game','world'],deliver:['game','world'],keep:['choices'],move:['choices'],omit:['choices'],release:['choices']
@@ -103,10 +113,10 @@ function library(term){
   let items
   try{
     const index=json(local(root,'index.json'))
-    assert(index.schema===1&&index.license==='MIT'&&Array.isArray(index.assets))
+    assert(supportedIndex(index))
     items=index.assets
   }catch{return {available:false,assets:[],issue:'Missing or invalid MIT library index'}}
-  const assets=[]
+  const assets=[],checks=inputChecks()
   for(const row of items){
     const {id,biome,kind='species'}=row??{}
     if(!extensionName(id)||!extensionName(biome)||!extensionName(kind))continue
@@ -114,15 +124,18 @@ function library(term){
     const prefix='assets/'+biome+'/'+id,asset={id,biome,kind,path:prefix}
     try{
       const dir=local(root,prefix),m=json(local(dir,'manifest.json'))
-      assert(m.schema===1&&m.license==='MIT'&&m.id===id&&m.biome===biome&&
+      assert(supportedKit(m)&&m.id===id&&m.biome===biome&&
         (m.kind??'species')===kind&&m.fingerprint===row.fingerprint&&m.files?.['preview.png'])
+      if(row.manifestSHA256)assert.equal(row.manifestSHA256,fileHash(local(dir,'manifest.json')))
       assert.deepEqual(kitFiles(dir),m.files)
       const known=Object.hasOwn(SPECIES,id)&&SPECIES[id].biome===biome
       let cache='standalone'
-      if(kind==='species')cache=!known?'unresolved':loadPrebuiltSpecies(id,SPECIES[id].variants,null,{assetsRoot:root})?'hit':'fallback'
+      if(kind==='species')cache=!known?'unresolved':loadPrebuiltSpecies(id,SPECIES[id].variants,null,{assetsRoot:root,buffersOnly:true,checks})?'hit':'fallback'
       if(kind==='prop'&&biome==='props'&&Object.hasOwn(trailProps,id))cache=loadPrebuiltProp(id,root)?'hit':'fallback'
       if(kind==='family'&&biome==='families'&&stampKinds.includes(id))cache=loadPrebuiltStamps(id,root)?'hit':'fallback'
       assets.push({...asset,label:m.label,license:m.license,fingerprint:m.fingerprint,
+        schema:m.schema,version:m.version,entry:m.entry?prefix+'/'+m.entry:undefined,manifest:prefix+'/manifest.json',
+        semantics:m.semantics,
         preview:prefix+'/preview.png',gltf:m.files[id+'.gltf']?prefix+'/'+id+'.gltf':undefined,
         verified:true,cache})
     }catch{assets.push({...asset,verified:false,cache:'fallback',issue:'Check the index, manifest and file hashes'})}

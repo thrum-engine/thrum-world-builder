@@ -1,0 +1,11 @@
+{
+  "schema":1,
+  "points":{"upstream":[-4,-68],"downstream":[-12,65],"refuge":[40,50]},
+  "berths":{"landing":{"at":[5,7],"draft":0.45,"margin":0.14}},
+  "cases":[
+    {"id":"low","name":"Dry channel and low sea","estuary":{"sea":-2.61,"flow":3}},
+    {"id":"tide","name":"Dry channel and high sea","estuary":{"sea":-0.60,"flow":3}},
+    {"id":"fall","name":"Autumn runoff and high sea","estuary":{"sea":-0.60,"catchment":{"areaKm2":24,"rainMm":54,"hours":12,"runoff":0.61,"baseM3s":3}}},
+    {"id":"surge","name":"Extreme sea level stress test","estuary":{"sea":2.10,"flow":3}}
+  ]
+}

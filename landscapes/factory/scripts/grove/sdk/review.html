@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; connect-src 'none'; form-action 'none'">
+<title>Walkthrough · Thrum</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#36403b;--green:#c0e8a4;--ink:#f7f6ef;--muted:#a9b5b0}
+body{margin:0;background:#111614;color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
+main,header{max-width:1750px;margin:auto;padding:0 clamp(16px,3vw,60px)}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:78px;border-bottom:1px solid var(--line);margin-bottom:26px}
+small,.small{font-size:12px;line-height:1.55;color:var(--muted)}
+.label{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:650;color:var(--green)}
+h1,h2,p{margin:0}h1{font:400 clamp(1.7rem,2.4vw,2.85rem)/1.22 Georgia,serif;letter-spacing:-.02em;margin:4px 0 16px}
+h2{font-weight:550;font-size:17px}
+button,input,textarea,select{font:inherit;color:inherit;background:#1f2723;border:1px solid #46514b;border-radius:6px;padding:8px 12px}
+button{cursor:pointer}button:disabled{opacity:.55;cursor:default}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--green)}
+.primary{background:var(--green);color:#182213;font-weight:600;border-color:transparent}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(265px,24vw,365px);gap:clamp(16px,2.4vw,46px);padding-bottom:30px}
+#stage{position:relative;margin:0 auto;width:fit-content;max-width:100%;cursor:crosshair;outline-offset:4px}
+#shot{display:block;width:auto;max-width:100%;height:auto;max-height:65vh;user-select:none;pointer-events:none}
+#frame{background:#080b09;border-radius:7px;overflow:hidden}
+.mark{position:absolute;transform:translate(-50%,-50%);background:var(--green);color:#081c0b;border:2px solid #f6f9fa;padding:0;width:24px;height:24px;border-radius:50%;box-shadow:0 1px 5px #000b;font-size:13px;font-weight:650;line-height:18px}
+.pick{width:15px;height:15px;border:2px solid white;background:#10261a88}
+.pending{background:#ffc874}
+nav{display:flex;gap:10px;overflow-x:auto;padding:16px 0 8px;scrollbar-width:thin}
+nav button{padding:4px;font-size:12px;border-color:transparent;color:var(--muted);background:transparent;text-align:left;width:128px;flex-shrink:0}
+nav img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#0a0c0a;margin-bottom:5px;border-radius:3px}
+nav span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav [aria-current=true]{border-color:var(--green);color:var(--ink)}
+aside{border-left:1px solid var(--line);padding-left:clamp(16px,2vw,36px);min-width:0}
+aside p{color:var(--muted);font-size:14px;margin-top:8px}
+form{margin:22px 0 14px}label,textarea,select{display:block;width:100%;margin-bottom:9px}
+textarea{resize:vertical;min-height:110px}
+ul{list-style:none;padding:0}li{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li button{padding:2px 6px;font-size:13px}li p{color:var(--ink);white-space:pre-wrap}
+a{color:var(--green)} .meta{margin-top:10px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.warn{color:#ffd69e}#status{overflow-wrap:anywhere}
+@media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}section{min-width:0}aside{border:0;border-top:1px solid var(--line);padding:17px 0 0}header{height:63px;margin-bottom:17px}nav button{width:105px}header b{font-size:14px}.line{gap:7px}#shot{max-height:56vh}}
+</style>
+</head>
+<body>
+<header><div><b>Thrum</b> <span class="small"> &nbsp; / &nbsp; Field review</span></div><button id="save" class="primary" type="button" disabled>Save notes</button></header>
+<main>
+<section>
+<div class="line"><span class="label" id="location"></span><small id="counter"></small></div>
+<h1 id="title"></h1>
+<div id="frame"><div id="stage" tabindex="0" role="group" aria-label="Select a location on the frame. Enter selects the centre."><img id="shot" alt=""></div></div>
+<div class="line meta"><small id="time"></small><small id="readout"></small><a class="small" id="raw" target="_blank" rel="noopener">Full resolution ↗</a></div>
+<nav id="slides" aria-label="Walkthrough frames"></nav>
+<p class="small">Use ← and → to move between frames. Select a white dot to inspect an existing pick.</p>
+</section>
+<aside>
+<h2>Review notes</h2>
+<p>Select a point in the picture. Tell the builder what to keep, what to change or what to investigate.</p>
+<form id="comment" hidden>
+<label for="kind" class="small" id="position"></label>
+<select id="kind" aria-label="Decision"><option value="change">Change</option><option value="keep">Keep</option><option value="question">Question</option></select>
+<textarea id="message" rows="4" placeholder="What should happen here?" maxlength="900" required aria-label="Note"></textarea>
+<div class="line"><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Add note</button></div>
+</form>
+<p id="status" role="status"></p><ul id="notes"></ul>
+<p class="small">Notes stay in this tab until you save them. Attach the saved JSON to your conversation. It includes the location, frame and tick for each note.</p>
+</aside>
+</main>
+<script>
+'use strict'
+const data=/*RECORD*/null
+const by=id=>document.getElementById(id)
+const {frames}=data
+const notes=[],stage=by('stage'),form=by('comment')
+let current=0,pending=null
+document.title=data.name+' · Thrum'
+by('location').textContent=data.scene.toLowerCase()===data.name.toLowerCase()?data.scene:data.scene+'  /  '+data.name
+function el(kind,value,parent){
+  const node=document.createElement(kind)
+  if(value!==undefined)node.textContent=value
+  if(parent)parent.append(node)
+  return node
+}
+function mark(at,text,hint,style,fn){
+  const button=el('button',text,stage)
+  button.className='mark '+style
+  button.style.left=100*at[0]+'%'
+  button.style.top=100*at[1]+'%'
+  button.title=hint
+  button.setAttribute('aria-label',hint)
+  button.onclick=e=>{e.stopPropagation();fn()}
+}
+function paint(){
+  const f=frames[current]
+  stage.querySelectorAll('button').forEach(b=>b.remove())
+  for(const p of f.notes)mark(p.at,'',p.title,'pick',()=>choose(p.at,p.title))
+  by('notes').replaceChildren()
+  notes.forEach((note,i)=>{
+    const row=el('li',undefined,by('notes'))
+    const header=el('div',undefined,row)
+    header.className='line'
+    const jump=el('button',(i+1)+' · '+note.decision+' · '+note.frame,header)
+    jump.onclick=()=>show(frames.findIndex(frame=>frame.id===note.frame))
+    const remove=el('button','Remove',header)
+    remove.onclick=()=>{notes.splice(i,1);paint()}
+    el('p',note.note,row)
+    if(note.frame===f.id)mark(note.at,i+1,note.note,'',()=>row.scrollIntoView({block:'nearest'}))
+  })
+  if(pending)mark(pending,'+', 'Selected point','pending',()=>by('message').focus())
+  by('save').disabled=!notes.length
+  by('save').textContent=notes.length?'Save notes ('+notes.length+')':'Save notes'
+}
+function choose(at,hint){
+  if(notes.length>=48){by('status').textContent='Save these notes before starting another review.';return}
+  pending=at.map(v=>+Math.max(0,Math.min(1,v)).toFixed(6))
+  by('position').textContent=frames[current].title+' · '+pending.map(v=>Math.round(v*100)+'%').join(', ')
+  by('status').textContent=hint||''
+  form.hidden=false
+  paint()
+  by('message').focus({preventScroll:innerWidth>=850})
+}
+function closeNote(){
+  form.hidden=true
+  pending=null
+  form.reset()
+  by('status').textContent=''
+  paint()
+}
+by('cancel').onclick=closeNote
+form.onsubmit=e=>{
+  e.preventDefault()
+  const f=frames[current],note=by('message').value.trim()
+  if(!pending||!note)return
+  notes.push({frame:f.id,tick:f.tick,image:f.image,at:pending,decision:by('kind').value,note})
+  closeNote()
+}
+stage.onclick=e=>{
+  const box=stage.getBoundingClientRect()
+  choose([(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height])
+}
+stage.onkeydown=e=>{if(e.key==='Enter'&&e.target===stage)choose([.5,.5])}
+function show(index){
+  if(pending&&by('message').value.trim()){by('status').textContent='Add or cancel your note before changing frames.';return}
+  current=(index+frames.length)%frames.length
+  const f=frames[current],m=f.meter
+  by('shot').src=by('raw').href=f.file
+  by('shot').alt=by('title').textContent=f.title
+  by('counter').textContent=(current+1)+' of '+frames.length
+  by('time').textContent='Tick '+f.tick+' · '+data.target
+  by('readout').textContent=m?'Median '+Math.round(100*m.median)+'%'+(m.issues.length?' · Check '+m.issues.join(', '):''):''
+  by('readout').className=m?.issues.length?'warn':''
+  Array.from(by('slides').children).forEach((b,i)=>b.setAttribute('aria-current',i===current))
+  by('slides').children[current].scrollIntoView({block:'nearest',inline:'nearest'})
+  closeNote()
+}
+frames.forEach((f,i)=>{
+  const b=el('button',undefined,by('slides'))
+  const img=el('img',undefined,b)
+  img.alt=''
+  img.src=f.file
+  el('span',f.title,b)
+  b.onclick=()=>show(i)
+})
+document.addEventListener('keydown',e=>{
+  if(['TEXTAREA','SELECT','INPUT'].includes(e.target.tagName))return
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(current+(e.key==='ArrowRight'?1:-1))}
+})
+by('save').onclick=()=>{
+  const text=JSON.stringify({schema:1,visit:data.name,route:data.route,notes},null,2)
+  const link=el('a')
+  link.download=data.name+'.notes.json'
+  link.href=URL.createObjectURL(new Blob([text],{type:'application/json'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  by('status').textContent='Attach '+link.download+' to your conversation.'
+}
+show(0)
+</script>
+</body>
+</html>

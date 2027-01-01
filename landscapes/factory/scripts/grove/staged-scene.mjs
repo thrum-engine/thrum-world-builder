@@ -10,6 +10,7 @@ export function stagedScene(base,plan,edition){
   const {engine,artifact,descriptor,version}=readEdition(base,plan,edition)
   assert.equal(engine,'thrum','Choose an edition staged for Thrum')
   const b=artifact.binding
+  assert(b,'This diagnostic reads historical Thrum bindings. Use grove visit for a public SDK edition.')
   function input(key){
     const path=local(base,b[key].path)
     assert.equal(fileHash(path),b[key].sha256,'Changed staged '+key)

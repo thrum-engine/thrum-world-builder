@@ -95,7 +95,7 @@ export async function groundTiles({source,dir,centres,relief,grid,bounds,pixels,
 // The linear product has exactly the same footprint and mip count as a
 // single detail normal. RG hold a continuous perturbation. BA are paired
 // luminance residuals from the actual game materials. The halves wrap
-// independently with a 1/64 guard on either end. See thrum-game/fine.wgsl.
+// independently with a 1/64 guard on either end.
 export async function surfaceDetail(dir,kit,withNeedles=true,side=1024,options={}){
   const {soil='duff',debris=withNeedles?'needles':null}=options
   assert([soil,debris].every(k=>k===null||/^[a-z0-9-]+$/.test(k))&&soil,'Choose local soil tiles')

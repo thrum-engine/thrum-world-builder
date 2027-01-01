@@ -9,7 +9,7 @@ export const starters={
   canyon:{file:'canyon',local:true,species:['beavertail']},
   alpine:{file:'alpine',local:true}
 }
-export const selections=[...Object.keys(starters),'both','all']
+export const selections=[...Object.keys(starters),'both','all','gorge']
 
 export function selectStarters(example){
   assert(selections.includes(example),'Choose a starter from '+selections.join(', '))
@@ -24,7 +24,7 @@ export function starterFiles(id,engines=['thrum','godot']){
   const result=[file,...companions].map(name=>({from:prefix+name+'.json',to:'world/grove/'+name+'.json'}))
   if(choices)result.push({from:prefix+id+'.choices.json',to:'world/grove/'+id+'.choices.json',optional:true})
   for(const engine of engines){
-    if(engine==='preview')continue
+    if(engine!=='godot')continue
     result.push({from:prefix+id+'.'+engine+'.json',to:'world/'+id+'.'+engine+'.json'})
   }
   if(local)result.push({from:prefix+'biome.json',to:'world/biomes/'+id+'.json'})

@@ -1,5 +1,46 @@
-import {BufferAttribute,BufferGeometry} from 'three'
 import {clamp,scale,point,UP,plus,line,polar,white,still,mix,TAU} from './math.mjs'
+
+const normalMapped=new Set(['basalt','riverstone','drift','bark','pnwbark','stone','windbreak','loam',
+  'moss','gravel','stipe','fork','lamella','pileus','wax','heartwood'])
+const channel=value=>Math.round(255*clamp(value))
+
+// The same indexed UV gradients and Gram-Schmidt frame as
+// BufferGeometry.computeTangents. Accumulate in double precision, once
+// per face, then normalise each vertex once (including shared seams).
+// Reuse flat storage instead of constructing two vectors per vertex.
+function tangentFrames(p,n,uv,indices){
+  const u=new Float64Array(p.length),v=new Float64Array(p.length)
+  const out=new Float32Array(p.length/3*4)
+  for(let i=0;i<indices.length;i+=3){
+    const a=indices[i],b=indices[i+1],c=indices[i+2]
+    const du=uv[2*b]-uv[2*a],dv=uv[2*b+1]-uv[2*a+1]
+    const eu=uv[2*c]-uv[2*a],ev=uv[2*c+1]-uv[2*a+1]
+    const scale=1/(du*ev-eu*dv)
+    if(!Number.isFinite(scale))continue
+    for(let k=0;k<3;k++){
+      const l=a*3+k,m=b*3+k,r=c*3+k
+      const d=p[m]-p[l],e=p[r]-p[l]
+      const s=(d*ev-e*dv)*scale,t=(e*du-d*eu)*scale
+      u[l]+=s;u[m]+=s;u[r]+=s
+      v[l]+=t;v[m]+=t;v[r]+=t
+    }
+  }
+  const normal=point(),s=point(),t=point(),axis=point(),cross=point()
+  for(let i=0,j=0;i<p.length;i+=3,j+=4){
+    normal.fromArray(n,i)
+    s.fromArray(u,i)
+    axis.copy(s).addScaledVector(normal,-normal.dot(s)).normalize()
+    if(axis.lengthSq()>.95*.95){
+      out[j+3]=cross.crossVectors(normal,s).dot(t.fromArray(v,i))<0?-1:1
+    }else{
+      // Point samples and zero UV spans have no reliable tangent.
+      axis.crossVectors(normal,Math.abs(normal.y)<.98?UP:axis.set(1,0,0)).normalize()
+      out[j+3]=1
+    }
+    axis.toArray(out,j)
+  }
+  return out
+}
 
 // Geometry in metres. Colours are linear multipliers, UV origin at top left per glTF.
 // Four wind bytes encode stem bend, branch bend, leaf flutter and a stable phase.
@@ -13,9 +54,8 @@ export class Surface {
     this.p.push(p.x,p.y,p.z)
     this.n.push(n.x,n.y,n.z)
     this.uv.push(u,v)
-    for(let a=0;a<3;a++)this.c.push(Math.round(255*clamp(color[a])))
-    this.c.push(255)
-    for(let a=0;a<4;a++)this.wind.push(Math.round(255*clamp(w[a])))
+    this.c.push(channel(color[0]),channel(color[1]),channel(color[2]),255)
+    this.wind.push(channel(w[0]),channel(w[1]),channel(w[2]),channel(w[3]))
     return i
   }
   quad(a,b,c,d){this.i.push(a,b,d,b,c,d)}
@@ -23,24 +63,7 @@ export class Surface {
     const P=new Float32Array(this.p),N=new Float32Array(this.n),UV=new Float32Array(this.uv)
     const I=this.count>65535?Uint32Array.from(this.i):Uint16Array.from(this.i)
     const result={POSITION:P,NORMAL:N,TEXCOORD_0:UV,COLOR_0:new Uint8Array(this.c),_WIND:new Uint8Array(this.wind)}
-    if(['basalt','riverstone','drift','bark','pnwbark','stone','windbreak','loam','moss','gravel','stipe','fork','lamella','pileus','wax','heartwood'].includes(this.material)){
-      const geo=new BufferGeometry()
-      geo.setIndex(new BufferAttribute(I,1))
-      geo.setAttribute('position',new BufferAttribute(P,3))
-      geo.setAttribute('normal',new BufferAttribute(N,3))
-      geo.setAttribute('uv',new BufferAttribute(UV,2))
-      geo.computeTangents()
-      const a=geo.attributes.tangent.array
-      for(let j=0;j<a.length;j+=4){
-        const k=j/4*3
-        if(!(Math.hypot(a[j],a[j+1],a[j+2])>.95)){
-          const normal=point(N[k],N[k+1],N[k+2])
-          const fallback=normal.clone().cross(Math.abs(normal.y)<.98?UP:point(1,0,0)).normalize()
-          a.set([fallback.x,fallback.y,fallback.z,1],j)
-        }
-      }
-      result.TANGENT=a
-    }
+    if(normalMapped.has(this.material))result.TANGENT=tangentFrames(P,N,UV,I)
     return {material:this.material,attributes:result,indices:I}
   }
 }
@@ -226,21 +249,33 @@ export function spray(m,atlas,base,along,across,normal,color,wind,options={}){
   const width=across.length(),len=along.length()
   // The implicit anchor in a bent quad must still touch the parent. Subtract
   // the interpolated cross-fold height at the anchor, including coarse cards.
+  const simple=options.simpleTip&&cols===2
   const lo=Math.floor(anchor*cols),f=anchor*cols-lo
   const rest=mix((lo/cols-anchor)**2,((lo+1)/cols-anchor)**2,f)
   for(let j=0;j<=rows;j++){
     const y=j/rows
     for(let i=0;i<=cols;i++){
-      const u=i/cols,x=(u-anchor)*flip
+      // A distant spray can lose the centre of its last row, while
+      // preserving both corners and the pin on the parent twig.
+      if(simple&&j===rows&&i===1)continue
+      // Trim the transparent sides in both geometry and UV space. Keep
+      // the folded midrib fixed and the two-corner base flat at its pin.
+      const edges=options.edges?.[j]
+      const u=edges&&i===0?edges[0]:edges&&i===cols?edges[1]:i/cols
+      const x=(u-anchor)*flip
       const q=plus(base,along,y)
         .addScaledVector(across,x+turn*y*y)
-        .addScaledVector(normal,arc*y*y+cup*(x*x-rest)*4)
+        .addScaledVector(normal,arc*y*y+(edges&&cols===1?0:simple&&j===rows?cup:cup*(x*x-rest)*4))
       const n=plus(normal,d,-2*y*arc/len).addScaledVector(a,-x*cup*5/width).normalize()
       const shade=(1-tipLight*(1-y))*(.96+.04*(i%2))
       m.vertex(q,n,mix(u0,u1,u),mix(v0,v1,end*(1-y)),scale(color,shade),wind(y,x,q))
       if(i&&j){
         const b=m.count-1
-        if(flip>0)m.quad(b-cols-2,b-cols-1,b,b-1)
+        if(simple&&j===rows){
+          const a=b-4
+          if(flip>0)m.i.push(a,a+1,b-1, a+1,a+2,b, a+1,b,b-1)
+          else m.i.push(a,b-1,a+1, a+1,b,a+2, a+1,b-1,b)
+        }else if(flip>0)m.quad(b-cols-2,b-cols-1,b,b-1)
         else m.quad(b-cols-2,b-1,b,b-cols-1)
       }
     }

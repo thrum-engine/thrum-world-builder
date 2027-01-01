@@ -2,7 +2,7 @@
 // the single-asset interchange. The library stores shared atlases only once.
 import assert from 'node:assert/strict'
 import {join,resolve} from 'node:path'
-import {renameSync} from 'node:fs'
+import {readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {familySpec,search,families} from './recipe.mjs'
 import {json,save,publish,fileHash,stamp,tools} from './files.mjs'
@@ -11,13 +11,38 @@ import {catalog,inspect,hashes} from './catalog.mjs'
 import {topology,textureStretch} from './topology.mjs'
 import {asModel,library} from './read.mjs'
 import {Document} from './gltf.mjs'
+import {plantGlb} from './sdk/plant-maps.mjs'
+import {woodCost} from './sdk/wood-budget.mjs'
+import {SPECIES} from './species-registry.mjs'
 
-export function specimen(lib,name,out){
+function prepare(lib,name){
   const model=lib.models[name],doc=new Document()
   const stats=doc.add(asModel(model))
   doc.place(name)
+  return {doc,report:{stats,topology:topology(model),stretch:model.parts.map(p=>textureStretch(p)).filter(Boolean)}}
+}
+
+export function specimen(lib,name,out){
+  const {doc,report}=prepare(lib,name)
   doc.glb(out,lib.kit)
-  return {stats,topology:topology(model),stretch:model.parts.map(p=>textureStretch(p)).filter(Boolean)}
+  return report
+}
+
+// Inspect the same compact charts the SDK ships. Share the decoded
+// source files and fitted strips only for this family or review.
+export function gameSpecimens(lib){
+  const images=new Map(),maps=new Map()
+  function read(uri){
+    if(!images.has(uri))images.set(uri,readFileSync(join(lib.kit,uri)))
+    return images.get(uri)
+  }
+  return async (name,out)=>{
+    if(!lib.models[name].tags?.species)return specimen(lib,name,out)
+    const {doc,report}=prepare(lib,name)
+    const bytes=await plantGlb(doc,read,maps)
+    writeFileSync(out,bytes)
+    return {...report,glbBytes:bytes.length,cost:woodCost(report.stats.triangles)}
+  }
 }
 
 export async function makeFamily(out,brief,limits,options){
@@ -29,20 +54,22 @@ export async function makeFamily(out,brief,limits,options){
   admit(kit,limits)
   if(request.limits!==undefined)admit(kit,{[kind]:request.limits})
   const input={request,kit:kit.key,writer:fileHash(join(tools,'family.mjs')),test:fileHash(join(tools,'topology.mjs'))}
+  if(Object.hasOwn(SPECIES,kind))input.plants=['plant-maps','wood-budget'].map(f=>fileHash(join(tools,'sdk',f+'.mjs')))
   const key=id+'-'+stamp(input),dir=join(out,'families',key)
   const report=await publish(dir,async folder=>{
     const models=library(kit.dir,'library')
+    const write=gameSpecimens({models,kit:kit.dir})
     const rows={}
     for(const [name,prototype] of Object.entries(kit.registry)){
       const levels=[]
       for(const [i,tier] of prototype.levels.entries()){
         const file=name+'-lod'+i+'.glb',path=join(folder,file)
-        const {stats,topology,stretch}=specimen({models,kit:kit.dir},tier.name,path)
+        const {stats,topology,stretch,glbBytes,cost}=await write(tier.name,path)
         assert(!topology.shading.inverted,'Inverted shading normals in '+tier.name+' '+JSON.stringify(topology.shading))
         assert.equal(stats.triangles,tier.triangles)
         const validation=await inspect(path)
         levels.push({file,range:prototype.ranges[i],triangles:stats.triangles,bytes:stats.bytes,bounds:stats.bounds,
-          topology,stretch,validation,materials:Object.keys(topology.materials)})
+          glbBytes,cost,topology,stretch,validation,materials:Object.keys(topology.materials)})
       }
       rows[name]={role:prototype.role,height:prototype.height,radius:prototype.radius,reach:prototype.reach,
         support:prototype.foot,bole:prototype.bole,inspection:models[prototype.levels[0].name].tags?.inspect,levels}

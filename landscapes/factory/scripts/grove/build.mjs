@@ -12,6 +12,11 @@ import {canopyLevels} from './grounding.mjs'
 import {clusterBase} from './emergence.mjs'
 import {library} from './read.mjs'
 import {strata} from './strata.mjs'
+import {erode,measureErosion} from './erosion.mjs'
+import {evolveBanks,measureHydrology} from './hydrology.mjs'
+import {windHistory} from './wind-history.mjs'
+import {raiseDry} from './dry-access.mjs'
+import {planSettlement,inspectSettlement} from './settlement.mjs'
 import {transects} from './transects.mjs'
 import {shoals} from './shoal.mjs'
 import {shape} from './earthworks.mjs'
@@ -46,6 +51,10 @@ export function geography(spec,world,study,kit,stepHeight=.23){
   }
   if(spec.shallows)recipe.shallows=spec.shallows.edits
   if(spec.strata)recipe.strata={...spec.strata,heights:spec.geology.result}
+  if(spec.erosionReport)recipe.erosion={heights:spec.erosionReport.result,fields:spec.erosionReport.hashes}
+  if(spec.hydrologyReport)recipe.hydrology={controls:spec.hydrologyReport.controls,fields:spec.hydrologyReport.hashes}
+  if(spec.weatherReport)recipe.wind=spec.weatherReport
+  if(spec.settlementReport)recipe.streets=spec.grading?.result
   // Page culling only depends on the maximum reach. A new intermediate
   // level still invalidates the render product and route bounds below.
   const sizes=Object.entries(kit.registry).map(([id,e])=>[id,e.ranges.at(-1),e.canopy,e.radius,e.reach,e.height,e.role,e.baseEdges?stamp(e.baseEdges):null,e.cluster?stamp(e.cluster):null,e.foot,e.bole,e.twig?stamp(e.twig):null,id.startsWith('rock-')?[e.levels[0].bounds,stamp(e.hull??null)]:id.startsWith('maple-')?e.levels[0].bounds[1][1]:null])
@@ -53,8 +62,9 @@ export function geography(spec,world,study,kit,stepHeight=.23){
   const lines=world.features?.some(f=>f.kind==='line')
   const decks=world.features?.some(f=>f.kind==='walkway')
   if(spec.corridor||foundations||lines||decks)recipe.silhouettes=stamp(Object.entries(kit.registry).map(([id,e])=>[id,e.levels.map(l=>l.bounds)]))
-  const tools=fingerprint(['plant.mjs','outcrop.mjs','cohorts.mjs','forest-floor.mjs','balance.mjs',...(forest?.disturbance?['disturbance.mjs']:[]),...(ground?.wrack?['strandline.mjs']:[]),...(ground?.jointing?['jointing.mjs']:[]),...(spec.shallows?['shoal.mjs']:[]),'zones.mjs','survey.mjs','layout.mjs','landforms.mjs','ecology.mjs','land.mjs',...(ground?.plates?['bedrock.mjs','plate-plan.mjs']:[]),'rooting.mjs','formation.mjs','mineral-footing.mjs','patch.mjs','neighbours.mjs','embed.mjs',...(spec.strata?.fracture?['fracture.mjs']:[]),'grounding.mjs','emergence.mjs','sediment.mjs','stone-hull.mjs','foot.mjs','windthrow.mjs','pack.mjs','regions.mjs','pages.mjs','../../viewers/grove/relief.js',
+  const tools=fingerprint(['plant.mjs','wind-history.mjs','flood-ecology.mjs','stranded-wood.mjs','outcrop.mjs','cohorts.mjs','forest-floor.mjs','balance.mjs',...(forest?.disturbance?['disturbance.mjs']:[]),...(ground?.wrack?['strandline.mjs']:[]),...(ground?.jointing?['jointing.mjs']:[]),...(spec.shallows?['shoal.mjs']:[]),'zones.mjs','survey.mjs','layout.mjs','landforms.mjs','ecology.mjs','land.mjs',...(ground?.plates?['bedrock.mjs','plate-plan.mjs']:[]),'rooting.mjs','formation.mjs','mineral-footing.mjs','patch.mjs','neighbours.mjs','embed.mjs',...(spec.strata?.fracture?['fracture.mjs']:[]),'grounding.mjs','emergence.mjs','sediment.mjs','stone-hull.mjs','foot.mjs','windthrow.mjs','pack.mjs','regions.mjs','pages.mjs','../../viewers/grove/relief.js',
     'stream.mjs','probe.mjs','math.mjs','files.mjs','../world/habitat.mjs',...(spec.corridor?['route.mjs','earthworks.mjs']:[]),
+    ...(spec.settlementReport?['approach.mjs','elevated.mjs','settlement.mjs','parcels.mjs','pavement.mjs','street-profile.mjs','foundation.mjs']:[]),
     ...(world.transects?['transects.mjs']:[]),
     ...(foundations?['foundation.mjs','bank-talus.mjs']:[]),...(foundations||lines?['collar.mjs']:[]),
     ...(lines?['dresser.mjs']:[]),...(decks?['walkway.mjs','../world/deck.mjs']:[]),
@@ -78,9 +88,19 @@ function logPrototype(log,ground){
 // The original terrain fixture always has a path. Its survey generator is
 // frozen for the SDK hand-off. A disabled path is placed wholly outside the
 // survey, including the widest possible cubic overshoot and feather.
-export function landscape(config,{wild=false,trial=false,profile,root,layoutDraft}={}){
+export function landscape(config,{wild=false,trial=false,profile,root,layoutDraft,surveyDraft}={}){
   const spec=worldData(root,json(config)),base=dirname(config)
-  const world=json(join(base,spec.terrain))
+  let world=json(join(base,spec.terrain))
+  if(surveyDraft){
+    // Merge only physical controls. File names, site IDs, grid
+    // registration and authored layout remain fixed in a comparison.
+    const {terrain,erosion,hydrology,weatherHistory}=surveyDraft
+    if(weatherHistory)spec.weatherHistory={...spec.weatherHistory,...weatherHistory}
+    if(terrain?.river)world.river={...world.river,...terrain.river}
+    if(terrain?.transects)world.transects=terrain.transects
+    if(erosion)spec.erosion={...spec.erosion,...erosion}
+    spec.hydrology={...spec.hydrology,...hydrology}
+  }
   combineLayout(spec,world,layoutDraft??readLayout(layoutFile(config,spec.id,root),spec.id))
   if(spec.canopyBrief){
     const settings=familySpec(json(join(base,spec.canopyBrief)))
@@ -132,21 +152,49 @@ export function landscape(config,{wild=false,trial=false,profile,root,layoutDraf
     source=strata(world,survey(world,source),spec.strata)
     spec.geology=source.geology
   }
+  let erosion,banks,minima
+  if(spec.erosion!==undefined||spec.hydrology!==undefined||spec.weatherHistory!==undefined){
+    if(spec.erosion!==undefined)assert(!spec.surface||spec.surface.detail,'Enable surface.detail before weathering imported heights')
+    const data=survey(world,source)
+    erosion=erode(world,data,spec.erosion===undefined?{passes:0}:spec.erosion,spec)
+    if(spec.hydrology!==undefined){
+      banks=evolveBanks(world,data,erosion,spec,surveyDraft?.previous)
+      spec.hydrology=banks.report.controls
+    }
+    source={...source,h:erosion.h}
+  }
   if(spec.shoals?.length){
     assert(!spec.surface,'Keep imported terrain intact. Apply shoals to generated riverbeds.')
     const result=shoals(world,survey(world,source),spec.shoals,profile?.player)
     spec.shallows=result.relief
     source={...source,...result}
   }
+  if(spec.hydrology?.raise){
+    const hash=h=>sha(Buffer.from(h.buffer,h.byteOffset,h.byteLength))
+    banks.report.beforeFill=hash(source.h)
+    const lifted=raiseDry(world,survey(world,source),spec.hydrology)
+    minima=lifted.minima
+    world=lifted.world
+    source={...source,h:lifted.h}
+    banks.report.afterFill=hash(lifted.h)
+    banks.report.earthwork=lifted.report
+  }
   if(spec.course){
     const definition=json(join(base,spec.course))
     const {h}=survey(world,source)
+    if(erosion)spec.courseSource=sha(Buffer.from(h.buffer,h.byteOffset,h.byteLength))
     works=shape(definition,profile?.handling,world.grid,h,spec.seed)
     spec.corridor=works.key
     spec.graded=sha(Buffer.from(works.h.buffer,works.h.byteOffset,works.h.byteLength))
     spec.construction=stamp([definition,works.track,works.plots])
     source={h:works.h}
     spec.ground.locked=true
+  }
+  let settlement
+  if(spec.settlement!==undefined&&!wild){
+    assert(!works,'Use separate surveys for streets and racing courses.')
+    settlement=planSettlement(world,survey(world,source),spec,profile?.player)
+    world=settlement.world
   }
   if(world.paths!==undefined||world.features!==undefined){
     const layout=layoutFor(world)
@@ -155,15 +203,34 @@ export function landscape(config,{wild=false,trial=false,profile,root,layoutDraf
       if(layout.grades){
         assert(!spec.surface||spec.surface.detail,'Enable surface.detail before grading imported heights')
         const base=survey(world,source)
-        source={...source,h:gradeLayout(world,base)}
+        source={...source,h:gradeLayout(world,base,settlement?.profiles,minima)}
         const hash=h=>sha(Buffer.from(h.buffer,h.byteOffset,h.byteLength))
         spec.grading={source:hash(base.h),result:hash(source.h),earthwork:earthwork(base,source.h,world.grid.step)}
       }
     }
   }
+  if(settlement){
+    spec.settlementReport=inspectSettlement(settlement,survey(world,source),profile?.player)
+    source.settlementReport=spec.settlementReport
+  }
+  if(erosion){
+    Object.assign(source,measureErosion(world,source,erosion))
+    spec.erosionReport=source.erosionReport
+  }
+  if(banks){
+    const {fields,hydrologyReport}=measureHydrology(world,source,banks)
+    Object.assign(source.fields,fields)
+    spec.hydrologyReport=source.hydrologyReport=hydrologyReport
+  }
+  if(spec.weatherHistory!==undefined){
+    const measured=windHistory(world,{h:source.h,nx:world.grid.width+1,nz:world.grid.length+1,fields:source.fields},
+      spec.weatherHistory,spec.settlementReport?.lots)
+    Object.assign(source.fields,measured.fields)
+    spec.weatherReport=source.weatherReport=measured.report
+  }
   const study=spec.study?json(join(base,spec.study)):{sites:[],logs:fixtures?.logs||[]}
   const views=[...world.views,...study.sites,...spec.marks||[]]
-  return {spec,world,views,study,source,works}
+  return {spec,world,views,study,source,works,...(surveyDraft?{banks}:{})}
 }
 export async function make(config,out,options={}){
   const {withWorldSpecies}=await import('./game-species.mjs')
@@ -244,6 +311,7 @@ export async function buildWorld(config,out,options={}){
   const descriptor={id:spec.id,kit:kit.key,site:key,area:region}
   const temp=join(out,'.'+spec.id+'-'+process.pid+'.json')
   save(temp,descriptor);renameSync(temp,join(out,spec.id+'.json'))
+  if(options.receiveSurvey)options.receiveSurvey({world,spec,source})
   return {descriptor,dir,report,kit,...(spec.biome||spec.paletteBudget||palette.admitted.length?{palette}:{})}
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

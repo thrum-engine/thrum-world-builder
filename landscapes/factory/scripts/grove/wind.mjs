@@ -104,37 +104,50 @@ function weight(name,type,a,i,station){
 export function field(parts){
   // One colour per ASTC/BC7 block. Include the UV quantisation envelope,
   // and prefer a protected vertex wherever islands share an address.
-  const values=new Map(),vertices=[]
+  // The address space is only 64 x 64. Store block minima directly
+  // and a compact replay of the centre samples for suppression counts.
+  const count=side*side
+  const red=new Uint8Array(count).fill(255),green=red.slice(),used=new Uint8Array(count)
+  const vertices=parts.reduce((sum,{a})=>sum+a.TEXCOORD_0.length/2,0)
+  const samples=new Uint32Array(vertices)
   const e=1/1550
+  let cursor=0
   for(const {a,name,type} of parts){
     const uv=a.TEXCOORD_0,station=intervals(name,uv)
     for(let i=0;i<uv.length/2;i++){
       const u=clamp(uv[2*i]),v=clamp(uv[2*i+1])
-      const [r,g]=weight(name,type,a,i,station).map(project)
-      assert([r,g,u,v].every(Number.isFinite),name)
-      vertices.push({u,v,r,g})
-      for(const x of [u-e,u+e])for(const y of [v-e,v+e]){
-        const index=cell(x,y),[b,t]=values.get(index)??[255,255]
-        values.set(index,[Math.min(r,b),Math.min(g,t)])
+      const w=weight(name,type,a,i,station)
+      const r=project(w[0]),g=project(w[1])
+      assert(Number.isFinite(r+g+u+v),name)
+      samples[cursor++]=(cell(u,v)<<16)|(r<<8)|g
+      const first=cell(u-e,v-e),last=cell(u+e,v+e)
+      const right=last%side-first%side
+      for(let row=first;row<=last;row+=side){
+        for(let j=row;j<=row+right;j++){
+          used[j]=1
+          red[j]=Math.min(red[j],r)
+          green[j]=Math.min(green[j],g)
+        }
       }
     }
   }
   const bytes=Buffer.alloc(size*size*3)
-  for(const [index,[r,g]] of values){
-    const x=(index%side)*block,y=Math.floor(index/side)*block
+  for(let k=0;k<count;k++)if(used[k]){
+    const x=(k%side)*block,y=Math.floor(k/side)*block
     for(let j=0;j<block;j++)for(let i=0;i<block;i++){
       const off=((j+y)*size+i+x)*3
-      bytes[off]=r;bytes[off+1]=g
+      bytes[off]=red[k];bytes[off+1]=green[k]
     }
   }
-  const report={vertices:vertices.length,anchors:0,moving:0,suppressed:0,peak:[0,0]}
-  for(const {u,v,r,g} of vertices){
-    const [b,t]=values.get(cell(u,v))
-    assert(b<=r&&t<=g,'Moved a protected vertex')
-    if(!r&&!g)report.anchors++
+  const report={vertices,anchors:0,moving:0,suppressed:0,peak:[0,0]}
+  for(const sample of samples){
+    const k=sample>>>16,b=red[k],t=green[k]
+    assert(b<=((sample>>8)&255)&&t<=(sample&255),'Moved a protected vertex')
+    if(!(sample&65535))report.anchors++
     else if(b||t)report.moving++
     else report.suppressed++
-    report.peak=[Math.max(report.peak[0],b),Math.max(report.peak[1],t)]
+    report.peak[0]=Math.max(report.peak[0],b)
+    report.peak[1]=Math.max(report.peak[1],t)
   }
   return {bytes,report}
 }

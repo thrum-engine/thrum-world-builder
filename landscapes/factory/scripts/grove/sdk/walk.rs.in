@@ -1,0 +1,168 @@
+//! First walk. These rules belong to the game. Grove only updates world.rs.
+use thrum::prelude::*;
+pub mod world;
+
+const GROUND: Layer = Layer::new("ground");
+const TREES: Layer = Layer::new("trees");
+
+#[derive(Actions)]
+pub struct Walk {
+    #[bind(Keys::WASD, Keys::ARROWS, Pad::LEFT_STICK, Touch::stick())]
+    pub go: Stick,
+    #[bind(Key::Space, Pad::SOUTH, Touch::button("Jump"))]
+    pub jump: Button,
+    #[bind(Key::Shift, Pad::LEFT_TRIGGER)]
+    pub run: Button,
+    #[bind(Key::E, Pad::WEST, Touch::button("Use"))]
+    pub open: Button,
+    #[bind(Key::R, Pad::EAST)]
+    #[label("Weather")]
+    pub rain: Button,
+    #[bind(Mouse::look(), Pad::RIGHT_STICK, Touch::look())]
+    #[aim(pitch = -80.0..=80.0)]
+    pub look: Aim,
+@bindings@
+}
+
+#[derive(Component, Default)]
+pub struct Walker {
+    pub shade: Num,
+    pub shore: Num,
+    bank: Num,
+    probe: Timer,
+    velocity: Vec3,
+    footing: Timer,
+}
+
+// A listener can hear a nearby bank without standing in the water.
+// Probe the connected water surface at 8 Hz and smooth the transitions.
+fn hear_water(mut people: Query<(&Transform3d, &mut Walker)>, level: Level3d, tick: Tick) {
+    for (pose, listener) in &mut people {
+        if !listener.probe.running(tick) {
+            listener.probe.start(tick, seconds(0.125));
+            let here = pose.position;
+            let mut strength = Num::ZERO;
+            for step in [0, 3, 7, 15, 28] {
+                for i in 0..8 {
+                    if step == 0 && i > 0 {
+                        break;
+                    }
+                    let bearing = Angle::degrees(45 * i);
+                    let sample = here + vec3(bearing.sin(), 0, bearing.cos()) * step;
+                    if let Some(water) = level.water(sample) {
+                        let drop = (here.y - water.height).max(0);
+                        let distance = Num::from(step) * 0.075 + drop * 0.36;
+                        strength = strength.max(Num::ONE / (Num::ONE + distance));
+                    }
+                }
+            }
+            listener.bank = strength;
+        }
+        listener.shore = listener.shore.lerp(listener.bank, (tick.dt() * 5).min(1));
+    }
+}
+
+#[derive(Resource)]
+struct Storm {
+    gust: Vec3,
+}
+
+fn travel<S: thrum::SceneType>(scene: &mut Scene<S>, gust: Vec3) {
+    scene.resource(Storm { gust });
+    scene.weather(breeze(gust));
+    scene.players().spawn(walker).control(walk);
+    scene.rules((weather, hand, doors3d::step));
+}
+
+fn breeze(gust: Vec3) -> Weather {
+    Weather::clear().cover(0.33).fog(0.17).wind(gust * num(0.24))
+}
+
+fn weather(input: Inputs<Walk>, people: Query<&Player>, mut sky: ResMut<Weather>, storm: Res<Storm>) {
+    for player in &people {
+        let control = input.of(*player);
+        if control.rain.pressed && !control.run.held {
+            let next = if sky.rain_now() > 0 {
+                breeze(storm.gust)
+            } else {
+                Weather::storm().wind(storm.gust).rain(19)
+            };
+            sky.turn_to(next, seconds(3));
+            break;
+        }
+    }
+}
+
+fn hand(
+    people: Query<(&Player, &Transform3d)>,
+    input: Inputs<Walk>,
+    mut doors: Doors3d,
+) {
+    for (player, at) in &people {
+        let control = input.of(*player);
+        let eyes = at.position + Vec3::UP * num(@eyeHeight@);
+        if control.open.pressed
+            && let Some((_, door)) = doors.ahead(eyes, control.look.direction(), 2.45)
+        {
+            door.toggle(at.position);
+        }
+    }
+}
+
+fn walker(level: Level3d) -> impl Spawn + use<> {
+    (
+        Transform3d::from(level.mark(Mark::new("start")) + Vec3::UP * num(0.035)),
+        Collider3d::capsule(@radius@, @height@).standing(),
+        Walker::default(),
+    )
+}
+
+fn walk(
+    me: Entity,
+    walker: &mut Walker,
+    at: &mut Transform3d,
+    body: &Collider3d,
+    walk: &Walk,
+    level: Level3d,
+    space: Space3d,
+    tick: Tick,
+) {
+    // Sample a broad roof around the eyes. A thin branch should not make
+    // the whole view brighten on a sunny walk beneath a tree.
+    let eyes = at.position + Vec3::UP * num(@eyeHeight@);
+    let mut shade = Num::ZERO;
+    if !level.open_sky(eyes) {
+        for axis in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+            if !level.open_sky(eyes + axis * num(1.33)) {
+                shade += num(0.25);
+            }
+        }
+    }
+    let rate = if shade > walker.shade { 2 } else { 6 };
+    walker.shade = walker.shade.lerp(shade * shade, (tick.dt() * rate).min(1));
+    let depth = level.water(at.position)
+        .map_or(Num::ZERO, |water| (water.height - at.position.y).max(0));
+    let speed = if walk.run.held { num(@sprintMps@) } else { num(@walkMps@) };
+    let run = walker.velocity.lerp(walk.look.walk(walk.go) * (speed / (Num::ONE + depth)), 0.24);
+    let fall = if depth > @float@ {
+        (depth - @float@) * 3
+    } else {
+        walker.velocity.y - 18 * tick.dt()
+    };
+    walker.velocity = vec3(run.x, fall, run.z);
+    if walk.jump.pressed && walker.footing.running(tick) {
+        walker.velocity.y = num(5.1);
+        walker.footing.clear();
+    }
+    let moved = space
+        .move_shape(at.position, body, walker.velocity * tick.dt())
+        .except(me)
+        .step_up(@stepHeight@)
+        .snap_down(0.17)
+        .on((GROUND, TREES));
+    at.follow(&moved);
+    walker.velocity = moved.slide(walker.velocity);
+    if moved.on_floor() {
+        walker.footing.start(tick, seconds(0.1));
+    }
+}

@@ -12,7 +12,7 @@ import {visitStops,constrainStop} from './visit.mjs'
 
 const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const offsets=[[0,-1],[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1],[0,1]]
-function queue(){
+export function queue(){
   const nodes=[]
   return {
     add(point){

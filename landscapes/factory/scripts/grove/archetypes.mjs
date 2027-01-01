@@ -101,6 +101,9 @@ function barkTube(m,path,radii,sides,strip,opt={}){
   const windFn=opt.wind??(()=>still)
   // Strip pixel aspect is 512w x 1024h -> 1 vertical tile equals ~2x circumference
   const aspect=opt.aspect??2.0
+  // Fit after socket collars have inserted their extra rings. A straight
+  // or well-spaced stem needs no per-vertex adjustment.
+  const move=opt.fitRings?.(path,radii)??opt.move
   let axis,prevTangent,vRun=opt.vStart??0
   for(let i=0;i<=segs;i++){
     const p=path[i],t=i/segs
@@ -138,7 +141,7 @@ function barkTube(m,path,radii,sides,strip,opt={}){
       const dir=axis.clone().multiplyScalar(Math.cos(a)).addScaledVector(other,Math.sin(a))
       const flute=opt.flute?opt.flute(t,dir,a,i):1
       const q=plus(p,dir,radii[i]*flute)
-      if(opt.move)opt.move(q,p,i,t)
+      if(move)move(q,p,i,t)
       const n=plus(dir,tangent,slope).normalize()
       const sh=opt.shade?opt.shade(q,dir,t):1
       m.vertex(q,n,uLo+uSpan*(k/sides),-vRun,scale(col,sh),w)
@@ -1450,6 +1453,17 @@ export function growDeadwoodAndBryophyte(species,variant,lod=0){
 export const SHARED_HELPERS={
   barkTube,growWoodStem,emitStalk,emitCurvedPedicel,sprayFrame,windTuple,
   slotRect,halfSlotRect,quarterSlotRect,defaultFourPanelForms
+}
+
+// Share growth decisions only within one build of one plant. Callers
+// requesting a single level keep the same deterministic, stateless path.
+export function growLevels(id,variant,env=null){
+  const sp=SPECIES[id]
+  if(sp?.grow&&sp.generators?.some(f=>f==='canes'||f==='thin-sprays')){
+    const helpers={...SHARED_HELPERS,growth:{}}
+    return [0,1,2].map(lod=>sp.grow(sp,variant,lod,env,helpers))
+  }
+  return [0,1,2].map(lod=>growSpecies(id,variant,lod,env))
 }
 
 // Unified dispatcher for any declarative species across all 10 biome archetypes

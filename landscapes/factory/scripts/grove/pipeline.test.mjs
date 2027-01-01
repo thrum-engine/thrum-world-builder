@@ -24,7 +24,6 @@ import {tier,encode,decode} from './stream.mjs'
 import {pack,unpack} from './pages.mjs'
 import {budget} from './check.mjs'
 import {instanceKey} from './probe.mjs'
-import {wind2} from './thrum.mjs'
 import {compare} from './diff.mjs'
 import {read} from './read.mjs'
 
@@ -171,9 +170,11 @@ test('the Thrum wind export anchors the base, preserves motion and agrees at joi
   for(let i=0;i<4;i++){
     const m=mesh(sorrel(1,i)),p=m.parts[0]
     assert.equal(topology(m).inconsistentWind,0)
-    const wind=wind2(p,{}),positions=p.attributes.POSITION
-    assert(wind.some(x=>x>0))
-    for(let k=0;k<positions.length/3;k++)if(positions[k*3+1]<=0)assert.equal(wind[k*2]+wind[k*2+1],0)
+    const {POSITION:positions,_WIND:wind}=p.attributes
+    assert(wind instanceof Uint8Array)
+    assert.equal(wind.length,4*positions.length/3)
+    assert(wind.some((x,j)=>j%4!==3&&x>0))
+    for(let k=0;k<positions.length/3;k++)if(positions[k*3+1]<=0)assert.equal(wind[k*4]+wind[k*4+1]+wind[k*4+2],0)
   }
 })
 test('colour ignores transparent padding, roughness averages energy, normals stay unit length',()=>{

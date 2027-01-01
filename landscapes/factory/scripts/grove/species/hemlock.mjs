@@ -1,7 +1,7 @@
 // Western hemlock (Tsuga heterophylla) — AAA temperate rainforest conifer module.
 //
-// Dedicated 512x512 POT 2x2 photographic cutout foliage atlas (hemlock.cutout.png)
-// derived strictly from MIT studio conifer scans (bough.png, fan.png) in
+// Dedicated 512x512 cutout foliage atlas (hemlock.cutout.png) using two
+// original seedling shoots and MIT studio conifer scans (bough.png, fan.png) in
 // factory/environments/grove/sources/:
 //   [0] Sunlit broad feathery hemlock spray (bright chartreuse spring tips over deep forest green)
 //   [1] Asymmetric mid-bough feathery spray (flipped/layered bough + fan shoot variation)
@@ -25,13 +25,15 @@
 // - Botanically scaled (1.8-2.5 cm) sculpted 3D ovoid pendant hemlock seed cones
 //   with overlapping imbricate rounded papery scales hanging from fine curved 3D
 //   outer woody twiglets/pedicels at LOD 0 on cone-bearing variants (v1 pole, v2 mature).
-import assert from 'node:assert/strict'
+import {familyForm} from '../branch-family.mjs'
 import {join} from 'node:path'
 import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {Model,spray} from '../mesh.mjs'
-import {socket,junctionStats} from '../shoot-junction.mjs'
+import {axisFrame,collaredBranch,coniferTrunk,crownSprays,samplePath} from '../conifer.mjs'
+import {junctionStats} from '../shoot-junction.mjs'
+import {fillHemlockShade,leaderSprigs,nurseBough,nurseLeader,shadeRect} from '../hemlock-shoot.mjs'
 import {clamp,mix,ramp,blend,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -407,7 +409,7 @@ async function compileHemlockAtlas(outFile){
       stomatalSheen:.26,
       alphaFloor:44,alphaCeil:180
     })
-    for(let y=0;y<cell;y++)tile.copy(out,((cell+y)*W+cell)*4,y*cell*4,(y+1)*cell*4)
+    await fillHemlockShade(out,tile)
   }
 
   await rawImage(out,W,4).png().toFile(outFile)
@@ -416,7 +418,7 @@ async function compileHemlockAtlas(outFile){
 
 export const atlasGroups={
   'hemlock-leaves':{
-    file:'hemlock.cutout.png',width:512,height:512,
+    file:'hemlock.cutout.png',width:512,height:512,traceGrid:2,
     rgba8Mips:1398101,blockMips:349525,cutout:true,
     windGrid:2,
     sources:['bough','fan'],
@@ -433,12 +435,13 @@ export const spec={
   wind:{stem:.52,branch:.74,flutter:.66,gust:.74,touchRadius:0},
   transmission:[.26,.54,.76,.28],roughness:{foliage:.80,wood:.89},
   forms:[
-    {role:'understory',height:5.4,radius:.086,reach:1.64,crown:.20,rings:15,lean:.035,droop:.32,nodding:.94},
-    {role:'pole',height:13.2,radius:.205,reach:3.05,crown:.20,rings:21,lean:.028,droop:.40,nodding:.96},
-    {role:'mature',height:19.6,radius:.32,reach:3.85,crown:.22,rings:24,lean:.024,droop:.44,nodding:.92},
-    {role:'nurse',height:3.2,radius:.052,reach:1.08,crown:.18,rings:11,lean:.065,droop:.28,nodding:.96}
+    {role:'understory',height:5.4,radius:.086,reach:1.64,crown:.20,rings:28,lean:.035,droop:.32,nodding:.94},
+    {role:'pole',height:13.2,radius:.205,reach:3.05,crown:.20,rings:34,lean:.028,droop:.40,nodding:.96},
+    {role:'mature',height:19.6,radius:.32,reach:3.85,crown:.22,rings:35,lean:.024,droop:.44,nodding:.92},
+    {role:'nurse',height:3.2,radius:.052,reach:1.08,crown:.18,rings:23,lean:.065,droop:.28,nodding:.96}
   ],
-  estMeshKiB:1520
+  family:{},generators:['conifer','branch-family','shoot-junction','hemlock-shoot'],
+  estMeshKiB:1770,libraryMeshKiB:2610
 }
 
 // ============================================================================
@@ -447,250 +450,8 @@ export const spec={
 
 function hemlockTileRect(tileIdx,anchor=.50,end=.955){
   const col=tileIdx%2,row=Math.floor(tileIdx/2),pad=.006
-  return [col*.5+pad,row*.5+pad,(col+1)*.5-pad,(row+1)*.5-pad,anchor,end]
-}
-
-// Smooth angle-weighted contour normals welded across mirror-tiled UV seams
-function applyContourNormals(surf,startVert,firstIdx){
-  const byPos=new Map()
-  const posKey=i=>`${surf.p[3*i].toFixed(5)}/${surf.p[3*i+1].toFixed(5)}/${surf.p[3*i+2].toFixed(5)}`
-  const accum=[]
-  const vertGroup=new Int32Array(surf.count-startVert)
-  for(let i=startVert;i<surf.count;i++){
-    const k=posKey(i)
-    let g=byPos.get(k)
-    if(g===undefined){g=accum.length;byPos.set(k,g);accum.push(point())}
-    vertGroup[i-startVert]=g
-  }
-  const a=point(),b=point(),c=point(),ab=point(),ac=point(),bc=point(),fn=point()
-  for(let f=firstIdx;f<surf.i.length;f+=3){
-    const ia=surf.i[f],ib=surf.i[f+1],ic=surf.i[f+2]
-    a.fromArray(surf.p,3*ia);b.fromArray(surf.p,3*ib);c.fromArray(surf.p,3*ic)
-    ab.copy(b).sub(a);ac.copy(c).sub(a);bc.copy(c).sub(b)
-    fn.crossVectors(ab,ac)
-    if(fn.lengthSq()<1e-16)continue
-    fn.normalize()
-    accum[vertGroup[ia-startVert]].addScaledVector(fn,ab.angleTo(ac))
-    accum[vertGroup[ib-startVert]].addScaledVector(fn,Math.PI-ab.angleTo(bc))
-    accum[vertGroup[ic-startVert]].addScaledVector(fn,ac.angleTo(bc))
-  }
-  for(const n of accum)if(n.lengthSq()>1e-14)n.normalize()
-  for(let i=startVert;i<surf.count;i++){
-    const n=accum[vertGroup[i-startVert]]
-    if(n.lengthSq()>.98)n.toArray(surf.n,3*i)
-  }
-}
-
-// Grounded, root-flared scaly purplish-brown Western hemlock trunk mapped
-// cleanly inside pnw-bark Strip 2 with mirror-tiling (zero seam stretch).
-function emitScalyHemlockTrunk(surf,path,radii,sides,strip,halfRepeats,opt={}){
-  const startVert=surf.count,firstIdx=surf.i.length
-  const segs=path.length-1
-  const uLo=strip*.25+.008,uHi=uLo+.234
-  const colorFn=typeof opt.color==='function'?opt.color:()=>opt.color??[1,1,1]
-  const windFn=opt.wind??(()=>still)
-  const M=Math.max(1,halfRepeats)
-  const perArc=Math.max(2,Math.round(sides/M))
-  const totalSides=perArc*M
-
-  const frames=[]
-  let axis,prevTang,vRun=0
-  for(let i=0;i<=segs;i++){
-    const p=path[i],t=i/segs
-    if(i){
-      const segLen=p.distanceTo(path[i-1])
-      const rGeom=Math.sqrt(Math.max(1e-6,radii[i]*radii[i-1]))
-      const arcCirc=(TAU*rGeom)/M
-      // Match pnw-bark.jpg 1:4 vertical strip aspect (256x1024 px per strip)
-      const vTile=clamp(arcCirc*3.4,.22,1.85)
-      vRun+=segLen/vTile
-    }
-    const before=Math.max(0,i-1),after=Math.min(segs,i+1)
-    const tang=path[after].clone().sub(path[before])
-    const len=Math.max(1e-5,tang.length())
-    const slope=(radii[before]-radii[after])/len
-    tang.normalize()
-    if(!axis)axis=Math.abs(tang.y)>.92?point(1,0,0):UP.clone()
-    else{
-      const cross=point().crossVectors(prevTang,tang)
-      const sinA=cross.length()
-      if(sinA>1e-6)axis.applyAxisAngle(cross.divideScalar(sinA),Math.atan2(sinA,clamp(prevTang.dot(tang),-1,1)))
-    }
-    axis.addScaledVector(tang,-axis.dot(tang)).normalize()
-    prevTang=tang.clone()
-    const other=point().crossVectors(tang,axis)
-    frames.push({p,t,r:radii[i],tang,axis:axis.clone(),other,slope,v:-vRun})
-  }
-
-  for(let arc=0;arc<M;arc++){
-    const reverse=(arc%2)===1
-    const cols=perArc+1
-    const baseVert=surf.count
-    for(let i=0;i<=segs;i++){
-      const fr=frames[i]
-      if(opt.pointed&&i===segs){
-        const prevRow=baseVert+(i-1)*cols
-        const col=colorFn(1,fr.p,i,0,1)
-        const w=windFn(1,fr.p,i)
-        const tip=surf.vertex(fr.p,fr.tang,(uLo+uHi)*.5,fr.v,col,w)
-        for(let k=0;k<perArc;k++)surf.i.push(prevRow+k,prevRow+k+1,tip)
-        continue
-      }
-      const w=windFn(fr.t,fr.p,i)
-      for(let k=0;k<=perArc;k++){
-        const gk=(arc*perArc+k)%totalSides
-        const a=(gk/totalSides)*TAU
-        const dir=fr.axis.clone().multiplyScalar(Math.cos(a)).addScaledVector(fr.other,Math.sin(a))
-        const fluteVal=opt.flute?opt.flute(fr.t,fr.p,a,i):1
-        const q=plus(fr.p,dir,fr.r*fluteVal)
-        const n=plus(dir,fr.tang,fr.slope).normalize()
-        const uFrac=k/perArc
-        const u=reverse?mix(uHi,uLo,uFrac):mix(uLo,uHi,uFrac)
-        const col=colorFn(fr.t,q,i,a,fluteVal)
-        surf.vertex(q,n,u,fr.v,col,w)
-        if(i&&k){
-          const b=surf.count-1
-          surf.quad(b-cols-1,b-cols,b,b-1)
-        }
-      }
-    }
-  }
-
-  if(opt.contour)applyContourNormals(surf,startVert,firstIdx)
-  return opt.support?socket(surf,firstIdx,surf.i.length):null
-}
-
-// Smooth multi-ring parent-normal blending for concave compression-flanged collars
-function blendHemlockCollarNormals(part,start,first,parent,radius,extraRings){
-  const adjustments=[]
-  const q=point(),n=point()
-  let row=0,prior=part.uv[2*start+1]
-  for(let i=start;i<part.count;i++){
-    const v=part.uv[2*i+1]
-    if(v!==prior){prior=v;if(++row>extraRings)break}
-    q.fromArray(part.p,3*i)
-    const plane=parent.plane(q)
-    if(plane.signed>radius*2.6)continue
-    n.fromArray(part.n,3*i)
-    const facing=n.dot(plane.normal)
-    const influence=ramp(-.96,.42,facing)*(1-ramp(-.25,2.8,plane.signed/radius))
-    if(!influence)continue
-    const rowFade=row===0?.98:row===1?.95:row===2?.78:row===3?.52:.24
-    const weight=influence*rowFade
-    const pos=q.clone(),original=n.clone()
-    n.lerp(plane.normal,weight).normalize()
-    if(row>0){
-      const flareOffset=radius*.17*influence*(1-ramp(.45,1.8,plane.distance/radius))
-      q.addScaledVector(n,flareOffset)
-    }
-    adjustments.push({i,original,pos,shade:n.clone(),next:q.clone()})
-  }
-  if(!adjustments.length)return
-  const stop=adjustments.at(-1).i
-  const a=point(),b=point(),c=point(),d=point()
-  function continuous(){
-    for(let i=first;i<part.i.length;i+=3){
-      const x=part.i[i],y=part.i[i+1],z=part.i[i+2]
-      if(Math.min(x,y,z)>stop)continue
-      a.fromArray(part.p,x*3)
-      b.fromArray(part.p,y*3).sub(a)
-      c.fromArray(part.p,z*3).sub(a)
-      const face=b.cross(c).normalize()
-      const light=d.fromArray(part.n,x*3).add(a.fromArray(part.n,y*3)).add(c.fromArray(part.n,z*3))
-      if(face.dot(light)<.32)return false
-    }
-    return true
-  }
-  for(const f of [1,.84,.65,.45,.25,0]){
-    for(const {i,original,pos,shade,next} of adjustments){
-      n.copy(original).lerp(shade,f).normalize().toArray(part.n,3*i)
-      q.copy(pos).lerp(next,f).toArray(part.p,3*i)
-    }
-    if(continuous())break
-  }
-}
-
-// Smooth 4-ring concave compression-flanged collared fork builder (zero pipe-stab seams)
-function growCollaredHemlockBranch(barkTubeFn,part,path,radii,sides,strip,opt,join){
-  const {parent=null,report=null,detail=false,support=false}=join
-  const first=part.i.length,start=part.count
-  if(!parent){
-    barkTubeFn(part,path,radii,sides,strip,opt)
-    return support?socket(part,first,part.i.length):null
-  }
-  const origin=path[0],distance=path[1].distanceTo(origin)
-  const axis=path[1].clone().sub(origin).normalize()
-  const {room,exit,inside}=parent(origin,axis)
-  if(report)report.shoots++
-  if(!inside||room<1e-5){
-    if(report)report.unverified++
-    barkTubeFn(part,path,radii,sides,strip,opt)
-    return support?socket(part,first,part.i.length):null
-  }
-  const r0=radii[0],r1=radii[1]
-  const indices=[0],radii0=[Math.min(room*.78,r0*.95)],accent=[0]
-  if(report&&r0>room)report.oldOverhangs++
-  const exitDist=Math.min(exit,distance*.72)
-  if(detail&&distance>exitDist+r0*1.4){
-    const collars=[
-      [Math.max(r0*.38,exitDist-r0*.16),.34],
-      [exitDist+r0*.55,.20],
-      [exitDist+r0*1.55,.08],
-      [exitDist+r0*2.80,.02]
-    ]
-    for(const [d,bulge] of collars){
-      if(d<indices.at(-1)*distance+r0*.30||d>distance-r0*.28)continue
-      const t=d/distance
-      indices.push(t)
-      radii0.push(mix(r0,r1,t))
-      accent.push(bulge)
-    }
-  }
-  const extra=indices.length-1
-  if(report){
-    if(extra)report.collars++
-    report.addedRings+=extra
-  }
-  const points=[...indices.map(t=>origin.clone().lerp(path[1],t)),...path.slice(1)]
-  const allRadii=[...radii0,...radii.slice(1)]
-  const weight=k=>(k<=extra?indices[k]:k-extra)/(path.length-1)
-  const curve={
-    ...opt,
-    wind:opt.wind&&((_,p,k)=>opt.wind(weight(k),p,Math.max(0,k-extra))),
-    color:typeof opt.color==='function'?((_,p,k)=>opt.color(weight(k),p,Math.max(0,k-extra))):opt.color,
-    flute:(t,dir,a,k)=>{
-      const f=opt.flute?opt.flute(weight(k),dir,a,Math.max(0,k-extra)):1
-      const bulge=accent[k]??0
-      const dirWeight=dir.y<0?mix(1.0,1.48,-dir.y):mix(1.0,.66,dir.y)
-      return k===0?1:f*(1+bulge*dirWeight)
-    }
-  }
-  barkTubeFn(part,points,allRadii,sides,strip,curve)
-  if(extra)blendHemlockCollarNormals(part,start,first,parent,r0,extra)
-  let inset=room
-  for(let j=start;j<part.count&&part.uv[2*j+1]===part.uv[2*start+1];j++)
-    inset=Math.min(inset,room-origin.distanceTo(point().fromArray(part.p,3*j)))
-  if(report&&inset>0)report.smallestInset=Math.min(report.smallestInset??Infinity,inset)
-  return support?socket(part,first,part.i.length):null
-}
-
-function axisFrame(axis){
-  const a=axis.clone().normalize()
-  const u=point().crossVectors(a,Math.abs(a.y)>.92?point(1,0,0):UP).normalize()
-  const v=point().crossVectors(a,u).normalize()
-  return {a,u,v}
-}
-
-function samplePath(path,radii,u){
-  const segs=path.length-1
-  const f=clamp(u)*segs
-  const i=Math.min(segs-1,Math.floor(f))
-  const t=f-i
-  return {
-    p:path[i].clone().lerp(path[i+1],t),
-    rad:mix(radii[i],radii[i+1],t),
-    tang:path[i+1].clone().sub(path[i]).normalize()
-  }
+  const rect=[col*.5+pad,row*.5+pad,(col+1)*.5-pad,(row+1)*.5-pad,anchor,end]
+  return tileIdx===3?shadeRect(rect):rect
 }
 
 // Sculpt one botanically scaled (1.5-2.0 cm) 3D ovoid pendant Western hemlock
@@ -808,9 +569,13 @@ function sculptHemlockPendantCone(barkTubeFn,wood,attachPt,twigRad,twigDir,hangD
 // ============================================================================
 
 export function grow(species,variant,lod=0,env=null,helpers){
-  const form=species.forms[variant]
-  assert(form,`Missing ${species.id} form ${variant}`)
-  const r=random('hemlock-aaa-v2',variant)
+  const form=familyForm(species,variant,spec.forms,{density:1},{
+    height:[1.6,49],radius:[.031,1.3],reach:[.65,7],crown:[.10,.48],rings:[10,64,true],
+    lean:[0,.086],droop:[.2,.77],nodding:[.76,1.1],density:[.7,1.35]})
+  // Existing seedlings carry the proven nurse-log crown. A site may
+  // supply a new seed without changing the branch count of the form.
+  const legacy=form.role==='nurse'&&variant===3&&species.family?.seed===undefined&&species.forms[variant].seed===undefined
+  const r=legacy?random('hemlock-aaa-v2',3):form.stream('shaft')
   const model=new Model(`${species.id}-${variant}-${lod}`)
   const wood=model.part(species.woodMat)
   const leaf=model.part(species.foliageMat)
@@ -819,26 +584,29 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const strip=species.barkStrip??2
   const joints=junctionStats()
   const isSmall=form.role==='understory'||form.role==='nurse'
+  const nurse=form.role==='nurse'?{leaf,helpers,lod,margins:env?.margins,wind:wProf,samplePath}:null
   const isMature=form.role==='mature'
-  const isConeBearing=variant===1||variant===2
+  const isConeBearing=form.role==='pole'||isMature
   const tileRects=[0,1,2,3].map(i=>hemlockTileRect(i))
   const sunDir=point(.62,.72,.48).normalize()
 
   // Honour in-situ hero-tree env hooks: lightAzimuth, leanBoost, boughScale
-  const leanAz=env?.lightAzimuth??r(0,TAU)
-  const leanAmt=env?.leanBoost?lean*env.leanBoost:lean
+  const gap=r(0,TAU)
+  const leanAz=env?.lightAzimuth??gap
+  const leanAmt=lean*(env?.leanBoost??1)
   const leanX=Math.cos(leanAz)*leanAmt*H,leanZ=Math.sin(leanAz)*leanAmt*H
 
-  // Orient the iconic nodding J-curved leader so it silhouettes crisply across ALL THREE
-  // whole-tree views (side +Z, elevated 3/4, and low/underside — >= 68% profile in every view!)
-  const nodAz=(variant%2===0?-.35:2.96)+r(-.06,.06)
+  // A shaded leader bends towards a gap. Stock forms keep a legible
+  // side profile, while individually grown trees can face any azimuth.
+  const nodAz=species.family?.seed!==undefined||env?.lightAzimuth!==undefined?
+    leanAz+r(-.63,.63):(variant%2===0?-.35:2.96)+r(-.06,.06)
   const nodDx=Math.cos(nodAz),nodDz=Math.sin(nodAz)
 
   // -------------------------------------------------------------------------
   // A. Grounded Root-Flared Dark Scaly Trunk + Signature Nodding J-Leader
   // -------------------------------------------------------------------------
-  const rootDepth=-Math.max(.26,R*.92)
-  const trunkBaseStops=lod===0
+  const rootDepth=-Math.max(.29,R*1.48)
+  const trunkBaseStops=!nurse||lod===0
     ?[
       rootDepth/H,-Math.max(.08,R*.28)/H,0,.012,.028,.052,.088,.135,.20,
       .28,.37,.46,.55,.64,.72,.80,.86
@@ -847,7 +615,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
       ?[rootDepth/H,0,.035,.10,.22,.38,.55,.72,.86]
       :[rootDepth/H,0,.08,.28,.54,.78,.86]
 
-  const leaderSteps=lod===0?8:lod===1?5:3
+  const leaderSteps=8
   const trunkPath=[],trunkRad=[],trunkT=[]
   const wobblePhase=r(0,TAU)
 
@@ -882,7 +650,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
   // a whip-thin (~4-6 mm) flexible shoot tip!
   const whipBase=trunkPath.at(-1).clone()
   const whipR0=trunkRad.at(-1)
-  const whipLen=H*(isSmall?.182:.168)*clamp(nodding,.80,1.15)
+  const whipLen=H*(isSmall?.182:.145)*nodding
   const maxBend=2.50*clamp(nodding,.88,1.06)
   const curlSign=variant%2===0?1:-1
   const whipTangents=[]
@@ -920,20 +688,27 @@ export function grow(species,variant,lod=0,env=null,helpers){
   }
 
   const trunkPhase=r(.05,.95)
-  const trunkSides=lod===0?24:lod===1?10:6
+  const rings=nurse?[16,8,4]:[24,10,6],trunkSides=rings[lod]
   const trunkHalfRepeats=lod===0?(isSmall?4:isMature?6:4):lod===1?2:1
   const flutePhase1=variant*1.63+.55,flutePhase2=variant*2.31+1.12
   const fluteAmp=isSmall?.24:isMature?.28:.25
 
-  const trunkSocket=emitScalyHemlockTrunk(wood,trunkPath,trunkRad,trunkSides,strip,trunkHalfRepeats,{
-    pointed:true,contour:lod===0,support:lod<2,
+  // Keep the entire leader, including the node defining maximum height.
+  const keep=lod===0||nurse?null:[...(lod===1?[0,2,4,6,8,10,12,14,15]:[0,2,5,8,11,14,15]),16,17,18,19,20,21,22,23,24]
+  const reduced=rows=>keep?keep.map(i=>rows[i]):rows
+  const supports=[]
+  const trunkSocket=coniferTrunk(wood,reduced(trunkPath),reduced(trunkRad),trunkSides,strip,trunkHalfRepeats,{
+    supports,rings,soil:env?.supportFloor,
+    pointed:true,contour:lod<2,support:lod<2,barkTile:[3.4,.22,1.85],
     flute:(t,p,a)=>{
-      if(lod===2)return 1
+      if(lod===2&&p.y>0)return 1
       // Keep organic root buttress flutes growing smoothly all the way down into soil!
       const baseEnv=Math.min(1.38,Math.exp(-p.y/(R*3.8)))
       const upperRib=.026*(1-t)
       const wave=.58*Math.cos(5*a+flutePhase1)+.30*Math.cos(3*a-flutePhase2)+.12*Math.cos(7*a+flutePhase1*1.4)
-      return 1+(fluteAmp*baseEnv+upperRib)*wave
+      const toe=Math.max(0,Math.cos(3*a-flutePhase2))**3
+      const root=(isSmall?.12:.25)*Math.exp(-Math.max(0,p.y)/(R*.85))*(toe-.21)
+      return 1+root+(fluteAmp*baseEnv+upperRib)*wave
     },
     color:(t,q,i,a,fluteVal)=>{
       const groundDamp=ramp(-.08,R*2.2,q.y)
@@ -943,64 +718,35 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const baseC=[mix(.82,1.22,groundDamp),mix(.76,1.15,groundDamp),mix(.72,1.12,groundDamp)]
       return [baseC[0]*furrowAO*hLift,baseC[1]*furrowAO*hLift,baseC[2]*furrowAO*hLift]
     },
-    wind:(t,p)=>p.y<=.001?still:helpers.windTuple(wProf,clamp(t),0,0,trunkPhase)
+    wind:(t,p,i)=>p.y<=.001?still:helpers.windTuple(wProf,clamp(trunkT[keep?.[i]??i]),0,0,trunkPhase)
   })
 
   // Emit one feathery flat-ranked photographic hemlock needle spray
-  function emitHemlockSpray(origin,dir,rollRad,len,wid,tileIdx,hNorm,bNorm,phase,aoScale,droopArc,highDetail=false){
-    const {along,across,normal}=helpers.sprayFrame(dir,UP)
-    if(Math.abs(rollRad)>1e-3){
-      across.applyAxisAngle(along,rollRad).normalize()
-      normal.crossVectors(across,along).normalize()
-      if(normal.y<0){normal.negate();across.negate()}
-    }
-    const sunAlign=clamp(.5+.5*normal.dot(sunDir))
-    const tint=[
-      aoScale*mix(.86,1.06,sunAlign)*r(.95,1.05),
-      aoScale*mix(.90,1.08,sunAlign)*r(.95,1.05),
-      aoScale*mix(.86,1.02,sunAlign)*r(.94,1.05)
-    ]
-    const rows=lod===0?(highDetail?3:2):lod===1?2:1
-    const cols=lod===0?(highDetail?2:1):1
-    spray(leaf,tileRects[tileIdx],origin,
-      along.clone().multiplyScalar(len),
-      across.clone().multiplyScalar(wid),
-      normal,tint,
-      ly=>helpers.windTuple(wProf,hNorm,clamp(bNorm*.85+ly*.15),ly,phase),
-      {
-        arc:lod===2?-len*.16:droopArc,
-        cup:lod===2?0:wid*.08,
-        turn:lod===0?r(-.06,.06)*wid:0,
-        rows,cols,flip:r()<.5?1:-1,tipLight:.14
-      })
-    return {along,across,normal}
-  }
+  const fan=crownSprays({helpers,leaf,lod,sunDir,tiles:tileRects,margins:env?.margins,wind:wProf,height:H,soil:env?.supportFloor,
+    tipLight:.14,cup:.08,shade:[.80,.84,.79],sun:[1.03,1.05,1]})
 
   // -------------------------------------------------------------------------
   // B. Fine Feathery Horizontal-to-Drooping Primary Boughs & Sub-Boughs
   // -------------------------------------------------------------------------
-  // Staggered organically along the bole with extra upper-crown fullness so
-  // feathery cascading skirts overlap softly — ZERO pancake shelves or bare trunk gaps!
-  const totalBoughs=lod===0
-    ?(isSmall?32:isMature?38:39)
-    :lod===1
-      ?(isSmall?21:27)
-      :(isSmall?16:22)
-  const boughSegs=lod===0?5:lod===1?4:2
+  const totalBoughs=form.rings
+  const boughSegs=3
   const subSides=4
 
   let golden=r(0,TAU)
+  const axisRandom=r
   const boughRecords=[]
   let heroCollarRecord=null,heroCollarScore=-Infinity
   let heroSprayRecord=null,heroSprayScore=-Infinity
   let heroConeRecord=null,heroConeScore=-Infinity
 
   for(let idx=0;idx<totalBoughs;idx++){
+    const r=legacy?axisRandom:form.stream('bough',idx)
     const bt=idx/Math.max(1,totalBoughs-1)
     // Gentle bias packing slightly more staggered boughs into mid/upper crown (no upper gaps!)
     const hT=clamp(mix(crown,.885,Math.pow(bt,.90))+r(-.018,.018),crown*.92,.895)
-    const {p:origin,rad:tRad}=trunkAt(hT)
-    golden+=2.399963+r(-.24,.24)
+    const {p:socketPoint,rad:tRad}=trunkAt(hT)
+    const origin=nurse&&hT<.86?shaftPosAt(hT):socketPoint
+    golden+=2.399963+(nurse?r(-.24,.24):r(-.61,.61))
     const az=golden
     const dx=Math.cos(az),dz=Math.sin(az)
     const sx=-dz,sz=dx
@@ -1009,7 +755,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
     // Soft organic conical Western hemlock profile tapering smoothly into the nodding whip,
     // with asymmetric vigor jitter in the upper crown so spacing never looks tidy or mechanical!
     const profile=Math.pow(1-crownT,.66)*(1+.18*Math.sin(crownT*Math.PI))+.17*(1-crownT)
-    const vigor=crownT>.55
+    const vigor=!nurse?r(.76,1.16)+.07*Math.cos(az-leanAz):crownT>.55
       ?(idx%3===0?r(1.10,1.26):idx%2===0?r(.70,.88):r(.86,1.14))
       :(idx%5===0?r(1.06,1.18):idx%3===0?r(.76,.92):r(.88,1.10))
     let len=reach*clamp(profile,.22,1.18)*vigor
@@ -1017,23 +763,27 @@ export function grow(species,variant,lod=0,env=null,helpers){
     if(len<.22)continue
 
     const bPhase=r(.04,.96)
-    const woodLen=len*(lod===0?.74:.70)
+    const woodLen=len*(nurse?.72:.74)
     const bR0=Math.min(tRad*.34,Math.max(.010,len*.022))
 
     const lowWeight=1-crownT*.72
     const bDroop=droop*(.84+.34*lowWeight)*r(.84,1.22)
     // Natural organic emergence angle (~16-22 deg gentle downward sweep on lower-mid boughs,
     // gently ascending then drooping in upper crown — never a rigid 90-deg T-pipe!)
-    const startLift=mix(-.44,.28,crownT)+r(-.08,.08)
+    const startLift=nurse?mix(-.105,.43,crownT)+r(-.16,.16):mix(-.34,.4,crownT)+r(-.24,.22)
     const latSway=r(-.15,.15)*woodLen
     const latFreq=r(1.0,1.5)
 
-    const collarClear=Math.min(woodLen*.50,tRad+Math.max(.14,bR0*4.0))
+    // Keep the seedling socket stations independent of the detail used
+    // on the trunk. Short laterals only need one bend beyond the collar.
+    const neck=nurse?R*(1-hT*.945)**.8:tRad
+    const collarClear=Math.min(woodLen*.50,neck+Math.max(.14,bR0*4.0))
     const u1=clamp(collarClear/Math.max(1e-4,woodLen),.18,.50)
-    const minBoughY=Math.max(.72,H*.13)
+    const minBoughY=nurse?.324:Math.max(.72,H*.13)
     const bPath=[],bRad=[]
-    for(let s=0;s<=boughSegs;s++){
-      const u=s===0?0:mix(u1,1,(s-1)/Math.max(1,boughSegs-1))
+    const segments=nurse?(len>.9?3:2):boughSegs
+    for(let s=0;s<=segments;s++){
+      const u=s===0?0:mix(u1,1,(s-1)/Math.max(1,segments-1))
       const dist=u*woodLen
       const uArc=clamp((u-u1*.50)/Math.max(.1,1-u1*.50))
       const archY=(startLift*u-bDroop*Math.pow(uArc,1.55)*.54)*woodLen*.60
@@ -1135,10 +885,11 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   for(const rec of boughRecords){
     const {idx,hT,crownT,origin,tRad,dx,dz,sx,sz,len,woodLen,bR0,bDroop,bPhase,bPath,bRad}=rec
+    const r=form.stream('twigs',idx)
     const isHeroCollar=rec===heroCollarRecord
     const isHeroSpray=rec===heroSprayRecord
     const isHeroCone=rec===heroConeRecord
-    const sidesHere=lod===0?(isHeroCollar?12:hT<.48?8:6):lod===1?5:3
+    const sidesHere=lod===0?(isHeroCollar?10:hT<.48?6:5):lod===1?4:3
 
     // Decide up front whether this bough bears cones at LOD 0 so EVERY cone-bearing
     // bough uses ONE continuous seamless woody bough->outer-shootlet tube (ZERO splice
@@ -1180,14 +931,18 @@ export function grow(species,variant,lod=0,env=null,helpers){
       shootRad=[endR,...sRads]
     }
 
-    const boughSock=growCollaredHemlockBranch(helpers.barkTube,wood,woodPath,woodRad,sidesHere,strip,{
+    // The attachment of an outer cone shoot adds knots beyond the
+    // bough tip. The extra knots must never change the parent's paint.
+    const arm=u=>nurse?0:Math.min(.24,.34*len/H)*u
+    const subArm=(at,u)=>arm(at)+.32*arm(u)
+    const boughSock=collaredBranch(helpers.barkTube,wood,woodPath,woodRad,sidesHere,strip,{
       pointed:true,aspect:3.4,
       // Match trunk vertex tone seamlessly right at the collar (zero tonal seam line!)
       color:u=>{
         const hLift=mix(.98,1.16,hT)
         return [mix(1.22*hLift,1.16,u),mix(1.15*hLift,1.10,u),mix(1.12*hLift,1.06,u)]
       },
-      wind:u=>helpers.windTuple(wProf,hT,clamp(u*.92),0,bPhase)
+      wind:u=>helpers.windTuple(wProf,hT,arm(clamp(u*(woodPath.length-1)/(bPath.length-1))),0,bPhase)
     },{parent:lod<2?trunkSocket:null,detail:lod===0,support:lod===0&&len>1.25,report:lod<2?joints:null})
 
     if(isHeroCollar){
@@ -1203,6 +958,16 @@ export function grow(species,variant,lod=0,env=null,helpers){
         eye:plus(focus,camDir,distCam).toArray(),
         width:Math.max(.26,tRad*2.2),fov:34,bareWood:true
       }
+    }
+
+    if(nurse){
+      nurseBough(nurse,rec)
+      if(isHeroSpray){
+        const out=point(dx,0,dz),focus=plus(bPath.at(-1),out,.13*len)
+        const eye=plus(focus,out,.66).addScaledVector(UP,.78)
+        sampleSpray={name:'bough-spray',point:focus.toArray(),eye:eye.toArray(),width:.61,fov:33}
+      }
+      continue
     }
 
     // Order-2 collared woody lateral sub-boughs on ALL major lower/mid boughs (including cone boughs!)
@@ -1224,10 +989,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
         sPath.push(point(sOrig.x+sdx*dist,Math.max(.25,sOrig.y+sag),sOrig.z+sdz*dist))
         sRad.push(Math.max(.0018,sR0*Math.pow(1-u*.86,.86)))
       }
-      growCollaredHemlockBranch(helpers.barkTube,wood,sPath,sRad,subSides,strip,{
+      collaredBranch(helpers.barkTube,wood,sPath,sRad,subSides,strip,{
         pointed:true,aspect:3.4,
         color:u=>[mix(.96,1.14,u),mix(.92,1.08,u),mix(.88,1.04,u)],
-        wind:u=>helpers.windTuple(wProf,hT,clamp(su*.85+u*.15),0,bPhase)
+        wind:u=>helpers.windTuple(wProf,hT,subArm(su,u),0,bPhase)
       },{parent:boughSock,detail:false,report:joints})
 
       const sNodes=2
@@ -1249,23 +1014,21 @@ export function grow(species,variant,lod=0,env=null,helpers){
           const roll=s2===0?r(-.14,.14):s2*r(.22,.48)
           const tile=s2===0?2:(u>.55?0:1)
           const ao=mix(.78,1.06,clamp(hT*.52+u*.48))
-          emitHemlockSpray(ap,dVec,roll,spLen,spWid,tile,hT,clamp(su*.85+u*.15),bPhase,ao,-spLen*r(.18,.26),isHeroSpray)
+          fan({base:ap,dir:dVec,roll,length:spLen,width:spWid,tile,
+            h:hT,weight:subArm(su,u),phase:bPhase,light:ao,arc:-spLen*r(.18,.26),detail:isHeroSpray,pin:term})
         }
       }
     }
 
-    // Layered flat-ranked feathery foliage along EVERY primary bough identically
-    // (full lateral sprays, full upper cover shingles, full terminal fan — zero stripped limbs!)
-    const pairs=lod===0
-      ?Math.max(3,Math.round(len*(isMature?1.45:1.80)))
-      :lod===1
-        ?Math.max(2,Math.round(len*(isMature?1.15:1.35)))
-        :Math.max(2,Math.round(len*1.00))
-
+    // Retain stations on the same nonlinear path, including the first
+    // and last pairs. Only thin the intermediate fans at distance.
+    const pairs=Math.max(3,Math.round(len*(isMature?1.64:1.88)*form.density))
     let outerTipFocus=null,outerTipLen=0
     for(let k=0;k<=pairs;k++){
+      const r=form.stream('frond',idx,k)
       const terminal=k===pairs
-      const u=terminal?.97:(pairs===1?.50:mix(.14,.86,k/Math.max(1,pairs-1)))
+      if(lod===2&&!terminal&&k%2&&k!==pairs-1)continue
+      const u=terminal?.97:mix(.15,.86,(k+r(-.16,.16))/(pairs-1))
       const {p:anchorPt,tang}=samplePath(bPath,bRad,u)
       const sideVec=point(-tang.z,0,tang.x)
       if(sideVec.lengthSq()<1e-5)sideVec.set(1,0,0)
@@ -1273,52 +1036,48 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
       const smallBoost=isSmall?1.20:1
       const upperBoost=mix(1.0,isMature?1.36:1.28,crownT)
-      const baseScale=(terminal?.48:lod===2?1.22:lod===1?.78:.50)*smallBoost*upperBoost
+      const baseScale=(terminal?.49:.54)*smallBoost*upperBoost
       // Naturally taper outer bough lateral sprays on cone-bearing boughs toward the
       // delicate weeping outer cone shootlet (broad mid-bough -> fine outer branchlets)
       const tipTaper=lod===0&&isConeBough?mix(1.0,.52,ramp(.58,.90,u)):1.0
-      const sprayLen=clamp(len*baseScale*(1-.16*u)*tipTaper*r(.88,1.14),.30,lod===0?1.24:2.15)
-      const sprayWid=sprayLen*(lod===2?1.34:.90)
+      const sprayLen=clamp(len*baseScale*(1-.16*u)*tipTaper*r(.88,1.14),.30,isMature?1.36:1.23)
+      const sprayWid=sprayLen*r(.84,1.10)
       const ao=mix(.74,1.08,clamp(hT*.45+u*.55))
 
       if(terminal){
         // On cone-bearing boughs, fan medium-fine flanking & dorsal terminal sprays cleanly
         // around the base of the collinear weeping outer cone shootlet so the bough tapers
         // naturally with full lush cover and zero oversized cards intruding on the outer cones!
-        const termFan=lod===0?(isConeBough?[
+        const termFan=isConeBough?[
           {yaw:-.78,pitch:-.18,roll:-.20,lM:.76,wM:.76,tile:0,back:.32},
           {yaw:.78,pitch:-.18,roll:.20,lM:.76,wM:.76,tile:1,back:.32},
           {yaw:0,pitch:.10,roll:.04,lM:.68,wM:.72,tile:2,back:.36}
         ]:[
-          {yaw:0,pitch:-.18,roll:0,lM:1.06,wM:.88,tile:2,back:.14},
+          {yaw:0,pitch:-.18,roll:0,lM:1.06,wM:.88,tile:2,back:.14,tip:true},
           {yaw:-.50,pitch:-.28,roll:-.24,lM:.94,wM:.86,tile:0,back:.22},
           {yaw:.50,pitch:-.28,roll:.24,lM:.94,wM:.86,tile:1,back:.22},
           {yaw:0,pitch:.04,roll:.04,lM:.82,wM:.80,tile:2,back:.26}
-        ]):lod===1?[
-          {yaw:0,pitch:-.14,roll:0,lM:1.14,wM:.98,tile:2,back:.10},
-          {yaw:-.48,pitch:-.22,roll:-.22,lM:.94,wM:.88,tile:0,back:.16},
-          {yaw:.48,pitch:-.22,roll:.22,lM:.94,wM:.88,tile:1,back:.16}
-        ]:[
-          {yaw:0,pitch:-.18,roll:0,lM:1.34,wM:1.26,tile:0,back:.12}
-        ]
+        ].slice(0,lod===0?4:lod===1?3:1)
         for(const tf of termFan){
           const dVec=tang.clone().multiplyScalar(Math.cos(tf.yaw))
             .addScaledVector(sideVec,Math.sin(tf.yaw))
             .addScaledVector(UP,anchorPt.y<Math.max(.95,H*.16)?Math.max(-.04,tf.pitch):tf.pitch)
             .normalize()
-          const startPt=plus(anchorPt,tang,-woodLen*tf.back*.28)
-          const fLen=sprayLen*tf.lM*(isHeroSpray?.82:1),fWid=sprayWid*tf.wM*(isHeroSpray?.84:1)
-          const fRoll=isHeroSpray?tf.roll*.45:tf.roll
-          emitHemlockSpray(startPt,dVec,fRoll,fLen,fWid,tf.tile,hT,1,bPhase,ao*1.04,-fLen*(anchorPt.y<Math.max(.95,H*.16)?.10:.20),true)
+          const at=u-tf.back*.28
+          const base=samplePath(bPath,bRad,at).p
+          const startPt=tf.tip?bPath.at(-1):base
+          const fLen=sprayLen*tf.lM-startPt.distanceTo(base),fWid=sprayWid*tf.wM
+          const bend=anchorPt.y<Math.max(.95,H*.16)?.10:.20
+          fan({base:startPt,dir:dVec,roll:tf.roll,length:fLen,width:fWid,tile:tf.tile,
+            h:hT,weight:arm(tf.tip?1:at),phase:bPhase,light:ao*1.04,arc:-fLen*bend,detail:isHeroSpray||tf.yaw===0,pin:true})
         }
         outerTipFocus=plus(anchorPt,tang,sprayLen*.34)
         outerTipLen=sprayLen
       }else{
         const floorY=Math.max(.34,H*.075)
         for(const sgn of [-1,1]){
-          let pitch=mix(-.40,-.22,crownT)-.08*u+r(-.10,.08)
-          let sLenHere=isHeroSpray&&u>.56?sprayLen*.76:sprayLen
-          let sWidHere=isHeroSpray&&u>.56?sLenHere*.88:sprayWid
+          let pitch=mix(-.43,-.21,crownT)-.10*u+r(-.22,.19)
+          const sLenHere=sprayLen*r(.91,1.11),sWidHere=sprayWid
           let arcHere=-sLenHere*r(.16,.24)
           if(anchorPt.y+pitch*sLenHere+arcHere<floorY){
             pitch=Math.max(pitch,(floorY-anchorPt.y-arcHere*.45)/Math.max(.2,sLenHere))
@@ -1328,10 +1087,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
             .addScaledVector(sideVec,sgn*.78)
             .addScaledVector(UP,pitch)
             .normalize()
-          const roll=isHeroSpray?sgn*r(.08,.22):sgn*r(.22,.46)
-          const tile=isHeroSpray&&u>.56?2:(u>.62?2:u<.28?3:(k%2?1:0))
-          const pt=plus(anchorPt,sideVec,sgn*.004)
-          emitHemlockSpray(pt,dVec,roll,sLenHere,sWidHere,tile,hT,u,bPhase,ao,arcHere,isHeroSpray)
+          const roll=sgn*r(.12,.57)
+          const tile=u>.62?2:u<.28?3:(k%2?1:0)
+          fan({base:anchorPt,dir:dVec,roll,length:sLenHere,width:sWidHere,tile,
+            h:hT,weight:arm(u),phase:bPhase,light:ao,arc:arcHere,detail:isHeroSpray,pin:u>.76})
         }
         // Soft feathery upper cover shingle along EVERY bough (zero bare wood from above!)
         if(lod===0&&(isHeroSpray||crownT>.38||k%2===1)&&u>.18&&u<.90){
@@ -1340,8 +1099,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
             .addScaledVector(UP,.08-crownT*.06+r(-.04,.06))
             .normalize()
           const topLen=sprayLen*.84,topWid=sprayWid*.86
-          emitHemlockSpray(plus(anchorPt,UP,bRad[Math.min(bRad.length-1,Math.round(u*boughSegs))]*.62),
-            topDir,r(-.16,.16),topLen,topWid,u>.56?2:0,hT,u,bPhase,ao*1.06,-topLen*.18,isHeroSpray)
+          fan({base:anchorPt,dir:topDir,roll:r(-.16,.16),length:topLen,width:topWid,tile:u>.56?2:0,
+            h:hT,weight:arm(u),phase:bPhase,light:ao*1.06,arc:-topLen*.18,detail:isHeroSpray})
         }
       }
     }
@@ -1387,7 +1146,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
             .addScaledVector(UP,-.10+r(-.05,.05))
             .normalize()
           const mLen=clamp(shootLen*.50*sScale,.16,.28)
-          emitHemlockSpray(mOrig,mDir,sgn*.20,mLen,mLen*.84,sgn>0?2:0,hT,.92,bPhase,1.02,-mLen*.12,isHeroCone)
+          fan({base:mOrig,dir:mDir,roll:sgn*.20,length:mLen,width:mLen*.84,tile:sgn>0?2:0,
+            h:hT,weight:arm(1),phase:bPhase,light:1.02,arc:-mLen*.12,detail:isHeroCone,pin:true})
         }
       }
 
@@ -1408,7 +1168,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
         helpers.barkTube(wood,fp,fr,4,strip,{
           pointed:true,tile:.04,aspect:3.4,
           color:u=>blend([1.08,.86,.66],[1.20,.96,.74],u),
-          wind:()=>helpers.windTuple(wProf,hT,.95,.34,bPhase)
+          wind:()=>helpers.windTuple(wProf,hT,arm(1),0,bPhase)
         })
         return {path:fp,rad:fr,dir:fDir}
       }
@@ -1430,7 +1190,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
         const sunAlign=clamp(.55+.45*Math.abs(normal.dot(sunDir)))
         const tint=[aoMul*mix(.92,1.10,sunAlign),aoMul*mix(.98,1.14,sunAlign),aoMul*mix(.88,1.04,sunAlign)]
         spray(leaf,tileRects[2],orig,along.multiplyScalar(sLen),across.multiplyScalar(sWid),normal,tint,
-          ly=>helpers.windTuple(wProf,hT,.95,clamp(.35+ly*.65),bPhase),
+          ly=>helpers.windTuple(wProf,hT,arm(1),.47*ly,bPhase),
           {arc:-sLen*.08,cup:sWid*.05,rows:isHeroCone?3:2,cols:2,flip:1,tipLight:.12})
       }
 
@@ -1448,11 +1208,11 @@ export function grow(species,variant,lod=0,env=null,helpers){
           .addScaledVector(backLat,backW)
           .addScaledVector(UP,upLift)
           .normalize()
-        emitOuterSprig(plus(spOrig,backLat,.005).addScaledVector(UP,.002),spDir,sLen,sWid,1.14)
+        emitOuterSprig(spOrig,spDir,sLen,sWid,1.14)
       }
       if(forkB){
         const {p:fbMid}=samplePath(forkB.path,forkB.rad,.45)
-        emitOuterSprig(plus(fbMid,backLat,.006),
+        emitOuterSprig(fbMid,
           forkB.dir.clone().multiplyScalar(.55).addScaledVector(backLat,.78).addScaledVector(UP,.28).normalize(),
           .148,.118,1.10)
       }
@@ -1461,7 +1221,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
       // clearly-visible non-pointed 3D outer twiglet tips on EVERY cone-bearing bough!
       // (Attach terminal cone at u=0.86..0.88 of shootPath / u=0.66 of forks so pedicel
       // starts strictly inside the non-pointed solid cylinder -> 100% bearing() pass!)
-      const cWind=helpers.windTuple(wProf,hT,.94,.34,bPhase)
+      const cWind=helpers.windTuple(wProf,hT,arm(1),0,bPhase)
       const conePlacements=isHeroCone
         ?[
           {host:forkA,u:.66,len:.018,tiltBack:.14,tiltAlong:.16,phase:.9},
@@ -1503,30 +1263,33 @@ export function grow(species,variant,lod=0,env=null,helpers){
   // -------------------------------------------------------------------------
   // C. Clothe the Upper Transition & Flexible Nodding J-Curved Leader
   // -------------------------------------------------------------------------
-  // Softly bridge the upper crown (t=0.80..0.90) with short feathery drooping
-  // boughlets so there is zero bare trunk gap below the nodding whip, then clothe
-  // the arching J-curve whip itself with slender asymmetric trailing tip plumes
-  // so the drooping shepherd's-crook leader silhouettes crisply against the sky!
   const nodLat=point(-nodDz,0,nodDx).normalize()
-  const collarBoughs=lod===0?12:lod===1?5:3
+  const collarBoughs=nurse?0:12
   for(let cb=0;cb<collarBoughs;cb++){
-    const f=cb/Math.max(1,collarBoughs-1)
-    const hT=mix(.60,.895,f)
-    const {p:ap}=trunkAt(hT)
+    const r=form.stream('leader-skirt',cb)
+    const f=cb/(collarBoughs-1)
+    const hT=trunkT[12+Math.floor(cb/2)],ap=trunkAt(hT).p
     const az=cb*2.39996+r(-.22,.22)
     const dVec=point(Math.cos(az)*.86,mix(-.24,-.04,f),Math.sin(az)*.86).normalize()
-    const sl=clamp(reach*(.40-.20*f)*r(.86,1.16)*(lod===2?1.2:1),.24,.96)
-    emitHemlockSpray(ap,dVec,r(-.28,.28),sl,sl*.82,cb%2?2:0,hT,.58,trunkPhase,mix(.92,1.06,f),-sl*.22,false)
+    const sl=clamp(reach*(.40-.20*f)*r(.86,1.16),.24,.96)
+    fan({base:ap,dir:dVec,roll:r(-.28,.28),length:sl,width:sl*.82,tile:cb%2?2:0,
+      h:hT,phase:trunkPhase,light:mix(.92,1.06,f),arc:-sl*.22})
   }
 
-  const whipNodes=lod===0?8:lod===1?5:3
+  // Paint onto exact nodes. Between them the thin leader moves by
+  // interpolation and a centimetre-long twig could peel off.
+  const whipNodes=nurse?0:8
   for(let wn=0;wn<whipNodes;wn++){
-    const f=wn/Math.max(1,whipNodes-1)
-    const hT=mix(.87,.992,f)
-    const {p:ap,tang}=trunkAt(hT)
-    const baseLen=clamp(reach*(.24*(1-f*.74)+.042)*r(.92,1.08)*(lod===2?1.2:1),.14,.68)
+    const r=form.stream('leader',wn)
+    const f=wn/(whipNodes-1)
+    const hT=trunkT[16+wn],ap=trunkPath[16+wn],tang=whipTangents[wn]
+    const baseLen=clamp(reach*(.22*(1-f*.74)+.031)*r(.86,1.12),.14,.65)
     const baseWid=baseLen*.62
-    const sidesHere=f>.74?[0]:(lod===0?[-1,1,0]:[-1,1])
+    // At the exposed tip individual needle ranks replace the broad
+    // composite shoots of the crown.
+    if(wn>=2)leaderSprigs({leaf,helpers,lod,margins:env?.margins,wind:wProf},form.stream('whip',wn),
+      ap,tang,nodLat,hT,trunkPhase,segArc)
+    const sidesHere=f>.74?[]:[-1,1,0]
     for(const sgn of sidesHere){
       let dVec
       if(sgn===0){
@@ -1545,13 +1308,16 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const sl=baseLen*(sgn===0?.88:1.0)
       const sw=baseWid*(sgn===0?.78:1.0)
       const roll=sgn*r(.14,.28)
-      emitHemlockSpray(plus(ap,UP,sgn===0?.008:0),dVec,roll,sl,sw,2,hT,clamp(.58+f*.34),trunkPhase,mix(.98,1.08,f),-sl*.14,false)
+      fan({base:ap,dir:dVec,roll,length:sl,width:sw,tile:2,
+        h:hT,phase:trunkPhase,light:mix(.98,1.08,f),arc:-sl*.14})
     }
   }
   const leaderTip=trunkPath.at(-1)
   const tipTang=whipTangents.at(-1)??point(nodDx,-.55,nodDz).normalize()
   const tipLen=clamp(reach*.082,.14,.30)
-  emitHemlockSpray(plus(leaderTip,tipTang,-tipLen*.28),tipTang,0,tipLen,tipLen*.54,2,1,.92,trunkPhase,1.08,-tipLen*.10,false)
+  if(nurse)nurseLeader(nurse,trunkAt,nodLat,trunkPhase)
+  else fan({base:leaderTip,dir:tipTang,roll:0,length:tipLen,width:tipLen*.54,tile:2,
+    h:1,phase:trunkPhase,light:1.08,arc:-tipLen*.10,pin:true})
 
   // -------------------------------------------------------------------------
   // D. Three Targeted `model.tags.inspect` Macro Cameras (Panels 3..5)
@@ -1600,18 +1366,22 @@ export function grow(species,variant,lod=0,env=null,helpers){
   }
 
   let inspect
-  if(variant===1){
+  if(form.role==='pole'){
     inspect=[collarCam,sprayCam,coneCam]
-  }else if(variant===2){
+  }else if(isMature){
     inspect=[rootFlareCam,sprayCam,coneCam]
   }else{
     inspect=[rootFlareCam,collarCam,sprayCam]
   }
 
+  const nod=trunkAt(.95).p,width=whipLen*1.37
+  inspect.push({name:'leader',point:nod.toArray(),eye:plus(nod,nodLat,width*1.88).toArray(),width,fov:32})
   model.tags={
     species:species.id,archetype:'conifer',variant,lod,
+    growth:{role:form.role,radius:R,boughs:boughRecords.length,short:totalBoughs-boughRecords.length,
+      leaderTip:leaderTip.toArray(),coneBoughs:coneBoughsPlaced},
     ...(lod<2&&joints.shoots?{junctions:joints}:{}),
-    inspect,
+    inspect,supports,
     animation:{wind:wProf,touchRadius:0,height:H,reach}
   }
   return model

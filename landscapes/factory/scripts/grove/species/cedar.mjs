@@ -1,4 +1,5 @@
-// Western redcedar (Thuja plicata) — AAA temperate rainforest conifer module.
+// Western redcedar (Thuja plicata). Foliage anatomy and fluted bole after
+// USDA PNW-GTR-513. The named sizes are art controls, not age estimates.
 //
 // Photographic 512x512 POT 2x2 braided scale-leaf cutout atlas derived strictly
 // from MIT macro scans (salal, flush, patina, moss, bark, drift) in
@@ -17,18 +18,18 @@
 //   Order-2 woody sub-boughs joined via smooth 4-ring concave compression-flanged
 //   collars (socket() raycasts + parent-normal blending, unverified === 0).
 // - Cascading, multi-layered 3D curved drooping braided scale-foliage curtains
-//   clothing every bough and apex tip cleanly (pointed hidden bough tips, zero
-//   bare wooden spikes, zero pancake Christmas-tree tiers, zero pinched neck).
+//   with pendulous side shoots and upright leaders.
 // - Subtle real 3D valved cedar rosebud seed cones (6 flared pointed-oval woody
 //   scales around a unified peduncle+core) clustered along sunlit upper outer
 //   spray twiglets at LOD 0.
-import assert from 'node:assert/strict'
+import {familyForm} from '../branch-family.mjs'
 import {join} from 'node:path'
 import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
-import {Model,spray} from '../mesh.mjs'
-import {socket,junctionStats} from '../shoot-junction.mjs'
+import {Model} from '../mesh.mjs'
+import {axisFrame,collaredBranch,coniferTrunk,crownSprays,samplePath} from '../conifer.mjs'
+import {junctionStats} from '../shoot-junction.mjs'
 import {clamp,mix,ramp,blend,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -431,7 +432,7 @@ async function compileCedarAtlas(outFile){
 
 export const atlasGroups={
   'cedar-leaves':{
-    file:'cedar.cutout.png',width:512,height:512,
+    file:'cedar.cutout.png',width:512,height:512,traceGrid:2,
     rgba8Mips:1398101,blockMips:349525,cutout:true,
     windGrid:2,
     sources:['salal','flush','patina','moss','bark','drift'],
@@ -448,13 +449,23 @@ export const spec={
   wind:{stem:.42,branch:.68,flutter:.54,gust:.65,touchRadius:0},
   transmission:[.24,.50,.72,.26],roughness:{foliage:.78,wood:.90},
   forms:[
-    {role:'riparian',height:16.4,radius:.35,reach:3.85,crown:.14,rings:21,lean:.040,droop:.44,sweep:.44},
-    {role:'shade',height:20.6,radius:.43,reach:4.25,crown:.16,rings:23,lean:.022,droop:.48,sweep:.48},
-    {role:'veteran',height:24.8,radius:.56,reach:4.95,crown:.15,rings:24,lean:.028,droop:.52,sweep:.52},
-    {role:'young',height:6.5,radius:.12,reach:1.90,crown:.10,rings:14,lean:.036,droop:.30,sweep:.34}
+    {role:'riparian',height:16.4,radius:.35,reach:3.85,crown:.14,rings:33,lean:.040,droop:.44,sweep:.44},
+    {role:'shade',height:20.6,radius:.43,reach:4.25,crown:.23,rings:33,lean:.022,droop:.48,sweep:.48},
+    {role:'veteran',height:24.8,radius:.56,reach:4.95,crown:.21,rings:35,lean:.028,droop:.52,sweep:.52},
+    {role:'young',height:6.5,radius:.12,reach:1.90,crown:.10,rings:27,lean:.036,droop:.30,sweep:.34}
   ],
-  estMeshKiB:1750
+  family:{},generators:['conifer','branch-family','shoot-junction'],
+  estMeshKiB:1640,libraryMeshKiB:2550
 }
+
+// Optional old-growth habit for game-local families. The shipped
+// catalogue retains its existing four member IDs and memory reservation.
+const habits=[...spec.forms,
+  {role:'ancient',height:37.6,radius:1.02,reach:6.75,crown:.36,rings:46,lean:.024,droop:.46,sweep:.46}
+]
+const controls={density:1}
+const limits={height:[4,65],radius:[.07,1.8],reach:[1.1,10],crown:[.08,.54],rings:[12,72,true],
+  lean:[0,.09],droop:[.1,.75],sweep:[.1,.8],density:[.6,1.4]}
 
 // ============================================================================
 // 2. Cedar Geometry Helpers
@@ -463,243 +474,6 @@ export const spec={
 function cedarTileRect(tileIdx,anchor=.50,end=.965){
   const col=tileIdx%2,row=Math.floor(tileIdx/2),pad=.006
   return [col*.5+pad,row*.5+pad,(col+1)*.5-pad,(row+1)*.5-pad,anchor,end]
-}
-
-// Smooth angle-weighted contour normals across the fluted trunk (welded across UV mirror seams)
-function applyContourNormals(surf,startVert,firstIdx){
-  const byPos=new Map()
-  const posKey=i=>`${surf.p[3*i].toFixed(5)}/${surf.p[3*i+1].toFixed(5)}/${surf.p[3*i+2].toFixed(5)}`
-  const accum=[]
-  const vertGroup=new Int32Array(surf.count-startVert)
-  for(let i=startVert;i<surf.count;i++){
-    const k=posKey(i)
-    let g=byPos.get(k)
-    if(g===undefined){g=accum.length;byPos.set(k,g);accum.push(point())}
-    vertGroup[i-startVert]=g
-  }
-  const a=point(),b=point(),c=point(),ab=point(),ac=point(),bc=point(),fn=point()
-  for(let f=firstIdx;f<surf.i.length;f+=3){
-    const ia=surf.i[f],ib=surf.i[f+1],ic=surf.i[f+2]
-    a.fromArray(surf.p,3*ia);b.fromArray(surf.p,3*ib);c.fromArray(surf.p,3*ic)
-    ab.copy(b).sub(a);ac.copy(c).sub(a);bc.copy(c).sub(b)
-    fn.crossVectors(ab,ac)
-    if(fn.lengthSq()<1e-16)continue
-    fn.normalize()
-    accum[vertGroup[ia-startVert]].addScaledVector(fn,ab.angleTo(ac))
-    accum[vertGroup[ib-startVert]].addScaledVector(fn,Math.PI-ab.angleTo(bc))
-    accum[vertGroup[ic-startVert]].addScaledVector(fn,ac.angleTo(bc))
-  }
-  for(const n of accum)if(n.lengthSq()>1e-14)n.normalize()
-  for(let i=startVert;i<surf.count;i++){
-    const n=accum[vertGroup[i-startVert]]
-    if(n.lengthSq()>.98)n.toArray(surf.n,3*i)
-  }
-}
-
-// Fluted, buttressed Western redcedar trunk mapped inside pnw-bark Strip 0 with
-// horizontal mirror-tiling (M even half-strips with clean turnaround UV splits)
-function emitFlutedCedarTrunk(surf,path,radii,sides,strip,halfRepeats,opt={}){
-  const startVert=surf.count,firstIdx=surf.i.length
-  const segs=path.length-1
-  const uLo=strip*.25+.008,uHi=uLo+.234
-  const colorFn=typeof opt.color==='function'?opt.color:()=>opt.color??[1,1,1]
-  const windFn=opt.wind??(()=>still)
-  const M=Math.max(1,halfRepeats)
-  const perArc=Math.max(2,Math.round(sides/M))
-  const totalSides=perArc*M
-
-  const frames=[]
-  let axis,prevTang,vRun=0
-  for(let i=0;i<=segs;i++){
-    const p=path[i],t=i/segs
-    if(i){
-      const segLen=p.distanceTo(path[i-1])
-      const rGeom=Math.sqrt(Math.max(1e-6,radii[i]*radii[i-1]))
-      const arcCirc=(TAU*rGeom)/M
-      const vTile=clamp(arcCirc*2.35,.32,1.65)
-      vRun+=segLen/vTile
-    }
-    const before=Math.max(0,i-1),after=Math.min(segs,i+1)
-    const tang=path[after].clone().sub(path[before])
-    const len=Math.max(1e-5,tang.length())
-    const slope=(radii[before]-radii[after])/len
-    tang.normalize()
-    if(!axis)axis=Math.abs(tang.y)>.92?point(1,0,0):UP.clone()
-    else{
-      const cross=point().crossVectors(prevTang,tang)
-      const sinA=cross.length()
-      if(sinA>1e-6)axis.applyAxisAngle(cross.divideScalar(sinA),Math.atan2(sinA,clamp(prevTang.dot(tang),-1,1)))
-    }
-    axis.addScaledVector(tang,-axis.dot(tang)).normalize()
-    prevTang=tang.clone()
-    const other=point().crossVectors(tang,axis)
-    frames.push({p,t,r:radii[i],tang,axis:axis.clone(),other,slope,v:-vRun})
-  }
-
-  for(let arc=0;arc<M;arc++){
-    const reverse=(arc%2)===1
-    const cols=perArc+1
-    const baseVert=surf.count
-    for(let i=0;i<=segs;i++){
-      const fr=frames[i]
-      if(opt.pointed&&i===segs){
-        const prevRow=baseVert+(i-1)*cols
-        const col=colorFn(1,fr.p,i,0,1)
-        const w=windFn(1,fr.p,i)
-        const tip=surf.vertex(fr.p,fr.tang,(uLo+uHi)*.5,fr.v,col,w)
-        for(let k=0;k<perArc;k++)surf.i.push(prevRow+k,prevRow+k+1,tip)
-        continue
-      }
-      const w=windFn(fr.t,fr.p,i)
-      for(let k=0;k<=perArc;k++){
-        const gk=(arc*perArc+k)%totalSides
-        const a=(gk/totalSides)*TAU
-        const dir=fr.axis.clone().multiplyScalar(Math.cos(a)).addScaledVector(fr.other,Math.sin(a))
-        const fluteVal=opt.flute?opt.flute(fr.t,fr.p,a,i):1
-        const q=plus(fr.p,dir,fr.r*fluteVal)
-        const n=plus(dir,fr.tang,fr.slope).normalize()
-        const uFrac=k/perArc
-        const u=reverse?mix(uHi,uLo,uFrac):mix(uLo,uHi,uFrac)
-        const col=colorFn(fr.t,q,i,a,fluteVal)
-        surf.vertex(q,n,u,fr.v,col,w)
-        if(i&&k){
-          const b=surf.count-1
-          surf.quad(b-cols-1,b-cols,b,b-1)
-        }
-      }
-    }
-  }
-
-  if(opt.contour)applyContourNormals(surf,startVert,firstIdx)
-  return opt.support?socket(surf,firstIdx,surf.i.length):null
-}
-
-// Smooth multi-ring parent-normal blending for concave compression-flanged conifer collars
-function blendCedarCollarNormals(part,start,first,parent,radius,extraRings){
-  const adjustments=[]
-  const q=point(),n=point()
-  let row=0,prior=part.uv[2*start+1]
-  for(let i=start;i<part.count;i++){
-    const v=part.uv[2*i+1]
-    if(v!==prior){prior=v;if(++row>extraRings)break}
-    q.fromArray(part.p,3*i)
-    const plane=parent.plane(q)
-    if(plane.signed>radius*2.8)continue
-    n.fromArray(part.n,3*i)
-    const facing=n.dot(plane.normal)
-    const influence=ramp(-.94,.08,facing)*(1-ramp(-.25,2.8,plane.signed/radius))
-    if(!influence)continue
-    const rowFade=row===0?.96:row===1?.90:row===2?.68:row===3?.40:.18
-    const weight=influence*rowFade
-    const pos=q.clone(),original=n.clone()
-    n.lerp(plane.normal,weight).normalize()
-    if(row>0){
-      const flareOffset=radius*.18*influence*(1-ramp(.45,1.8,plane.distance/radius))
-      q.addScaledVector(n,flareOffset)
-    }
-    adjustments.push({i,original,pos,shade:n.clone(),next:q.clone()})
-  }
-  if(!adjustments.length)return
-  const stop=adjustments.at(-1).i
-  const a=point(),b=point(),c=point(),d=point()
-  function continuous(){
-    for(let i=first;i<part.i.length;i+=3){
-      const x=part.i[i],y=part.i[i+1],z=part.i[i+2]
-      if(Math.min(x,y,z)>stop)continue
-      a.fromArray(part.p,x*3)
-      b.fromArray(part.p,y*3).sub(a)
-      c.fromArray(part.p,z*3).sub(a)
-      const face=b.cross(c).normalize()
-      const light=d.fromArray(part.n,x*3).add(a.fromArray(part.n,y*3)).add(c.fromArray(part.n,z*3))
-      if(face.dot(light)<.32)return false
-    }
-    return true
-  }
-  for(const f of [1,.84,.65,.45,.25,0]){
-    for(const {i,original,pos,shade,next} of adjustments){
-      n.copy(original).lerp(shade,f).normalize().toArray(part.n,3*i)
-      q.copy(pos).lerp(next,f).toArray(part.p,3*i)
-    }
-    if(continuous())break
-  }
-}
-
-// Smooth 4-ring concave compression-flanged collared branch builder:
-// Widest flared bark fillet right where the branch exits the parent trunk wall
-// (prominent underside compression "chin" + gentle upper bark ridge), tapering
-// smoothly and concavely into the branch shaft with zero bulbous knee lump!
-function growCollaredCedarBranch(barkTubeFn,part,path,radii,sides,strip,opt,join){
-  const {parent=null,report=null,detail=false,support=false}=join
-  const first=part.i.length,start=part.count
-  if(!parent){
-    barkTubeFn(part,path,radii,sides,strip,opt)
-    return support?socket(part,first,part.i.length):null
-  }
-  const origin=path[0],distance=path[1].distanceTo(origin)
-  const axis=path[1].clone().sub(origin).normalize()
-  const {room,exit,inside}=parent(origin,axis)
-  if(report)report.shoots++
-  if(!inside||room<1e-5){
-    if(report)report.unverified++
-    barkTubeFn(part,path,radii,sides,strip,opt)
-    return support?socket(part,first,part.i.length):null
-  }
-  const r0=radii[0],r1=radii[1]
-  // Start safely inside parent room; flare monotonically from the exact trunk exit
-  // wall outward so the collar forms a sleek concave trumpet fillet (zero diamond lump!)
-  const indices=[0],radii0=[Math.min(room*.78,r0*.95)],accent=[0]
-  if(report&&r0>room)report.oldOverhangs++
-  const exitDist=Math.min(exit,distance*.72)
-  if(detail&&distance>exitDist+r0*1.4){
-    const collars=[
-      [Math.max(r0*.45,exitDist-r0*.12),.28],
-      [exitDist+r0*.65,.18],
-      [exitDist+r0*1.65,.08],
-      [exitDist+r0*2.85,.02]
-    ]
-    for(const [d,bulge] of collars){
-      if(d<indices.at(-1)*distance+r0*.32||d>distance-r0*.30)continue
-      const t=d/distance
-      indices.push(t)
-      // Base radius stays smooth; directional compression flange applied cleanly in flute()!
-      radii0.push(mix(r0,r1,t))
-      accent.push(bulge)
-    }
-  }
-  const extra=indices.length-1
-  if(report){
-    if(extra)report.collars++
-    report.addedRings+=extra
-  }
-  const points=[...indices.map(t=>origin.clone().lerp(path[1],t)),...path.slice(1)]
-  const allRadii=[...radii0,...radii.slice(1)]
-  const weight=k=>(k<=extra?indices[k]:k-extra)/(path.length-1)
-  const curve={
-    ...opt,
-    wind:opt.wind&&((_,p,k)=>opt.wind(weight(k),p,Math.max(0,k-extra))),
-    color:typeof opt.color==='function'?((_,p,k)=>opt.color(weight(k),p,Math.max(0,k-extra))):opt.color,
-    flute:(t,dir,a,k)=>{
-      const f=opt.flute?opt.flute(weight(k),dir,a,Math.max(0,k-extra)):1
-      const bulge=accent[k]??0
-      // Concave compression flange: smooth +42% underside bark chin, +16% top ridge, +24% sides
-      const dirWeight=dir.y<0?mix(1.0,1.50,-dir.y):mix(1.0,.62,dir.y)
-      return k===0?1:f*(1+bulge*dirWeight)
-    }
-  }
-  barkTubeFn(part,points,allRadii,sides,strip,curve)
-  if(extra)blendCedarCollarNormals(part,start,first,parent,r0,extra)
-  let inset=room
-  for(let j=start;j<part.count&&part.uv[2*j+1]===part.uv[2*start+1];j++)
-    inset=Math.min(inset,room-origin.distanceTo(point().fromArray(part.p,3*j)))
-  if(report&&inset>0)report.smallestInset=Math.min(report.smallestInset??Infinity,inset)
-  return support?socket(part,first,part.i.length):null
-}
-
-function axisFrame(axis){
-  const a=axis.clone().normalize()
-  const u=point().crossVectors(a,Math.abs(a.y)>.92?point(1,0,0):UP).normalize()
-  const v=point().crossVectors(a,u).normalize()
-  return {a,u,v}
 }
 
 // Sculpt one real 3D Thuja plicata rosebud seed cone on pnwbark (~68 tris):
@@ -768,26 +542,13 @@ function sculptCedarCone(barkTubeFn,wood,attachPt,twigRad,upDir,coneLen,wind,pha
   }
 }
 
-function samplePath(path,radii,u){
-  const segs=path.length-1
-  const f=clamp(u)*segs
-  const i=Math.min(segs-1,Math.floor(f))
-  const t=f-i
-  return {
-    p:path[i].clone().lerp(path[i+1],t),
-    rad:mix(radii[i],radii[i+1],t),
-    tang:path[i+1].clone().sub(path[i]).normalize()
-  }
-}
-
 // ============================================================================
-// 3. AAA Western Redcedar (Thuja plicata) Procedural Tree Generator
+// 3. Cedar growth
 // ============================================================================
 
 export function grow(species,variant,lod=0,env=null,helpers){
-  const form=species.forms[variant]
-  assert(form,`Missing ${species.id} form ${variant}`)
-  const r=random('cedar-aaa-v2',variant)
+  const form=familyForm(species,variant,habits,controls,limits)
+  const r=form.stream('trunk')
   const model=new Model(`${species.id}-${variant}-${lod}`)
   const wood=model.part(species.woodMat)
   const leaf=model.part(species.foliageMat)
@@ -796,29 +557,29 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const strip=species.barkStrip??0
   const joints=junctionStats()
   const isYoung=form.role==='young'
-  const isVeteran=form.role==='veteran'
+  const ancient=form.role==='ancient'
+  const isVeteran=ancient||form.role==='veteran'
 
   const tileRects=[0,1,2,3].map(i=>cedarTileRect(i))
   const sunDir=point(.62,.72,.48).normalize()
 
   // Respect in-situ hero tree env hooks (lightAzimuth, leanBoost, boughScale)
-  const leanAz=env?.lightAzimuth??r(0,TAU)
-  const leanAmt=env?.leanBoost?lean*env.leanBoost:lean
+  const gap=r(0,TAU)
+  const leanAz=env?.lightAzimuth??gap
+  const leanAmt=lean*(env?.leanBoost??1)
   const leanX=Math.cos(leanAz)*leanAmt*H,leanZ=Math.sin(leanAz)*leanAmt*H
   const nodAz=leanAz+r(-1.2,1.2)
 
   // -------------------------------------------------------------------------
   // A. Deeply Fluted, Buttressed Root-Flared Cinnamon Trunk
   // -------------------------------------------------------------------------
-  const rootDepth=-Math.max(.34,R*.92)
-  const tStops=lod===0
-    ?[
+  const rootDepth=-Math.max(.38,R*1.46)
+  // Sample the axis once. The trunk may shed rings at distance but the
+  // paths and directions of daughter branches stay on this same axis.
+  const tStops=[
       rootDepth/H,-Math.max(.10,R*.26)/H,0,.010,.024,.044,.072,.110,.158,
       .22,.29,.37,.45,.53,.61,.69,.77,.84,.90,.95,1
     ]
-    :lod===1
-      ?[rootDepth/H,0,.030,.085,.18,.32,.48,.64,.79,.91,1]
-      :[rootDepth/H,0,.07,.24,.48,.72,.90,1]
 
   const trunkPath=[],trunkRad=[]
   const wobblePhase=r(0,TAU)
@@ -836,7 +597,6 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
     trunkPath.push(point(x,y,z))
     const bell=Math.exp(-Math.max(0,y)/(R*(isVeteran?2.80:2.40)))
-    // Continue the sweeping ground-hugging root flare smoothly below y=0 (zero pinched knee!)
     const buryFlare=ts<0?(i===0?1.04:1.05):1
     const flare=(1+(isYoung?.52:isVeteran?.90:.78)*bell)*buryFlare
     const shaft=Math.pow(Math.max(.001,1-t*.965),.84)
@@ -860,26 +620,34 @@ export function grow(species,variant,lod=0,env=null,helpers){
   }
 
   const trunkPhase=r(.05,.95)
-  const trunkSides=lod===0?(isYoung?16:24):lod===1?10:6
-  const trunkHalfRepeats=lod===0?(isYoung?2:isVeteran?6:4):lod===1?2:1
-  const flutePhase1=variant*1.37+.42,flutePhase2=variant*2.11+1.18
-  const fluteAmp=isYoung?.14:isVeteran?.28:.24
-
-  const trunkSocket=emitFlutedCedarTrunk(wood,trunkPath,trunkRad,trunkSides,strip,trunkHalfRepeats,{
-    pointed:true,contour:lod===0,support:lod<2,
+  const rings=[isYoung?16:ancient?40:24,ancient?20:12,6],trunkSides=rings[lod]
+  const trunkHalfRepeats=lod===0?(isYoung?2:ancient?10:isVeteran?6:4):lod===1?(ancient?4:2):2
+  const flutePhase1=r(0,TAU),flutePhase2=r(0,TAU)
+  const fluteAmp=isYoung?.14:ancient?.41:isVeteran?.30:.24
+  const keep=lod===0?null:lod===1?[0,2,4,6,8,10,12,14,16,17,18,19,20]:[0,2,5,8,12,15,17,18,19,20]
+  const reduced=rows=>keep?keep.map(i=>rows[i]):rows
+  const supports=[]
+  const trunkSocket=coniferTrunk(wood,reduced(trunkPath),reduced(trunkRad),trunkSides,strip,trunkHalfRepeats,{
+    supports,rings,soil:env?.supportFloor,
+    pointed:true,contour:lod<2,support:lod<2,barkTile:[2.35,.32,1.65],
     flute:(t,p,a)=>{
-      if(lod===2)return 1
+      if(lod===2&&!ancient&&p.y>0)return 1
       const y=Math.max(0,p.y)
       const baseEnv=Math.exp(-y/(R*(isVeteran?5.0:4.4)))
-      const upperRib=.036*(1-t)
+      const upperRib=(ancient?.065:.036)*(1-y/H)
       const twist=a+.20*Math.min(1,y/(R*5))
       const wave=.62*Math.cos(5*twist+flutePhase1)+.26*Math.cos(3*twist-flutePhase2)+.12*Math.cos(8*twist+flutePhase1*1.7)
-      const belowFade=p.y<0?.82:1
-      return 1+(fluteAmp*baseEnv+upperRib)*wave*belowFade
+      // Each high rib broadens into an uneven root at the soil line.
+      // Let the hollow between two ribs run higher than the foot itself.
+      const toe=Math.max(0,Math.cos(5*twist+flutePhase1))**2
+      const foot=(isYoung?.19:.37)*Math.exp(-y/(R*.90))
+      const root=foot*(toe*(1+.35*Math.sin(2*a-flutePhase2))-.20)
+      const seam=ancient?.20*Math.exp(-(((y-2.65*R)/R)**2))*Math.max(0,Math.cos(a-flutePhase1))**12:0
+      return 1+seam+root+(fluteAmp*baseEnv+upperRib)*wave
     },
     color:(t,q,i,a,fluteVal)=>{
       const groundDamp=ramp(-.08,R*1.65,q.y)
-      const furrowAO=clamp(.78+(fluteVal-1)*1.20,.62,1.10)
+      const furrowAO=clamp(.85+(fluteVal-1)*1.38,.48,1.15)
       const hLift=mix(.92,1.06,t)
       const baseC=[mix(.56,1.02,groundDamp),mix(.50,.94,groundDamp),mix(.40,.86,groundDamp)]
       return [baseC[0]*furrowAO*hLift,baseC[1]*furrowAO*hLift,baseC[2]*furrowAO*hLift]
@@ -887,49 +655,98 @@ export function grow(species,variant,lod=0,env=null,helpers){
     wind:(t,p)=>p.y<=.001?still:helpers.windTuple(wProf,clamp(p.y/H),0,0,trunkPhase)
   })
 
-  // Emit a curved, drooping, multi-layered 3D braided scale spray
-  function emitBraidedSpray(origin,dir,rollRad,len,wid,tileIdx,hNorm,bNorm,phase,aoScale,droopArc,highDetail=false){
-    const {along,across,normal}=helpers.sprayFrame(dir,UP)
-    if(Math.abs(rollRad)>1e-3){
-      across.applyAxisAngle(along,rollRad).normalize()
-      normal.crossVectors(across,along).normalize()
-      if(normal.y<0){normal.negate();across.negate()}
+  // Preserve parent paint at the insertion. Free foliage catches the wind.
+  const fan=crownSprays({helpers,leaf,lod,sunDir,tiles:tileRects,margins:env?.margins,wind:wProf,height:H,soil:env?.supportFloor,
+    tipLight:.18,cup:.095,shade:[.86,.90,.82],sun:[1.08,1.08,.98]})
+
+  // Suppressed branches leave progressively shorter broken stubs below
+  // the live crown. Their decorticated ends have no green terminal spray.
+  const snags=ancient?11:isVeteran?5:form.role==='shade'?3:0
+  let stubCamera
+  for(let k=0;k<snags;k++){
+    const r=form.stream('stub',k)
+    const hT=mix(Math.min(.105,crown*.6),crown*.95,(k+r(.1,.85))/snags)
+    const {p,rad}=trunkAt(hT)
+    const az=k*2.399963+r(-.52,.52)+leanAz
+    const dir=point(Math.cos(az),r(-.31,.2),Math.sin(az)).normalize()
+    const outward=point(-dir.z,0,dir.x)
+    const fork=k%3===1
+    const len=rad+reach*(fork?r(.22,.31):r(.055,.17))*(1+k/snags)
+    const width=Math.min(rad*.32,(fork?r(.12,.19):r(.055,.125))*Math.sqrt(R))
+    const joint=plus(p,dir,rad+.34*(len-rad))
+    const up=point().crossVectors(outward,dir).normalize()
+    const tip=plus(p,dir,len).addScaledVector(outward,len*r(-.14,.14)).addScaledVector(up,-r(.06,.18)*len)
+    const end=width*r(.30,.58),axis=tip.clone().sub(joint).normalize()
+    const split=tip.clone().addScaledVector(axis,-end*.88)
+    const shade=(u)=>blend([.63,.61,.53],[1.22,1.18,1.03],u**1.65)
+    // Keep the fork joint but collapse the torn cap below a pixel.
+    const peg=collaredBranch(helpers.barkTube,wood,lod===2?[p,joint,tip]:[p,joint,split,tip],
+      lod===2?[width,width*.71,0]:[width,width*.71,end*1.1,end],
+      [8,5,3][lod],strip,{
+        pointed:lod===2,cap:lod<2,aspect:2,
+        color:shade,
+        // A diagonal tear with a few splinters along the grain. Use the
+        // ring position rather than the index at a repeated UV seam.
+        move:(q,at)=>{
+          if(at!==tip)return
+          const d=q.clone().sub(at)
+          const angle=Math.atan2(d.dot(up),d.dot(outward))
+          q.addScaledVector(axis,end*(.36*Math.sin(angle)+.28*Math.cos(3*angle)))
+        },
+        wind:u=>helpers.windTuple(wProf,hT,u*.12,0,trunkPhase)
+      },{parent:trunkSocket,detail:lod===0,support:fork&&lod<2,report:lod<2?joints:null})
+    if(fork){
+      const twig=dir.clone().addScaledVector(up,r(.38,1.08)).addScaledVector(outward,r(-1.04,-.48)).normalize()
+      const elbow=plus(joint,twig,(len-rad)*.29)
+      const twigTip=plus(elbow,twig,(len-rad)*.25).addScaledVector(up,(len-rad)*.14)
+      collaredBranch(helpers.barkTube,wood,lod===2?[joint,twigTip]:[joint,elbow,twigTip],
+        lod===2?[width*.41,0]:[width*.41,width*.24,width*.09],
+        [6,4,3][lod],strip,{
+          pointed:lod===2,cap:lod<2,aspect:2,color:shade,wind:u=>helpers.windTuple(wProf,hT,.04+u*.16,0,trunkPhase)
+        },{parent:peg,detail:lod===0,report:lod<2?joints:null})
     }
-    const sunAlign=clamp(.5+.5*normal.dot(sunDir))
-    const tint=[
-      aoScale*mix(.86,1.08,sunAlign)*r(.94,1.06),
-      aoScale*mix(.90,1.08,sunAlign)*r(.95,1.05),
-      aoScale*mix(.82,.98,sunAlign)*r(.93,1.05)
-    ]
-    const rows=lod===0?(highDetail?3:2):lod===1?2:1
-    const cols=lod===0?(variant===0||highDetail?2:1):1
-    spray(leaf,tileRects[tileIdx],origin,
-      along.clone().multiplyScalar(len),
-      across.clone().multiplyScalar(wid),
-      normal,tint,
-      ly=>helpers.windTuple(wProf,hNorm,clamp(bNorm*.85+ly*.15),ly,phase),
-      {
-        arc:lod===2?-len*.07:droopArc,
-        cup:lod===2?0:wid*.11,
-        turn:lod===0?r(-.07,.07)*wid:0,
-        rows,cols,flip:r()<.5?1:-1,tipLight:.18
-      })
-    return {along,across,normal}
+    if(k===1)stubCamera={name:'broken-stub',point:joint.clone().lerp(tip,.29).toArray(),
+      eye:plus(tip,outward,len*1.31).addScaledVector(dir,len*.85).addScaledVector(UP,len*.56).toArray(),
+      width:len*1.36,fov:36,bareWood:true}
   }
 
-  // -------------------------------------------------------------------------
-  // B. Organic Staggered J-Sweeping Primary Boughs & Order-2 Woody Sub-Boughs
-  // -------------------------------------------------------------------------
-  // Sized cleanly so EVERY variant (including giant 24.8m veteran v2) stays strictly
-  // under <= 920 KiB LOD-0 glTF and <= 1,006,632 B in-situ treeLimit while keeping
-  // full, continuous cascading foliage across LOD 0, LOD 1, AND LOD 2!
-  const totalBoughs=lod===0
-    ?(isYoung?34:isVeteran?38:variant===1?37:36)
-    :lod===1
-      ?(isYoung?22:27)
-      :(isYoung?18:22)
+  // On the old giant a stout side limb has turned upwards. Its own
+  // narrowing crown competes with the principal stem for the same light.
+  let leader
+  if(ancient){
+    const r=form.stream('fork')
+    const az=leanAz+r(-.83,.83),start=r(.44,.55),peak=r(.84,.94)
+    const base=trunkAt(start),span=r(.55,.74)*reach
+    const path=[],rad=[]
+    for(let i=0;i<=8;i++){
+      const u=i/8,t=mix(start,peak,u),offset=(1-Math.exp(-5*u))*span
+      const turn=az+.13*Math.sin(u*4.4)
+      path.push(plus(trunkAt(t).p,point(Math.cos(turn),0,Math.sin(turn)),offset))
+      rad.push(Math.max(.008,base.rad*.54*(1-u)**.81))
+    }
+    const socket=collaredBranch(helpers.barkTube,wood,path,rad,[12,7,5][lod],strip,{
+      pointed:true,aspect:1.55,
+      color:u=>blend([.78,.74,.66],[1.03,.96,.85],u),
+      wind:(_,p)=>helpers.windTuple(wProf,p.y/H,0,0,trunkPhase)
+    },{parent:trunkSocket,detail:lod===0,support:lod<2,report:lod<2?joints:null})
+    const at=t=>samplePath(path,rad,(t-start)/(peak-start))
+    leader={at,socket,az,start,peak,span}
+    for(let i=0;i<5;i++){
+      const hT=peak-.005-.021*i
+      const {p}=at(hT)
+      for(let j=0;j<4;j++){
+        const a=i*1.8+j*TAU/4
+        const d=point(Math.cos(a),1.36-.32*i,Math.sin(a)).normalize()
+        const l=Math.min(1.7,span*(.16+.062*i))*r(.87,1.1)
+        fan({base:p,dir:d,roll:r(-.31,.31),length:l,width:l*.92,tile:j%2,
+          h:hT,phase:trunkPhase,arc:-.12*l})
+      }
+    }
+  }
 
-  const boughSegs=lod===0?(variant===0?6:5):lod===1?4:2
+  const sideBoughs=leader?Math.round(form.rings*.35):0
+  const totalBoughs=form.rings+sideBoughs
+  const boughSegs=3
   const subSides=4
 
   let golden=r(0,TAU)
@@ -937,37 +754,40 @@ export function grow(species,variant,lod=0,env=null,helpers){
   let heroCollarRecord=null,heroCollarScore=-Infinity
   let heroSprayRecord=null,heroSprayScore=-Infinity
 
-  // First pass: plan all bough trajectories so we can select the cleanest
-  // unobstructed sunlit collar and most exposed exterior outer bough tip!
+  // Plan branch trajectories before pruning the detail of a tier.
   for(let idx=0;idx<totalBoughs;idx++){
-    const bt=idx/Math.max(1,totalBoughs-1)
-    const hT=clamp(mix(crown,.925,Math.pow(bt,.94))+r(-.015,.015),crown*.92,.94)
-    const {p:origin,rad:tRad}=trunkAt(hT)
-    golden+=2.399963+r(-.20,.20)
+    const r=form.stream('bough',idx)
+    const side=idx>=form.rings
+    const bt=side?(idx-form.rings)/(sideBoughs-1):idx/(form.rings-1)
+    const hT=side?mix(leader.start+.105,leader.peak-.047,bt)+r(-.011,.011):
+      clamp(mix(crown,.925,Math.pow(bt,.94))+r(-.019,.019),crown*.92,.94)
+    const {p:origin,rad:tRad}=side?leader.at(hT):trunkAt(hT)
+    golden+=2.399963+r(-.52,.52)
     const az=golden
     const dx=Math.cos(az),dz=Math.sin(az)
     const sx=-dz,sz=dx
 
-    const crownT=clamp((hT-crown)/Math.max(.1,1-crown))
-    const profile=Math.pow(1-crownT,.66)*(1+.14*Math.sin(crownT*Math.PI))+.14*(1-crownT)
-    const vigor=idx%5===0?r(1.06,1.20):idx%3===0?r(.78,.94):r(.88,1.08)
+    const crownT=side?.16+bt*.74:clamp((hT-crown)/Math.max(.1,1-crown))
+    const profile=Math.pow(1-crownT,isVeteran?.50:.59)*(1+.17*Math.sin(crownT*Math.PI))+.09*(1-crownT)
+    const vigor=r(.77,1.11)+.09*Math.cos(az-leanAz)+r(-.12,.12)
     let len=reach*clamp(profile,.22,1.16)*vigor
+    if(side)len*=.49+.14*Math.cos(az-leader.az)
+    else if(leader&&hT>leader.start)len*=1-.56*Math.max(0,Math.cos(az-leader.az))**2
     if(env?.boughScale)len*=env.boughScale(origin.x,origin.y,origin.z,dx,dz,len)
     if(len<.26)continue
 
     const bPhase=r(.04,.96)
-    const woodLen=len*(lod===0?.75:.72)
+    const woodLen=len*.75
     const bR0=Math.min(tRad*.36,Math.max(.014,len*.026))
 
     const lowWeight=1-crownT*.72
     const bDroop=droop*(.88+.36*lowWeight)*r(.88,1.16)
     const bSweep=sweep*(.62+.28*lowWeight)*r(.86,1.14)
-    const riseBias=mix(-.18,.18,crownT)+r(-.05,.05)
+    const riseBias=mix(-.18,.18,crownT)+r(-.17,.17)
     const latSway=r(-.13,.13)*woodLen
     const latFreq=r(1.1,1.6)
 
-    // Ensure bPath[1] clears the trunk wall + full 3.5*bR0 concave collar zone cleanly
-    // so collar rings never bunch up inside the trunk or kink at the exit!
+    // Leave room between the bole and the first elbow for a shoulder.
     const collarClear=Math.min(woodLen*.52,tRad+Math.max(.18,bR0*4.2))
     const u1=clamp(collarClear/Math.max(1e-4,woodLen),.18,.52)
     const bPath=[],bRad=[]
@@ -987,16 +807,19 @@ export function grow(species,variant,lod=0,env=null,helpers){
       bRad.push(Math.max(.0026,bR0*Math.pow(1-u*.92,.88)))
     }
 
-    const rec={idx,bt,hT,crownT,origin,tRad,az,dx,dz,sx,sz,len,woodLen,bR0,bDroop,bSweep,bPhase,bPath,bRad}
+    // Redistribute the turn over the last two spans. A hard angle on a
+    // long, laden branch reads as a snapped limb against the sky.
+    const before=bPath[1],after=bPath[3]
+    bPath[2].lerp(before.clone().lerp(after,.5),.31)
+    const rec={idx,side,hT,crownT,origin,tRad,dx,dz,sx,sz,len,bR0,bDroop,bSweep,bPhase,bPath,bRad}
     boughRecords.push(rec)
   }
 
-  // Pick the cleanest, unobstructed sunlit lower-mid collar by testing the ACTUAL
-  // camera frustum ray against EVERY other bough's 3D path (eliminating background twigs!)
+  // Prefer an exposed, sunlit collar and outer bough for inspection.
   if(lod===0){
     for(const rec of boughRecords){
       const {hT,origin,tRad,dx,dz,sx,sz,bR0,bPath}=rec
-      if(hT<crown+.03||hT>.44||bR0<.026)continue
+      if(hT<crown+.03||hT>Math.max(.44,crown+.13)||rec.side||bR0<.026)continue
       const sideSign=(sunDir.x*(-dz)+sunDir.z*dx)>=0?1:-1
       const camDir=point(sx*sideSign*.98+dx*.14,-.04,sz*sideSign*.98+dz*.14).normalize()
       const exitPt=plus(origin,point(dx,0,dz),tRad)
@@ -1007,7 +830,6 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const viewFwd=focus.clone().sub(eyePt).normalize()
       const camSun=camDir.dot(sunDir)
       const boughSun=dx*sunDir.x+dz*sunDir.z
-      // Penalize ANY point of ANY other bough that projects inside the 34 deg frustum!
       let clutter=0
       for(const other of boughRecords){
         if(other===rec)continue
@@ -1024,12 +846,9 @@ export function grow(species,variant,lod=0,env=null,helpers){
       if(score>heroCollarScore){heroCollarScore=score;heroCollarRecord=rec}
     }
 
-    // Pick the MOST PROTRUDING sunlit exterior lower-mid bough for Panel 5 (`bough-spray`):
-    // Because it sticks farthest out from the crown cone on the sunlit side, ZERO upper
-    // neighbor sprays hang in front of the elevated exterior camera!
     for(const rec of boughRecords){
       const {hT,dx,dz,len,bPath}=rec
-      if(hT<crown+.05||hT>.44||len<reach*.72)continue
+      if(hT<crown+.05||hT>Math.max(.44,crown+.18)||rec.side||len<reach*.63)continue
       const sunOuter=dx*sunDir.x+dz*sunDir.z
       const tip=bPath.at(-1)
       const tipR=Math.hypot(tip.x,tip.z)
@@ -1055,23 +874,26 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const maxConeClusters=lod===0?(isYoung?4:6):0
 
   for(const rec of boughRecords){
-    const {idx,hT,crownT,origin,tRad,dx,dz,sx,sz,len,woodLen,bR0,bDroop,bSweep,bPhase,bPath,bRad}=rec
+    const {idx,hT,crownT,origin,tRad,dx,dz,sx,sz,len,bR0,bDroop,bSweep,bPhase,bPath,bRad}=rec
+    // Nod is scaled by tree height. Use the actual woody lever length.
+    const brace=Math.min(.26,.41*len/H)
+    const arm=u=>brace*u
+    const sideArm=(at,u)=>arm(at)+.38*brace*u
+    const r=form.stream('lateral',idx)
     const isHeroCollar=rec===heroCollarRecord
     const isHeroSpray=rec===heroSprayRecord
-    const sidesHere=lod===0?(isHeroCollar?12:hT<.48?8:6):lod===1?5:3
+    const sidesHere=lod===0?(isHeroCollar?10:hT<.48?6:5):lod===1?4:3
 
-    const boughSock=growCollaredCedarBranch(helpers.barkTube,wood,bPath,bRad,sidesHere,strip,{
+    const boughSock=collaredBranch(helpers.barkTube,wood,bPath,bRad,sidesHere,strip,{
       pointed:true,aspect:2.1,
       color:u=>[mix(.84,1.02,u),mix(.80,.96,u),mix(.74,.90,u)],
-      wind:u=>helpers.windTuple(wProf,hT,u*.85,0,bPhase)
-    },{parent:lod<2?trunkSocket:null,detail:lod===0,support:lod===0&&len>1.55,report:lod<2?joints:null})
+      wind:u=>helpers.windTuple(wProf,hT,arm(u),0,bPhase)
+    },{parent:rec.side?leader.socket:trunkSocket,detail:lod===0,support:lod===0&&len>1.55,report:lod<2?joints:null})
 
-    // True side-profile sunlit camera for Panel 4 (`branch-collar`, bareWood)
     if(isHeroCollar){
       const exitPt=plus(origin,point(dx,0,dz),tRad)
       const bDir=bPath[1].clone().sub(bPath[0]).normalize()
       const sideSign=(sunDir.x*(-dz)+sunDir.z*dx)>=0?1:-1
-      // Crisp 82 deg sunlit side profile so trunk & concave collar fillet read cleanly!
       const camDir=point(sx*sideSign*.98+dx*.14,-.04,sz*sideSign*.98+dz*.14).normalize()
       const focus=plus(exitPt,bDir,bR0*1.9).addScaledVector(UP,-bR0*.22)
       const distCam=Math.max(.58,tRad*2.25+bR0*5.2)
@@ -1084,7 +906,11 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
 
     // Order-2 collared woody lateral sub-boughs on major lower/mid boughs (LOD 0)
-    const subBoughs=lod===0&&boughSock&&len>1.75?(isHeroSpray?2:len>3.4&&idx%2===0?2:idx%2===0?1:0):0
+    let subBoughs=0
+    if(lod===0&&boughSock&&len>1.75){
+      if(isHeroSpray)subBoughs=2
+      else if(idx%2===0)subBoughs=len>3.4&&(!ancient||idx%4===0)?2:1
+    }
     const coneTwigs=[]
     for(let sb=0;sb<subBoughs;sb++){
       const su=subBoughs===2?(sb===0?.36:.66):.50
@@ -1104,13 +930,12 @@ export function grow(species,variant,lod=0,env=null,helpers){
         sPath.push(point(sOrig.x+sdx*dist,Math.max(.35,sOrig.y+sag),sOrig.z+sdz*dist))
         sRad.push(Math.max(.0022,sR0*Math.pow(1-u*.86,.86)))
       }
-      growCollaredCedarBranch(helpers.barkTube,wood,sPath,sRad,subSides,strip,{
+      collaredBranch(helpers.barkTube,wood,sPath,sRad,subSides,strip,{
         pointed:true,aspect:2.0,
         color:u=>[mix(.86,1.02,u),mix(.82,.96,u),mix(.74,.90,u)],
-        wind:u=>helpers.windTuple(wProf,hT,clamp(su*.85+u*.15),0,bPhase)
+        wind:u=>helpers.windTuple(wProf,hT,sideArm(su,u),0,bPhase)
       },{parent:boughSock,detail:false,report:joints})
 
-      // Lush cascading braided scale sprays clothing this Order-2 sub-bough completely!
       const sNodes=2
       for(let k=0;k<=sNodes;k++){
         const term=k===sNodes
@@ -1130,76 +955,66 @@ export function grow(species,variant,lod=0,env=null,helpers){
           const roll=s2===0?r(-.15,.15):s2*r(.20,.50)
           const tile=s2===0?2:(u>.55?0:1)
           const ao=mix(.78,1.06,clamp(hT*.55+u*.45))
-          emitBraidedSpray(ap,dVec,roll,spLen,spWid,tile,hT,clamp(su*.85+u*.15),bPhase,ao,-spLen*r(.14,.22),isHeroSpray)
+          fan({base:ap,dir:dVec,roll,length:spLen,width:spWid,tile,
+            h:hT,weight:sideArm(su,u),phase:bPhase,light:ao,arc:-spLen*r(.14,.22),detail:isHeroSpray,pin:term})
         }
       }
-      coneTwigs.push({path:sPath,rad:sRad,hT,bNorm:su*.9,phase:bPhase})
+      coneTwigs.push({path:sPath,rad:sRad,hT,weight:u=>sideArm(su,u),phase:bPhase})
     }
 
-    // Layered cascading curtains of braided scale foliage along the primary bough!
-    const pairs=lod===0
-      ?Math.max(3,Math.round(len*1.60))
-      :lod===1
-        ?Math.max(2,Math.round(len*1.25))
-        :Math.max(2,Math.round(len*.95))
-
+    const pairs=Math.max(3,Math.round(Math.min(len,5)*1.48*form.density))
     let outerTipFocus=null,outerTipLen=0
     for(let k=0;k<=pairs;k++){
+      const r=form.stream('spray',idx,k)
       const terminal=k===pairs
-      const u=terminal?.97:(pairs===1?.50:mix(.16,.87,k/Math.max(1,pairs-1)))
+      if(lod===2&&!terminal&&k%2===1&&k!==pairs-1)continue
+      const u=terminal?.97:mix(.17,.87,(k+r(-.17,.17))/(pairs-1))
       const {p:anchorPt,tang}=samplePath(bPath,bRad,u)
       const sideVec=point(-tang.z,0,tang.x)
       if(sideVec.lengthSq()<1e-5)sideVec.set(1,0,0)
       sideVec.normalize()
 
-      // Crisp physically realistic braided spray fans at LOD 0 (0.34..1.32 m) and fuller
-      // silhouette-preserving fans at LOD 1 / LOD 2 so distant crowns stay lush & continuous!
-      const youngBoost=isYoung?1.16:1
-      const baseScale=(terminal?.46:lod===2?1.08:lod===1?.74:.48)*youngBoost
-      const sprayLen=clamp(len*baseScale*(1-.18*u)*r(.88,1.14),.34,lod===0?1.34:2.15)
-      const sprayWid=sprayLen*(lod===2?1.28:.92)
+      const baseScale=(terminal?.48:.55)*(isYoung?1.16:1)
+      const sprayLen=clamp(len*baseScale*(1-.18*u)*r(.88,1.14),.34,ancient?1.83:1.55)
+      const sprayWid=sprayLen*r(.92,1.13)
       const ao=mix(.74,1.08,clamp(hT*.45+u*.55))
 
       if(terminal){
-        // Multi-frond terminal bouquet enveloping the pointed bough tip completely
-        const termFan=lod===0?[
-          {yaw:0,pitch:.02,roll:0,lM:1.06,wM:.92,tile:0,back:.14},
+        const termFan=[
+          {yaw:0,pitch:.02,roll:0,lM:1.06,wM:.92,tile:0,back:.14,tip:true},
           {yaw:-.52,pitch:-.22,roll:-.26,lM:.94,wM:.88,tile:2,back:.22},
           {yaw:.52,pitch:-.22,roll:.26,lM:.94,wM:.88,tile:2,back:.22},
           {yaw:0,pitch:.14,roll:.05,lM:.86,wM:.84,tile:0,back:.26}
-        ]:lod===1?[
-          {yaw:0,pitch:.02,roll:0,lM:1.14,wM:1.02,tile:0,back:.10},
-          {yaw:-.50,pitch:-.18,roll:-.26,lM:.94,wM:.92,tile:2,back:.16},
-          {yaw:.50,pitch:-.18,roll:.26,lM:.94,wM:.92,tile:2,back:.16}
-        ]:[
-          {yaw:0,pitch:0,roll:0,lM:1.30,wM:1.25,tile:0,back:.12}
-        ]
+        ].slice(0,lod===0?4:lod===1?3:1)
         for(const tf of termFan){
           const dVec=tang.clone().multiplyScalar(Math.cos(tf.yaw))
             .addScaledVector(sideVec,Math.sin(tf.yaw))
             .addScaledVector(UP,tf.pitch)
             .normalize()
-          const startPt=plus(anchorPt,tang,-woodLen*tf.back*.30)
-          const fLen=sprayLen*tf.lM,fWid=sprayWid*tf.wM
-          emitBraidedSpray(startPt,dVec,tf.roll,fLen,fWid,tf.tile,hT,1,bPhase,ao*1.04,-fLen*.18,true)
+          const forward=tf.tip
+          const at=u-tf.back*.30
+          const station=forward?1:at
+          const base=samplePath(bPath,bRad,at).p
+          const startPt=forward?bPath.at(-1):base
+          const fLen=sprayLen*tf.lM-startPt.distanceTo(base),fWid=sprayWid*tf.wM
+          fan({base:startPt,dir:dVec,roll:tf.roll,length:fLen,width:fWid,tile:tf.tile,
+            h:hT,weight:arm(station),phase:bPhase,light:ao*1.04,arc:-fLen*.18,detail:isHeroSpray||tf.yaw===0,pin:true})
         }
         outerTipFocus=plus(anchorPt,tang,sprayLen*.34)
         outerTipLen=sprayLen
       }else{
-        // Both sides even at LOD 2 (2 tris per spray!) so distant 30-180m crowns stay full!
         const latSides=[-1,1]
         for(const sgn of latSides){
           const lowFloor=anchorPt.y<.85?.16:0
-          // Authentic graceful downward cascading drapery (never steep upturned V-fronds!)
-          const pitch=lowFloor+mix(-.46,-.16,crownT)+.12*u+r(-.09,.07)
+          const pitch=lowFloor+mix(-.63,-.26,crownT)+.12*u+r(-.19,.17)
           const dVec=tang.clone().multiplyScalar(.56)
             .addScaledVector(sideVec,sgn*.80)
             .addScaledVector(UP,pitch)
             .normalize()
-          const roll=sgn*r(.22,.52)
+          const roll=sgn*r(.22,.71)
           const tile=u>.58?0:(u<.30?3:1)
-          const pt=plus(anchorPt,sideVec,sgn*.005)
-          emitBraidedSpray(pt,dVec,roll,sprayLen,sprayWid,tile,hT,u,bPhase,ao,-sprayLen*r(.17,.25),isHeroSpray)
+          fan({base:anchorPt,dir:dVec,roll,length:sprayLen,width:sprayWid,tile,
+            h:hT,weight:arm(u),phase:bPhase,light:ao,arc:-sprayLen*r(.13,.31),detail:isHeroSpray,pin:u>.76})
         }
         // Upper crown cover shingle over mid/outer bough (hides brown woody spine from above!)
         if(lod===0&&(isHeroSpray||k%2===1)&&u>.28&&u<.92){
@@ -1208,8 +1023,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
             .addScaledVector(UP,.08+r(-.03,.05))
             .normalize()
           const topLen=sprayLen*.80,topWid=sprayWid*.84
-          emitBraidedSpray(plus(anchorPt,UP,bRad[Math.min(bRad.length-1,Math.round(u*boughSegs))]*.65),
-            topDir,r(-.14,.14),topLen,topWid,0,hT,u,bPhase,ao*1.06,-topLen*.15,isHeroSpray)
+          fan({base:plus(anchorPt,UP,bRad[Math.min(bRad.length-1,Math.round(u*boughSegs))]*.26),dir:topDir,roll:r(-.14,.14),length:topLen,width:topWid,tile:0,
+            h:hT,weight:arm(u),phase:bPhase,light:ao*1.06,arc:-topLen*.15,detail:isHeroSpray})
         }
       }
     }
@@ -1218,8 +1033,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
     const sunOuter=dx*sunDir.x+dz*sunDir.z
     if(lod===0&&!isHeroCollar&&(isHeroSpray||(coneClustersPlaced<maxConeClusters&&hT>.32&&hT<.78&&sunOuter>.05&&idx%6===0))){
       const host=isHeroSpray
-        ?{path:bPath,rad:bRad,hT,bNorm:.88,phase:bPhase}
-        :(coneTwigs[0]??{path:bPath,rad:bRad,hT,bNorm:.80,phase:bPhase})
+        ?{path:bPath,rad:bRad,hT,weight:arm,phase:bPhase}
+        :(coneTwigs[0]??{path:bPath,rad:bRad,hT,weight:arm,phase:bPhase})
       const nCones=isHeroSpray?4:3
       for(let ci=0;ci<nCones;ci++){
         const cu=isHeroSpray
@@ -1234,16 +1049,12 @@ export function grow(species,variant,lod=0,env=null,helpers){
           .addScaledVector(lat,(ci%2?1:-1)*.24)
           .normalize()
         const cLen=isHeroSpray?r(.028,.034):r(.018,.024)
-        const cWind=helpers.windTuple(wProf,host.hT,host.bNorm,.35,host.phase)
+        const cWind=helpers.windTuple(wProf,host.hT,host.weight(cu),0,host.phase)
         sculptCedarCone(helpers.barkTube,wood,cBase,cTwigR,cUp,cLen,cWind,ci*1.1+idx)
       }
       coneClustersPlaced++
     }
 
-    // Elevated sunlit EXTERIOR 3/4 camera for Panel 5 (`bough-spray`):
-    // Placed strictly OUTSIDE the outermost terminal spray tip looking gently inward & down
-    // across the sunlit braided golden-lime/emerald scale sprays, hidden tip, and subtle 3D
-    // rosebud cones against clean sky — zero foreground spray blocking or pixel zoom!
     if(isHeroSpray&&outerTipFocus){
       const outDir=point(dx,0,dz).normalize()
       const sideSign=(sunDir.x*(-dz)+sunDir.z*dx)>=0?1:-1
@@ -1264,39 +1075,38 @@ export function grow(species,variant,lod=0,env=null,helpers){
   }
 
   // -------------------------------------------------------------------------
-  // C. Lush Feathered Cedar Apex Spire (NO bare wooden leader or thin neck!)
+  // C. Terminal leader
   // -------------------------------------------------------------------------
-  const apexTiers=lod===0?8:lod===1?5:4
+  const apexTiers=8
   for(let st=0;st<apexTiers;st++){
+    const r=form.stream('plume',st)
     const f=st/Math.max(1,apexTiers-1)
     const hT=mix(.82,.995,f)
     const {p:ap}=trunkAt(hT)
-    const count=lod===0?(f>.80?4:5):lod===1?4:3
+    const count=f>.80?4:5
     for(let k=0;k<count;k++){
       const a=k*(TAU/count)+st*1.18+r(-.18,.18)
       const pitch=mix(.06,.98,Math.pow(f,1.2))
       const dir=point(Math.cos(a)*Math.cos(pitch),Math.sin(pitch),Math.sin(a)*Math.cos(pitch)).normalize()
-      const sl=clamp(reach*(.40-.22*f)*r(.90,1.12)*(lod===2?1.25:1),.26,1.35)
-      const sw=sl*(lod===2?1.15:.86)
+      const sl=clamp(reach*(.44-.26*f)*r(.90,1.12),.26,ancient?1.75:1.45)
+      const sw=sl*.92
       const tile=f>.50?0:2
-      emitBraidedSpray(plus(ap,point(Math.cos(a)*.006,0,Math.sin(a)*.006),1),
-        dir,r(-.16,.16),sl,sw,tile,hT,.65,trunkPhase,mix(.95,1.08,f),-sl*.09,false)
+      fan({base:ap,dir,roll:r(-.16,.16),length:sl,width:sw,tile,
+        h:hT,phase:trunkPhase,light:mix(.95,1.08,f),arc:-sl*.09})
     }
   }
   const apexTop=trunkAt(1).p
-  for(let k=0;k<(lod===0?3:2);k++){
-    const a=k*(TAU/(lod===0?3:2))+.4
+  for(let k=0;k<3;k++){
+    const a=k*(TAU/3)+.4
     const dir=point(Math.cos(a)*.22,.97,Math.sin(a)*.22).normalize()
     const sl=clamp(reach*.14,.22,.50)
-    emitBraidedSpray(plus(apexTop,UP,-.04),dir,0,sl,sl*.76,0,1,.8,trunkPhase,1.08,-sl*.06,false)
+    fan({base:plus(apexTop,UP,-.04),dir,roll:0,length:sl,width:sl*.76,tile:0,
+      h:1,phase:trunkPhase,light:1.08,arc:-sl*.06})
   }
 
   // -------------------------------------------------------------------------
-  // D. Three Targeted `model.tags.inspect` Close-Up Cameras (Panels 3..5)
-  // -------------------------------------------------------------------------
-  // Panel 3: `root-flare` (bareWood: true) — full sweeping fluted buttressed base meeting y = 0
-  // Choose the cleanest sunlit azimuth with zero low drooping bough crossing the foreground!
-  const rootSpan=Math.max(.56,R*4.8)
+  // D. Inspection cameras
+  const rootSpan=Math.max(.56,R*(ancient?6.3:5.35))
   const rootFocus=point(0,Math.max(.18,R*1.18),0)
   let bestRootCamDir=point(.72,.22,.66).normalize(),bestRootScore=-Infinity
   for(const az of [.32,.58,.82,1.06,1.28]){
@@ -1336,10 +1146,19 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }])
   ]
 
+  if(stubCamera)inspect.push(stubCamera)
+  if(leader){
+    const p=leader.at(leader.start+.033).p
+    const side=point(-Math.sin(leader.az),0,Math.cos(leader.az))
+    inspect.push({name:'second-leader',point:p.toArray(),eye:plus(p,side,leader.span*1.69).toArray(),
+      width:leader.span*1.2,fov:38,bareWood:true})
+  }
   model.tags={
     species:species.id,archetype:'conifer',variant,lod,
+    growth:{role:form.role,radius:R,boughs:boughRecords.length,leaders:leader?2:1,stubs:snags,
+      ...(leader?{secondHeight:leader.peak*H}:{})},
     ...(lod<2&&joints.shoots?{junctions:joints}:{}),
-    inspect,
+    inspect,supports,
     animation:{wind:wProf,touchRadius:0,height:H,reach}
   }
   return model

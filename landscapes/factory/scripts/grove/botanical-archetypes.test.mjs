@@ -26,10 +26,10 @@ test('species registry covers all PNW biome niches, 9 world biomes, and enforces
   assert.equal(ARCHETYPES.length,10,'Covers 10 universal plant archetypes')
   const all=listSpecies({biome:'temperate'})
   assert.equal(all.length,13)
-  assert.equal(listSpecies({layer:'tree'}).length,3)
-  assert.equal(listSpecies({layer:'shrub'}).length,3)
-  assert.equal(listSpecies({archetype:'fern'}).length,2)
-  assert.equal(listSpecies({archetype:'forb'}).length,3)
+  assert.equal(listSpecies({biome:'temperate',layer:'tree'}).length,3)
+  assert.equal(listSpecies({biome:'temperate',layer:'shrub'}).length,3)
+  assert.equal(listSpecies({biome:'temperate',archetype:'fern'}).length,2)
+  assert.equal(listSpecies({biome:'temperate',archetype:'forb'}).length,3)
 
   const waterline={dy:.4,slope:.18,moisture:.88,sun:.78,shade:.22,clearance:1.4}
   const deepDuff={dy:3.5,slope:.22,moisture:.72,sun:.20,shade:.82,clearance:1.8}
@@ -37,10 +37,10 @@ test('species registry covers all PNW biome niches, 9 world biomes, and enforces
   assert(suitability(SPECIES.trillium,deepDuff)>suitability(SPECIES.dogwood,deepDuff))
   assert.equal(suitability(SPECIES.cedar,{...deepDuff,clearance:.5}),0,'Respects trail clearance')
 
-  const full=planPalette(Object.keys(SPECIES),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300})
+  const full=planPalette(all.map(s=>s.id),{remainingMeshMiB:12,remainingMetalTextureMiB:12,remainingChromeTextureMiB:44,maxNewDraws:300})
   assert.equal(full.withinBudget,true)
   assert.equal(full.admitted.length,13)
-  const expectedAtlases=[...new Set(Object.values(SPECIES).flatMap(s=>s.atlas))].sort()
+  const expectedAtlases=[...new Set(all.flatMap(s=>s.atlas))].sort()
   assert.deepEqual(full.atlases.sort(),expectedAtlases)
 
   const tight=planPalette(['cedar','alder','salmonberry','ladyfern','trillium','polypore'],{
@@ -88,11 +88,11 @@ test('PNW botanical PBR atlases compile cleanly with 2048x1024 bark, dogwood cym
   }
 })
 
-test('all 13 botanical species pass topology, bearing, collared junctions, continuity, inspect tags & gltf-validator',async()=>{
+test('all registered botanical species pass topology, bearing, collared junctions, continuity, inspect tags & gltf-validator',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'pnw-gltf-'))
   try{
     await compilePnwAtlases(dir,Object.keys(ATLAS_GROUPS))
-    const {traceLeafAtlas}=await import('./in-situ.mjs')
+    const {traceBlades}=await import('./blade-fit.mjs')
     const traced=new Map()
     for(const sp of Object.values(SPECIES)){
       const primary=ATLAS_GROUPS[sp.atlas?.[0]]
@@ -100,16 +100,17 @@ test('all 13 botanical species pass topology, bearing, collared junctions, conti
       const grid=primary.traceGrid??2
       const key=`${primary.file}:${grid}`
       if(!traced.has(key)){
-        const forms=await traceLeafAtlas(join(dir,primary.file),grid)
+        const shape=await traceBlades(join(dir,primary.file),grid)
+        const forms=shape.leafForms
         assert.equal(forms.length,grid*grid,`${primary.file} traced forms`)
-        traced.set(key,forms)
+        traced.set(key,shape)
       }
     }
     const doc=new Document()
     for(const [id,sp] of Object.entries(SPECIES)){
       const primary=ATLAS_GROUPS[sp.atlas?.[0]]
       const key=primary&&(primary.traceGrid||sp.compound==='trifoliate')?`${primary.file}:${primary.traceGrid??2}`:null
-      const env=key&&traced.has(key)?{leafForms:traced.get(key)}:null
+      const env=traced.get(key)??null
       let prevTri=Infinity,prevBytes=Infinity
       for(const lod of [0,1,2]){
         const model=growSpecies(id,0,lod,env)
@@ -294,7 +295,8 @@ test('in-situ nurse flora gates per species atlas and continues past oversized c
 })
 
 test('per-species modules and verify-species gate validate salmonberry end-to-end',async()=>{
-  assert.equal(SPECIES_MODULES.length,13,'Every built-in PNW species owns its own module')
+  assert.deepEqual(SPECIES_MODULES.map(m=>m.spec.id).sort(),Object.keys(SPECIES).sort(),
+    'Every built-in species owns exactly one module')
   const out=mkdtempSync(join(tmpdir(),'verify-salmon-'))
   try{
     const res=await verifySpecies('salmonberry',{outDir:out,panelSize:256})
@@ -333,11 +335,15 @@ test('thrum-assets publisher writes ready-to-use kit and loader caches with auto
     assert.equal(hit.byVariant.get(0).length,3)
 
     const stored=exportedKit(assetDir,'salmonberry')
-    for(const levels of hit.byVariant.values())for(const model of levels){
+    const direct=loadPrebuiltSpecies('salmonberry',[0,1,2],null,{assetsRoot:root,buffersOnly:true})
+    assert.equal(direct.byVariant.size,3)
+    for(const cache of [hit,direct])for(const levels of cache.byVariant.values())for(const model of levels){
       const original=stored[model.name]
       assert.deepEqual(model.tags,original.tags)
       for(const [i,surface] of model.parts().entries()){
         const {indices,attributes}=surface.buffers(),before=original.parts[i]
+        assert.deepEqual(surface.p,cache===direct?attributes.POSITION:Array.from(attributes.POSITION))
+        if(cache===direct)assert.equal(surface.buffers().indices,indices)
         assert.deepEqual(indices,before.indices)
         for(const [k,value] of Object.entries(attributes))
           assert.deepEqual(value,before.attributes[k],model.name+' '+k)
@@ -356,6 +362,7 @@ test('thrum-assets publisher writes ready-to-use kit and loader caches with auto
     assert.equal(loadPrebuiltSpecies('salmonberry',[0],cacheOut,{assetsRoot:root}),null)
     writeFileSync(receipt,JSON.stringify(manifest))
     writeFileSync(join(assetDir,'salmonberry.bin'),'tampered')
+    assert.equal(loadPrebuiltSpecies('salmonberry',[0],null,{assetsRoot:root,buffersOnly:true}),null)
     assert.equal(loadPrebuiltSpecies('salmonberry',[0,1,2],cacheOut,{assetsRoot:root}),null)
   }finally{
     rmSync(root,{recursive:true,force:true})

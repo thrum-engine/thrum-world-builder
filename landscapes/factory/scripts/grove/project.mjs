@@ -93,7 +93,7 @@ export function toolchain(){
   try{playwright=!!createRequire(import.meta.url).resolve(process.env.PLAYWRIGHT_PATH||'playwright')}catch{}
   const client=join(repo,'factory/scripts/nano_banana/generate.py')
   return {node:process.version,godot:executable(process.env.GODOT_BIN,'godot','godot4','/Applications/Godot.app/Contents/MacOS/Godot'),
-    thrumRoot:process.env.THRUM_ROOT&&existsSync(join(process.env.THRUM_ROOT,'crates/thrum-app/Cargo.toml'))?resolve(process.env.THRUM_ROOT):null,
+    thrum:executable(process.env.THRUM_BIN,'thrum'),
     cargo:executable(process.env.CARGO,'cargo'),wasmBindgen:executable('wasm-bindgen'),
     thrumCook:executable(process.env.THRUM_COOK,'thrum-cook'),blender:executable(process.env.BLENDER_BIN,'blender','/Applications/Blender.app/Contents/MacOS/Blender'),
     ffmpeg:executable('ffmpeg'),ffprobe:executable('ffprobe'),playwright,
@@ -121,19 +121,26 @@ export function init(root,target,example='both'){
   const context=host(root),engine=target??(context.engines.length===1?context.engines[0]:null)
   assert(['godot','thrum','preview'].includes(engine),'Set the target to godot, thrum or preview')
   assert(engine==='preview'||!context.engines.length||context.engines.includes(engine),'Target differs from this game')
+  const gorge=example==='gorge'
+  assert(!gorge||engine==='thrum','The flood study requires the public Thrum SDK')
   const ids=selectStarters(example)
-  const profile=json(join(templates,'grove.json'))
+  const flood=join(repo,'factory/examples/flood')
+  const profile=json(join(gorge?flood:templates,'grove.json'))
   profile.game=context.name
   profile.engine=engine
-  profile.worlds=Object.fromEntries(ids.map(id=>[id,'world/grove/'+starters[id].file+'.json']))
-  if(ids.some(id=>starters[id].local))
+  if(!gorge)profile.worlds=Object.fromEntries(ids.map(id=>[id,'world/grove/'+starters[id].file+'.json']))
+  if(gorge)profile.intent='Explore how channel erosion and flash floods affect the transport route, banks and store.'
+  else if(ids.some(id=>starters[id].local))
     profile.intent='Free first-person exploration on foot, with close views along trails and at camp.'
   if(engine==='godot'){
     profile.delivery.devices={desktop:profile.delivery.devices.mac}
     profile.delivery.textureFormat='bc7'
   }
   const pairs=[]
-  for(const id of ids)for(const {to,from,source,optional} of starterFiles(id,[engine])){
+  if(gorge)for(const path of ['world/stand.json','world/river.json','world/production.json']){
+    pairs.push([path,readFileSync(join(flood,path))])
+  }
+  else for(const id of ids)for(const {to,from,source,optional} of starterFiles(id,[engine])){
     const file=source?join(sources,sourceIndex([source])[source].file):join(templates,from)
     if(optional&&!existsSync(file))continue
     pairs.push([to,readFileSync(file)])

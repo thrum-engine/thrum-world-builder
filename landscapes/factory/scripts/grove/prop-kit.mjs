@@ -8,7 +8,7 @@ import {fileHash,json,publish,sha,sources,stamp} from './files.mjs'
 import {local,once} from './project.mjs'
 import {defaultAssetsRoot} from './thrum-assets.mjs'
 import {extensionName} from './game-data.mjs'
-import {kitFiles,kitFingerprint} from './kit-library.mjs'
+import {kitFiles,kitFingerprint,supportedIndex,supportedKit} from './kit-library.mjs'
 import {propLevel} from './prop-level.mjs'
 import {propPlan,trailProps} from './props/index.mjs'
 import {checkPropCoverage,propSource} from './props/stock.mjs'
@@ -17,19 +17,20 @@ import {requireValue} from './problems.mjs'
 function stockKit(root,id){
   const prefix='assets/props/'+id,dir=local(root,prefix)
   const index=json(local(root,'index.json'))
-  assert(index.schema===1&&index.license==='MIT')
+  assert(supportedIndex(index))
   const rows=index.assets.filter(r=>r.path===prefix)
   assert.equal(rows.length,1)
   const [row]=rows,m=json(local(dir,'manifest.json'))
   const {kind,biome,files,lods,materials,generator,rights}=m
   assert(row.license==='MIT'&&row.kind===kind&&row.biome===biome&&row.id===id&&
     row.gltf===prefix+'/'+id+'.gltf'&&row.preview===prefix+'/preview.png'&&row.fingerprint===m.fingerprint)
-  assert(m.schema===1&&m.license==='MIT'&&kind==='prop'&&m.id===id&&biome==='props'&&
+  assert(supportedKit(m)&&m.license==='MIT'&&kind==='prop'&&m.id===id&&biome==='props'&&
     m.label===trailProps[id].label&&m.units==='metres'&&m.up==='+Y')
   assert.deepEqual({generator,stock:rights.stock},propSource(id))
   checkPropCoverage(id,m.continuity)
   const mesh={biome,lods,materials,generator,continuity:m.continuity}
   assert.equal(m.fingerprint,kitFingerprint(kind,id,rights,mesh,files))
+  if(index.schema===2)assert.equal(row.manifestSHA256,fileHash(local(dir,'manifest.json')))
   assert.deepEqual(kitFiles(dir),files)
   function read(name){
     assert(Object.hasOwn(files,name),'Missing kit file '+name)

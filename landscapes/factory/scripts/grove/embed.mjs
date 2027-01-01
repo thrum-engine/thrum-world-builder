@@ -118,7 +118,11 @@ export function embed(spec,world,kit,sites,coarse,core,context){
         }
       }
       const substrate=mix(mix(terrain,silt,shore),path,verge)+cut
-      const weight=spec.ground.locked?0:fade*(1-(layout?.cover(x,z,1/k).level??0))*(.41+.59*water)*(.38+.62*ramp(-.015,.145,Math.abs(y)))
+      // Preserve every triangle under a graded street through the final
+      // terrain pass. Wheel wear remains visible in the material channels.
+      const deck=spec.settlementReport&&layout?.deckHit?.({x,z,radius:Math.SQRT2/k})
+      const street=deck?0:route&&spec.settlementReport?ramp(Math.SQRT2/k,Math.max(1,route.path.shoulder),route.edge):1
+      const weight=spec.ground.locked?0:street*fade*(1-(layout?.cover(x,z,1/k).level??0))*(.41+.59*water)*(.38+.62*ramp(-.015,.145,Math.abs(y)))
       rockBed[o]=original+(substrate+bankShape*(1-.89*print))*weight
       // Thin the younger mantle on the exposed core of an outcrop.
       const surface=clamp(bankShape+humus[o]*(1-.86*drift[o]),-.092,.36)

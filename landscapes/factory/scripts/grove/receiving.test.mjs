@@ -13,15 +13,16 @@ function host(t,dependency){
   return root
 }
 test('detect outside consumers, including a renamed dependency, without executing the receiving game',t=>{
-  for(const entry of ['thrum-app = { path = "../engine/crates/thrum-app" }',
-    'sky={package="thrum-app",version="0.1"}','thrum-engine.workspace = true','[dependencies.thrum-engine]'])
+  for(const entry of ['thrum-engine = { path = "../engine/crates/thrum-engine" }',
+    'sky={package="thrum-engine",version="0.1"}','thrum-engine.workspace = true','[dependencies.thrum-engine]'])
     assert.deepEqual(detect(host(t,entry)),['thrum'])
+  assert.deepEqual(detect(host(t,'thrum-app="0.1"')),[])
   assert.deepEqual(detect(host(t,'# thrum-engine = { path = "other" }')),[])
 })
 const worlds=['river-bend','cinder','canyon','alpine']
-test('newly installed worlds each get their own playable Thrum recipe',t=>{
+test('Thrum installation supplies world inputs without private playback settings',t=>{
   for(const target of ['both','all',...worlds]){
-    const root=host(t,'thrum-app="0.1"')
+    const root=host(t,'thrum-engine="0.1"')
     const file=join(root,'Cargo.toml'),before=fileHash(file)
     const result=init(root,undefined,target)
     const expected=target==='both'?worlds.slice(0,2):target==='all'?worlds:[target]
@@ -40,10 +41,8 @@ test('newly installed worlds each get their own playable Thrum recipe',t=>{
     for(const id of worlds){
       const path=join(root,'world',id+'.thrum.json')
       assert(!existsSync(join(root,'world',id+'.godot.json')))
-      if(!expected.includes(id)){assert(!existsSync(path));continue}
-      const {opening,projection,visit,browser}=json(path)
-      assert(opening&&visit.length>0&&browser&&projection.scatter.grass>0)
-      assert.equal(json(join(root,result.worlds[id])).id,id)
+      assert(!existsSync(path))
+      if(expected.includes(id))assert.equal(json(join(root,result.worlds[id])).id,id)
     }
     for(const id of ['canyon','alpine'])for(const file of ['biomes/'+id+'.json','grove/'+id+'.layout.json'])
       assert.equal(existsSync(join(root,'world',file)),expected.includes(id))
@@ -71,12 +70,12 @@ test('the default stays the original pair and a conflict in the last local depen
 })
 test('a project-owned biome prevents initialisation without partially installing another',t=>{
   const root=host(t,'thrum-engine="0.1"')
-  mkdirSync(join(root,'world'))
-  const path=join(root,'world/cinder.thrum.json')
+  mkdirSync(join(root,'world/grove'),{recursive:true})
+  const path=join(root,'world/grove/cinder.json')
   writeFileSync(path,'{}')
   assert.throws(()=>init(root),/already exists/)
   assert.equal(readFileSync(path,'utf8'),'{}')
-  assert(!existsSync(join(root,'world/river-bend.thrum.json')))
+  assert(!existsSync(join(root,'world/grove/stand.json')))
   assert(!existsSync(join(root,'grove.json')))
 })
 

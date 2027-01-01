@@ -1,0 +1,36 @@
+{
+  "soils": {
+    "base": "grass",
+    "layers": [
+      {
+        "soil": "tidal-peat",
+        "map": "wetland",
+        "repeats": 2.5
+      },
+      {
+        "soil": "sand",
+        "map": "alluvium",
+        "repeats": 2.4
+      },
+      {
+        "soil": "gravel",
+        "map": "scour",
+        "repeats": 2.7
+      },
+      {
+        "soil": "rock",
+        "steep": [
+          32,
+          46
+        ]
+      },
+      {
+        "soil": "tidal-peat",
+        "map": "paving",
+        "repeats": 2.5
+      }
+    ]
+  },
+  "sound": "mangrove",
+  "town": "ferry-port"
+}

@@ -1,0 +1,11 @@
+
+fn wind_sites(
+    rows: Vec<(&'static str, Transform3d)>,
+    shares: thrum::DataAsset,
+) -> impl Iterator<Item = (&'static str, Transform3d, u8)> {
+    let bytes = shares.bytes();
+    assert_eq!(rows.len(), bytes.len(), "one wind measurement per plant");
+    rows.into_iter()
+        .zip(bytes.iter().copied())
+        .map(|((name, at), share)| (name, at, share))
+}

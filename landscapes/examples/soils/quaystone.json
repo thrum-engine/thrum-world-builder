@@ -1,0 +1,13 @@
+{
+  "id": "quaystone",
+  "label": "Weathered harbour setts",
+  "biome": "urban",
+  "profile": "courses",
+  "seed": 13725,
+  "repeat_m": 2.5,
+  "tint": [1.12, 1.06, 0.96],
+  "rows": 16,
+  "joint_mm": 8,
+  "wear": 0.76,
+  "damp": 0.32
+}

@@ -14,6 +14,7 @@ const files={
   '/scripts/world/habitat.mjs':join(tools,'../world/habitat.mjs'),'/scripts/world/terrain.mjs':join(tools,'../world/terrain.mjs'),
   '/scripts/world/deck.mjs':join(tools,'../world/deck.mjs'),
   '/stream.mjs':join(tools,'stream.mjs'),'/pages.mjs':join(tools,'pages.mjs'),
+  '/plant-lod.mjs':join(tools,'plant-lod.mjs'),
   '/grove/math.mjs':join(tools,'math.mjs'),'/grove/mesh.mjs':join(tools,'mesh.mjs'),
   '/grove/cone.mjs':join(tools,'cone.mjs'),'/grove/buttress.mjs':join(tools,'buttress.mjs'),'/grove/wood.mjs':join(tools,'wood.mjs'),'/world/terrain.mjs':join(tools,'../world/terrain.mjs')
 }

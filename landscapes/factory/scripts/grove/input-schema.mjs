@@ -3,29 +3,22 @@
 import {join} from 'node:path'
 import {existsSync} from 'node:fs'
 import {json,family} from './files.mjs'
+import {erosion,hydrology,weatherHistory,waterStage} from './forces-schema.mjs'
 import {templates} from './project.mjs'
+import {kitSearchSchema} from './kit-search.mjs'
+import {designSchema} from './planning/schema.mjs'
+import {briefSchema} from './sdk/brief.mjs'
+import {visitsSchema} from './sdk/visit-schema.mjs'
+import {settleSchema} from './settle.mjs'
+import {castSchema} from './sdk/cast-schema.mjs'
+import {productionSchema} from './sdk/schema.mjs'
 import {blueprintSchema} from './blueprint-schema.mjs'
 import {groundRoles} from './layers.mjs'
 import {familyLimitNames} from './production.mjs'
 
-const number={type:'number'},bool={type:'boolean'},integer={type:'integer'},text={type:'string',minLength:1}
-const positive={...number,exclusiveMinimum:0},natural={...integer,minimum:0},count={...integer,minimum:1}
-const nonnegative={...number,minimum:0},range=(minimum,maximum)=>({type:'number',minimum,maximum})
-const id={...text,pattern:'^[a-z][a-z0-9-]{0,62}$'},longId={...text,pattern:'^[a-z][a-z0-9-]{1,63}$'}
-const hash={...text,pattern:'^[a-f0-9]{64}$'}
-const map=(values,keys=id)=>({type:'object',propertyNames:keys,additionalProperties:values})
-const list=(items,minItems=0)=>({type:'array',items,minItems})
-const tuple=(n,s=number)=>({...list(s,n),maxItems:n})
-const record=(...items)=>({type:'array',items,minItems:items.length,maxItems:items.length})
-const oneOf=(...choices)=>({oneOf:choices})
-const maybe=s=>oneOf(s,{type:'null'})
-const object=(properties={},required=[],additionalProperties=false)=>({type:'object',properties,required,additionalProperties})
-const fields=(...names)=>object(Object.fromEntries(names.map(k=>[k,{}])),names,true)
-const either=(a,b)=>oneOf(fields(a),fields(b))
-const sample=(title,schema,...examples)=>({$schema:'http://json-schema.org/draft-07/schema#',title,...schema,examples})
-const choice=(...values)=>({enum:values})
-const meters={...tuple(2),description:'[x, z] in metres, north toward negative z.'}
-const points=list(meters,2)
+import {number,bool,integer,text,positive,natural,count,nonnegative,range,
+  id,longId,hash,map,list,tuple,record,oneOf,maybe,object,fields,either,sample,choice,meters,points} from './schema-types.mjs'
+
 const camera=object({name:text,x:number,z:number,yaw:number,pitch:number,height:positive},['name','x','z','yaw','pitch','height'],true)
 const glb={...text,pattern:'\\.[gG][lL][bB]$'},modules=oneOf(glb,list(glb,1))
 const featureId={...id,not:{const:'trail'}}
@@ -87,7 +80,8 @@ const material=object({source:oneOf(id,source),crop:record(pixel,pixel,{...pixel
   tint:tuple(3,range(.1,3)),roughness:range(.05,1)},['source'])
 material.not=object({source:fields('orm'),roughness:{}},['source','roughness'],true)
 const layers=map(maybe(oneOf(id,material)),choice(...groundRoles))
-const biome=object({id,label:text,canopy:maybe(id),climate,understory:map(variants),density:map(nonnegative),paletteBudget,layers})
+const inundation=map(object({period:tuple(2,range(0,1)),clearance:tuple(2,range(0,1)),scour:positive},['period']))
+const biome=object({id,label:text,canopy:maybe(id),climate,understory:map(variants),density:map(nonnegative),paletteBudget,layers,inundation})
 const controls=object({seed:integer,forms:map(object({rings:{...count,maximum:80},lean:{...number,exclusiveMinimum:-1,exclusiveMaximum:1},
   crown:range(0,.98),gaps:range(0,1),sun:range(0,1)},[],{...number,exclusiveMinimum:.01,maximum:120}))})
 const thresholds=names=>Object.fromEntries(names.map(k=>[k,nonnegative]))
@@ -147,12 +141,51 @@ const strata=object({
   talus:object({passes:{...natural,maximum:96},resistance:range(0,2),runoff:range(0,2)},[],true)
 },[],true)
 
+const channel=object({width:positive,depth:positive,fall:nonnegative,course:list(tuple(2),2)})
+const catchment=object({areaKm2:range(.001,5000),rainMm:range(0,2000),hours:range(.25,8760),
+  runoff:range(0,1),baseM3s:range(0,5000)},['areaKm2','rainMm','hours','runoff'])
+const estuary=object({sea:{...waterStage,description:'Absolute water elevation at the +Z outlet in metres.'},
+  flow:{...range(0,5000),description:'Steady upstream inflow in cubic metres per second.'},catchment,
+  roughness:{...range(.01,.20),default:.04,description:'Manning roughness for a wide, shallow channel.'}},['sea'])
+estuary.oneOf=[fields('flow'),fields('catchment')]
+const floodCase=object({id,name:text,after:id,erosion,hydrology,weatherHistory,estuary,terrain:object({river:channel,transects})},['id'])
+floodCase.dependencies={after:{not:{anyOf:[fields('erosion'),fields('terrain')]}}}
+const berth=object({at:meters,draft:positive,margin:nonnegative},['at','draft'])
+export const dryWalkSchema=sample('Walk a published SDK site at a fixed water stage',
+  object({schema:{const:1},id,points:{...list(oneOf(meters,text),2),maxItems:256},
+    stage:choice('low','mean','high','surge'),freeboard:range(0,100),
+    avoid:{...map(positive),maxProperties:64}},['schema','id','points']),
+  {schema:1,id:'refuge',points:['start',[14,11],[13.52,-4.55],[14,-5.7],'ferry-door0'],stage:'surge',freeboard:.10})
+export const floodSchema=sample('Independent or cumulative flood studies on one registered site',
+  object({schema:{const:1},cases:{...list(floodCase,2),maxItems:8},points:{...map(meters),maxProperties:32},
+    berths:{...map(berth),maxProperties:16}},['schema','cases']),
+  {schema:1,cases:[{id:'survey',hydrology:{kind:'river',events:0}},
+    {id:'freshet',after:'survey',hydrology:{events:3}},{id:'flash',after:'freshet',hydrology:{events:1,surge:3.4}}],
+    points:{landing:[4,0]},berths:{moor:{at:[0,0],draft:.32,margin:.1}}})
+const terrainFields=['height','shore','flow','wetness','sediment_depth','talus','bedrock_exposure','slope','insolation',
+  'wet_fraction','connected','high_water','surge_water','flood_threshold','drift','scour','accretion']
+const surveyRanges={...object({...Object.fromEntries(terrainFields.map(k=>[k,tuple(2)])),
+  limit:{...count,maximum:32},spacing:range(0,4096)}),anyOf:terrainFields.map(k=>fields(k))}
+const streetId={...featureId,maxLength:41}
+const frontage=object({id:streetId,side:choice('left','right','both'),from:nonnegative,to:positive,
+  frontage:range(5,80),depth:range(4,96),setback:range(2,32),porch:nonnegative,
+  footprint:record(range(1.51,48),range(.5,48)),maxCut:range(0,96),variation:range(0,.25),
+  kit:oneOf(streetId,list(streetId,1)),omit:list(text)})
+const street=object({id:streetId,kind:choice('road','footpath'),points:{...points,maxItems:1024},width:range(1.2,32),
+  speed:{...range(.1,80),description:'Design speed in metres per second.'},maxGrade:range(.005,1),
+  deck:object({asset:modules,support,guard,tread:range(.15,4),boardGap:oneOf({const:0},range(.001,.012))},['asset','support']),
+  switchbacks:bool,shoulder:range(1,16),lots:oneOf(frontage,list(frontage,1))},['id','points'])
+street.dependencies={deck:{...object({kind:{const:'footpath'},width:range(1.2,12)},['kind'],true),not:fields('lots')}}
+street.if={not:object({kind:{const:'footpath'}},['kind'],true)}
+street.then=object({width:range(3,32),maxGrade:range(.005,.125)},[],true)
+const settlement=object({streets:{...list(street,1),maxItems:128}},['streets'])
+
 // Host adapters have extra fields. Keep the extensible top level open
 // and describe the closed records consumed by the procedural generator.
 const world={...object({id:longId,name:text,seed:integer,terrain:text,surface:object({file:text,sha256:hash,detail:bool},['file']),
-  biome:id,canopy:maybe(id),canopyBrief:text,variants,growth:controls,understory:map(maybe(variants)),strata,
+  biome:id,canopy:maybe(id),canopyBrief:text,variants,growth:controls,understory:map(maybe(variants)),strata,erosion,hydrology,weatherHistory,settlement,
   forest:object({density:nonnegative,maturity:range(0,1),spacing:positive},['density','spacing'],true),
-  floor:object({density:map(maybe(nonnegative)),sediment:text},[],true),patch:tuple(4),walk:maybe(tuple(2)),
+  floor:object({density:map(maybe(nonnegative)),sediment:text,inundation},[],true),patch:tuple(4),walk:maybe(tuple(2)),
   marks:list(camera),ground:object({resolution:choice(2,4,8),cell:count,drift:nonnegative,outcrops:nonnegative,
     sweep:nonnegative,wrack:nonnegative,relief:nonnegative,weathering:nonnegative},[],true),sky:object({},[],true),
   zones:list(zone),paletteBudget,familyBudgets,climate,materials:object({layers,needles:bool},[],true),trial:text},
@@ -216,6 +249,27 @@ export function inputSchemas(){
     atlasGroups:sample('Optional atlasGroups export keyed by atlas ID',atlasGroups,{}),
     prop:sample('Optional GLB inspection settings',prop,{label:'Lookout',front:'-z',closed:true}),
     blueprint:blueprintSchema,
+    worldBrief:briefSchema,design:designSchema,
+    kitSearch:kitSearchSchema,
+    production:productionSchema,
+    flood:floodSchema,
+    drywalk:dryWalkSchema,
+    cast:castSchema,
+    settle:settleSchema,
+    visits:visitsSchema,
+    erosion:sample('Physical weathering before layout grading',erosion,{passes:3,rain:1.2,coast:.25,
+      floodplain:{width:33,relief:.32,braids:3,depth:.63}},{passes:6,rain:.2,repose:30,wind:2,bearing:65}),
+    weatherHistory:sample('Past wind, shelter and recovery',weatherHistory,
+      {gust:[16,-6],years:1.5,recover:12,stage:'surge',roof:5.4}),
+    hydrology:sample('Connected tides and flash floods before grading',hydrology,
+      {kind:'coast',low:-.5,mean:0,high:.62,surge:1.55,period:240,freeboard:.38},
+      {kind:'river',low:-.2,mean:0,high:.75,surge:2.25,period:900,events:5}),
+    settlement:sample('Graded streets and numbered frontages',settlement,{streets:[
+      {id:'quay',width:5.8,speed:6,points:[[-15,45],[-19,7],[-12,-37]],
+        lots:{side:'right',frontage:11,depth:13,footprint:[6.4,5.6],kit:['shop','house'],omit:['quay/R02']}},
+      {id:'steps',kind:'footpath',points:[[-19,7],[20,12]]}]}),
+    surveyRanges:sample('Closed ranges on the one-metre terrain survey',surveyRanges,
+      {shore:[.12,1.1],slope:[0,.12],wetness:[.6,1],limit:4,spacing:6}),
     error:sample('Command failure on stderr',problem,{code:'PATH_GRADE',path:'paths/spur',actual:.31,limit:.25,
       at:[12,15],unit:'rise/run',suggestion:'Lengthen the climb with a switchback.',message:'The game checks failed for ridge.'})
   }

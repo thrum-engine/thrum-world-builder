@@ -5,7 +5,7 @@
 // continuity, and multi-angle close-up visual standards.
 //
 // Usage:
-//   node factory/scripts/grove/verify-species.mjs <species-id> [--out DIR] [--max-detached 0.04]
+//   node factory/scripts/grove/verify-species.mjs <species-id> [--out DIR] [--performance] [--max-detached 0.04]
 import assert from 'node:assert/strict'
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {basename,join,resolve} from 'node:path'
@@ -14,8 +14,8 @@ import {tmpdir} from 'node:os'
 import {parseArgs} from 'node:util'
 import {SPECIES,ATLAS_GROUPS} from './species-registry.mjs'
 import {compilePnwAtlases} from './botanical-atlas.mjs'
-import {growSpecies} from './archetypes.mjs'
-import {traceLeafAtlas} from './in-situ.mjs'
+import {growLevels} from './archetypes.mjs'
+import {traceBlades} from './blade-fit.mjs'
 import {Document} from './gltf.mjs'
 import {inspect} from './catalog.mjs'
 import {library} from './read.mjs'
@@ -24,7 +24,7 @@ import {bearing,growthEvidence} from './production.mjs'
 import {inspectModelSheet} from './macro-inspect.mjs'
 import {modelFromRead} from './thrum-assets.mjs'
 
-export async function verifySpecies(id,{outDir=null,maxDetached=.05,panelSize=512,allVariants=false,portable=false,exportMesh}={}){
+export async function verifySpecies(id,{outDir=null,maxDetached=.05,panelSize=512,allVariants=false,portable=false,performance=false,exportMesh}={}){
   assert(Number.isFinite(maxDetached)&&maxDetached>=0&&maxDetached<=1,'max-detached must be a fraction from 0 to 1')
   const sp=SPECIES[id]
   assert(sp,`Unknown species "${id}". Registered: ${Object.keys(SPECIES).join(', ')}`)
@@ -35,7 +35,7 @@ export async function verifySpecies(id,{outDir=null,maxDetached=.05,panelSize=51
     const primaryAtlas=ATLAS_GROUPS[sp.atlas[0]]
     if(sp.compound==='trifoliate'||primaryAtlas?.traceGrid){
       const grid=primaryAtlas?.traceGrid??2
-      env={leafForms:await traceLeafAtlas(join(workDir,primaryAtlas.file),grid)}
+      env=await traceBlades(join(workDir,primaryAtlas.file),grid)
     }
 
     const doc=new Document()
@@ -43,8 +43,7 @@ export async function verifySpecies(id,{outDir=null,maxDetached=.05,panelSize=51
     for(const v of sp.variants){
       let prevTri=Infinity,prevBytes=Infinity
       const levels=[]
-      for(const lod of [0,1,2]){
-        const model=growSpecies(id,v,lod,env)
+      for(const [lod,model] of growLevels(id,v,env).entries()){
         assert(model.tags?.animation?.wind,`${model.name} missing animation.wind metadata`)
         assert(Array.isArray(model.tags?.inspect)&&model.tags.inspect.length>0,`${model.name} missing tags.inspect cameras`)
         if((sp.layer==='tree'||sp.layer==='shrub')&&lod<2){
@@ -133,6 +132,10 @@ export async function verifySpecies(id,{outDir=null,maxDetached=.05,panelSize=51
       variants:statsByVariant,
       sheets,atlasPreview
     }
+    if(performance){
+      const {plantPerformance}=await import('./plant-performance.mjs')
+      summary.performance=await plantPerformance(workDir,sp,lib,statsByVariant)
+    }
     if(targetDir)writeFileSync(join(targetDir,`${id}-report.json`),JSON.stringify(summary,null,2))
     if(exportMesh)await exportMesh({dir:workDir,base:id,species:sp})
     return summary
@@ -149,18 +152,20 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
       game:{type:'string'},
       'all-variants':{type:'boolean'},
       'max-detached':{type:'string'},
+      performance:{type:'boolean'},
       size:{type:'string'}
     }
   })
   const [id]=positionals
   if(!id){
-    console.error('Usage: node factory/scripts/grove/verify-species.mjs <species-id> [--out DIR] [--max-detached 0.05]')
+    console.error('Usage: node factory/scripts/grove/verify-species.mjs <species-id> [--out DIR] [--performance] [--max-detached 0.05]')
     process.exit(2)
   }
   const {withGameSpecies}=await import('./game-species.mjs')
   const summary=await withGameSpecies(values.game&&resolve(values.game),[id],()=>verifySpecies(id,{
     outDir:values.out??null,
     allVariants:values['all-variants'],
+    performance:values.performance,
     maxDetached:values['max-detached']?Number(values['max-detached']):.05,
     panelSize:values.size?Number(values.size):512
   }))

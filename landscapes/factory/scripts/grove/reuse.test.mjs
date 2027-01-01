@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {mkdirSync,mkdtempSync,rmSync,readdirSync,writeFileSync} from 'node:fs'
 import {fileHash,save,json} from './files.mjs'
-import {inputs,rules,checked,products} from './reuse.mjs'
+import {inputs,rules,checked} from './reuse.mjs'
 
 function trial(t){
   const base=mkdtempSync(join(tmpdir(),'grove receipt '))
@@ -52,19 +52,3 @@ test('failed or partial checks are never reused and a manual report edit cannot 
   save(file,data)
   assert.throws(()=>check(true,true),/receipt changed/)
 })
-test('delivery signatures cover world, meshes, wind variants and placements',t=>{
-  const {base}=trial(t)
-  for(const name of ['source','world','v07'])mkdirSync(join(base,name))
-  for(const name of ['bindings','placements','publication'])save(join(base,name+'.json'),{})
-  const key=products(base)
-  for(const name of ['source','world','v07']){
-    const file=join(base,name,'a.bin')
-    writeFileSync(file,'')
-    assert.notEqual(products(base),key)
-    rmSync(file)
-    assert.equal(products(base),key)
-  }
-  save(join(base,'placements.json'),[1])
-  assert.notEqual(products(base),key)
-})
-

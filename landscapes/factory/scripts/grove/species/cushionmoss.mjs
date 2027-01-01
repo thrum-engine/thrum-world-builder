@@ -573,7 +573,7 @@ export const spec={
     // v1: broader spreading asymmetric nurse-log step-moss mat
     {lobes:7,radius:.34,height:.100,aspect:.74,sporophytes:6,fronds:112}
   ],
-  estMeshKiB:235
+  estMeshKiB:180,libraryMeshKiB:305
 }
 
 // ============================================================================
@@ -737,13 +737,13 @@ function emitGametophyteFrond(surf,rect,origin,dir,upHint,len,wid,opt){
 //      step!) with olive apophysis, curved fluted urn, russet peristome collar,
 //      and slender curved conical operculum beak!
 function emitSporophyte(surf,basePos,height,leanAz,nodAz,lod,r,phase){
-  const setaSegs=lod===0?8:5
-  const setaSides=lod===0?5:4
-  const capSides=lod===0?7:5
+  const setaSegs=[8,4,3][lod]
+  const setaSides=[5,4,3][lod]
+  const capSides=[7,5,3][lod]
 
-  const rBase=lod===0?.00150:.00180
-  const rMid=lod===0?.00116:.00142
-  const rNeck=lod===0?.00105:.00130
+  const rBase=.00150
+  const rMid=.00116
+  const rNeck=.00105
 
   const lx=Math.cos(leanAz),lz=Math.sin(leanAz)
   const nx=Math.cos(nodAz),nz=Math.sin(nodAz)
@@ -767,7 +767,8 @@ function emitSporophyte(surf,basePos,height,leanAz,nodAz,lod,r,phase){
   const path=[],radii=[]
   for(let i=0;i<=setaSegs;i++){
     // Slightly cluster segments near the upper swan-neck arch so the bend is silky smooth
-    const u=i/setaSegs
+    const u=lod&&i>=setaSegs-2?1-(setaSegs-i)/8:i/setaSegs
+    // Keep the last tangent shared so the capsule nods in the same direction.
     const t=u<.5?u*1.12:1-Math.pow(1-u,.88)*.88
     path.push(bezierPt(clamp(t,0,1)))
     radii.push(t<.55?mix(rBase,rMid,t/.55):mix(rMid,rNeck,(t-.55)/.45))
@@ -812,15 +813,14 @@ function emitSporophyte(surf,basePos,height,leanAz,nodAz,lod,r,phase){
   capSide.normalize()
   const capUp=point().crossVectors(capSide,capDir).normalize()
 
-  const capLen=(lod===0?.0132:.0126)*r(.92,1.10)
-  const capRad=(lod===0?.00235:.00245)*r(.94,1.08)
+  const capLen=.0132*r(.92,1.10)
+  const capRad=.00235*r(.94,1.08)
   // Overlap 1.2mm cleanly over the curved seta neck so the olive apophysis collars seamlessly
   const capOrigin=plus(tip,capDir,-.0012)
 
   // Smooth curved spine for the nodding Hylocomium capsule (arches gracefully forward & down)
   // [t along capsule, radius fraction, vertical curve offset, UV band (0=olive-amber urn, 1=russet operculum)]
-  const profile=lod===0
-    ?[
+  const full=[
       [0.00,rNeck*1.06/capRad, 0.0000,0], // seamless apophysis collar embracing seta neck
       [0.14,.70,               0.0005,0], // tapering olive apophysis throat
       [0.32,.98,          0.0013,0], // swelling curved olive-amber urn
@@ -831,12 +831,9 @@ function emitSporophyte(surf,basePos,height,leanAz,nodAz,lod,r,phase){
       [0.94,.22,         -0.0019,1], // slender rostrate operculum beak
       [1.00,.00,         -0.0026,1]  // pointed operculum apex
     ]
-    :[
-      [0.00,rNeck/capRad, 0.0000,0],
-      [0.42,1.06,         0.0012,0],
-      [0.76,.72,         -0.0001,1],
-      [1.00,.00,         -0.0022,1]
-    ]
+  // The arched capsule sets the crest. Keep its belly and the two
+  // adjacent stations so the tangent and uppermost point do not move.
+  const profile=lod?[0,1,2,3,5,8].map(i=>full[i]):full
 
   const [cu0,cv0,cu1,cv1]=CAPSULE_UV
   const [ou0,ov0,ou1,ov1]=OPERCULUM_UV
@@ -864,7 +861,7 @@ function emitSporophyte(surf,basePos,height,leanAz,nodAz,lod,r,phase){
     }
 
     for(let k=0;k<=capSides;k++){
-      const a=(k%capSides)/capSides*TAU
+      const a=TAU*(.25+(k%capSides)/capSides)
       const ca=Math.cos(a),sa=Math.sin(a)
       const asym=1+.14*sa*Math.sin(t*Math.PI)+.025*Math.cos(a*4)*Math.sin(t*Math.PI)
       const dir=capSide.clone().multiplyScalar(ca).addScaledVector(localUp,sa)
@@ -916,37 +913,38 @@ export function grow(species,variant,lod=0){
     })
   }
 
-  const emitMainCount=lod===0?lobeCount:lod===1?Math.max(4,Math.ceil(lobeCount*.72)):Math.max(3,Math.ceil(lobeCount*.55))
-  const segA=lod===0?14:lod===1?9:6
-  const rings=lod===0?4:lod===1?3:2
-  for(let l=0;l<emitMainCount;l++){
+  // All tiers bear on exactly the same skirt. Only reduce the interior rings.
+  const segA=14,rings=[4,2,1][lod]
+  let radius=0
+  for(let l=0;l<lobeCount;l++){
     emitMossPillow(surf,pillows[l],segA,rings,variant*31+l*13,H,false)
+    for(let i=surf.count-segA;i<surf.count;i++)
+      radius=Math.max(radius,Math.hypot(surf.p[3*i],surf.p[3*i+2]))
   }
 
   // Nestled upper step-hummocks at LOD 0 for tactile multi-tiered cushion relief
-  if(lod===0){
-    for(let s=0;s<2;s++){
-      const host=pillows[s%Math.min(3,pillows.length)]
-      const ang=r(0,TAU),off=host.rx*r(.16,.34)
-      const scx=host.cx+Math.cos(ang)*off,scz=host.cz+Math.sin(ang)*off
-      const baseEval=evalPillowField(scx,scz,pillows)
-      emitMossPillow(surf,{
-        cx:scx,cz:scz,
-        rx:host.rx*r(.40,.50),rz:host.rz*r(.38,.48),
-        h:H*r(.24,.34),
-        baseY:Math.max(.010,baseEval.h*.66),
-        cos:Math.cos(ang),sin:Math.sin(ang),
-        phase:r(0,TAU),
-        uvOffU:r(-.025,.025),uvOffV:r(-.025,.025)
-      },10,3,900+variant*19+s*7,H,true)
+  for(let s=0;s<2;s++){
+    const host=pillows[s%Math.min(3,pillows.length)]
+    const ang=r(0,TAU),off=host.rx*r(.16,.34)
+    const scx=host.cx+Math.cos(ang)*off,scz=host.cz+Math.sin(ang)*off
+    const baseEval=evalPillowField(scx,scz,pillows)
+    const step={
+      cx:scx,cz:scz,
+      rx:host.rx*r(.40,.50),rz:host.rz*r(.38,.48),
+      h:H*r(.24,.34),
+      baseY:Math.max(.010,baseEval.h*.66),
+      cos:Math.cos(ang),sin:Math.sin(ang),
+      phase:r(0,TAU),
+      uvOffU:r(-.025,.025),uvOffV:r(-.025,.025)
     }
+    if(!lod)emitMossPillow(surf,step,10,3,900+variant*19+s*7,H,true)
   }
 
   // Choose deterministic, unobstructed exterior shoulders for the 3 macro cameras:
   //   - Margin hero lobe: most prominent front-right outer pillow (x>0, z>0)
   //   - Frond hero shoulder: upper front-left pillow shoulder (distinct from sporophyte lobe!)
   let marginLobe=pillows[0],bestMarginScore=-Infinity
-  for(let l=0;l<emitMainCount;l++){
+  for(let l=0;l<lobeCount;l++){
     const p=pillows[l]
     const sc=p.cx*.85+p.cz*.95+p.rx*.45
     if(sc>bestMarginScore){bestMarginScore=sc;marginLobe=p}
@@ -970,20 +968,22 @@ export function grow(species,variant,lod=0){
   const heroFrondDir=point(Math.cos(frondAz),0,Math.sin(frondAz)).normalize()
 
   // 2. Dense Shingled 3D Feathery Bipinnate Hylocomium Gametophyte Sprays
-  const totalFronds=lod===0?frondBudget:lod===1?Math.round(frondBudget*.44):Math.max(12,Math.round(frondBudget*.18))
-  const marginFronds=Math.round(totalFronds*.38)
-  const slopeFronds=totalFronds-marginFronds
+  // Sample an even subset of one layout. Draw the random parameters before
+  // thinning so the next shoulder and the spores keep their original anchors.
+  const stride=[1,2,4][lod]
+  const marginFronds=Math.round(frondBudget*.38)
+  const slopeFronds=frondBudget-marginFronds
 
   // 2A. Dense feathered ground-hugging perimeter skirt around the entire cushion edge
   for(let k=0;k<marginFronds;k++){
     const isHeroRim=k<8
-    const lobe=isHeroRim?marginLobe:pillows[k%emitMainCount]
+    const lobe=isHeroRim?marginLobe:pillows[k%lobeCount]
     const az=isHeroRim
       ?(marginAz+(k-3.5)*.22+r(-.04,.04))
       :(k*2.39996+r(-.18,.18))
     const ca=Math.cos(az),sa=Math.sin(az)
     const lobing=1+.14*Math.sin(az*3+lobe.phase)+.075*Math.cos(az*5-lobe.phase*1.3)
-    const rFrac=isHeroRim?r(.68,.92):r(.68,.92)
+    const rFrac=r(.68,.92)
     const lx=ca*lobe.rx*rFrac*lobing,lz=sa*lobe.rz*rFrac*lobing
     const wx=lobe.cx+lx*lobe.cos-lz*lobe.sin
     const wz=lobe.cz+lx*lobe.sin+lz*lobe.cos
@@ -994,12 +994,14 @@ export function grow(species,variant,lod=0){
     const field=evalPillowField(wx,wz,pillows)
     const startY=clamp(field.h*.66,.002,.032)
     const origin=point(wx,startY,wz)
-    const fLen=(isMat?.084:.076)*r(.84,1.22)*(lod===2?1.25:1)
+    const fLen=(isMat?.084:.076)*r(.84,1.22)
     const fWid=fLen*r(.84,1.10)
     const pitch=clamp(-.03-startY/(fLen+1e-4)*.24,-.26,.16)+r(-.04,.08)
     const dir=point(outDir.x*Math.cos(pitch),Math.sin(pitch),outDir.z*Math.cos(pitch)).normalize()
     const rect=k%3===0?FROND_FRINGE_RECT:(k%2===0?FROND_OLIVE_RECT:FROND_FRESH_RECT)
     const tint=k%3===1?[r(.90,1.02),r(.94,1.06),r(.84,.96)]:[r(.96,1.08),r(.98,1.08),r(.88,.98)]
+    const phase=r(.05,.95)
+    if(k%stride)continue
     emitGametophyteFrond(surf,rect,origin,dir,UP,fLen,fWid,{
       arc:-fLen*.16,
       cup:fWid*.10,
@@ -1007,7 +1009,7 @@ export function grow(species,variant,lod=0){
       cols:1,
       flip:k%2?1:-1,
       tint,
-      phase:r(.05,.95),
+      phase,
       flutter:.03,
       pinBase:true
     })
@@ -1017,7 +1019,7 @@ export function grow(species,variant,lod=0){
   //     First 10 fronds at LOD 0 form a dense overlapping stair-step cascade right
   //     across the hero gametophyte-fronds shoulder so macro close-ups showcase
   //     shingled golden-chartreuse over emerald-olive 3D bipinnate step-moss!
-  const heroClusterCount=lod===0?10:0
+  const heroClusterCount=10
   for(let k=0;k<slopeFronds;k++){
     let wx,wz,dirAz,pitch,isCrown,isFresh
     if(k<heroClusterCount){
@@ -1032,7 +1034,7 @@ export function grow(species,variant,lod=0){
       isFresh=(k%2===0)||tier<2
       pitch=isFresh?r(.22,.46):r(.10,.30)
     }else{
-      const lobe=pillows[k%emitMainCount]
+      const lobe=pillows[k%lobeCount]
       const az=k*2.39996+r(-.26,.26)
       const radFrac=Math.sqrt(r(.01,.78))
       const ca=Math.cos(az),sa=Math.sin(az)
@@ -1051,7 +1053,7 @@ export function grow(species,variant,lod=0){
     const origin=point(wx,Math.max(.004,field.h-.005),wz)
     const dir=point(Math.cos(dirAz)*Math.cos(pitch),Math.sin(pitch),Math.sin(dirAz)*Math.cos(pitch)).normalize()
 
-    const fLen=(k<heroClusterCount?.084:isCrown?.084:.092)*r(.82,1.20)*(lod===2?1.26:lod===1?1.12:1)
+    const fLen=(k<heroClusterCount?.084:isCrown?.084:.092)*r(.82,1.20)
     const fWid=fLen*(isFresh?r(.80,1.00):r(.86,1.08))
     const rect=isFresh?FROND_FRESH_RECT:(k%4===0?FROND_FRINGE_RECT:FROND_OLIVE_RECT)
 
@@ -1061,14 +1063,15 @@ export function grow(species,variant,lod=0){
       :[ao*r(.86,.98),ao*r(.92,1.04),ao*r(.82,.94)]
 
     const useRichCols=lod===0&&(k<heroClusterCount||k%4===0)
+    const arc=-fLen*r(.26,.38),cup=fWid*r(.10,.16),phase=r(.05,.95)
+    if(k%stride)continue
     emitGametophyteFrond(surf,rect,origin,dir,UP,fLen,fWid,{
-      arc:-fLen*r(.26,.38),
-      cup:fWid*r(.10,.16),
+      arc,cup,
       rows:lod===0?2:1,
       cols:useRichCols?2:1,
       flip:k%2?1:-1,
       tint,
-      phase:r(.05,.95),
+      phase,
       flutter:.065,
       pinBase:true
     })
@@ -1077,14 +1080,13 @@ export function grow(species,variant,lod=0){
   // 3. Delicate upright 3D sporophytes (C1-continuous reddish-amber swan-neck setae +
   //    sculpted nodding 3D olive-amber banana-ovoid capsules with russet opercula)
   const emittedSporos=[]
-  if(lod<2){
-    const count=lod===0?sporoCount:Math.max(2,Math.ceil(sporoCount*.5))
+  {
     const anchors=[]
     // Pick a hero sporophyte lobe cleanly separated from both the frond camera sightline
     // and the cushion-margin lobe so no sporophyte photobombs gametophyte-fronds!
     const fEyePreview=plus(heroFrondPt,heroFrondDir,.105)
     let heroLobe=pillows[Math.min(1,pillows.length-1)],bestSpScore=-Infinity
-    for(let l=1;l<emitMainCount;l++){
+    for(let l=1;l<lobeCount;l++){
       const p=pillows[l]
       if(p===marginLobe)continue
       const dFrond=Math.hypot(p.cx-heroFrondPt.x,p.cz-heroFrondPt.z)
@@ -1093,7 +1095,7 @@ export function grow(species,variant,lod=0){
       if(sc>bestSpScore){bestSpScore=sc;heroLobe=p}
     }
     const heroOutAz=Math.atan2(heroLobe.cz+.04,heroLobe.cx+.04)
-    for(let s=0;s<count;s++){
+    for(let s=0;s<sporoCount;s++){
       let sx,sz
       if(s<3){
         // Natural staggered trio spaced ~22-28mm apart on the hero lobe shoulder
@@ -1102,7 +1104,7 @@ export function grow(species,variant,lod=0){
         sx=heroLobe.cx+Math.cos(ang)*dist
         sz=heroLobe.cz+Math.sin(ang)*dist
       }else{
-        const lobe=pillows[(s*2)%Math.min(emitMainCount,pillows.length)]
+        const lobe=pillows[(s*2)%Math.min(lobeCount,pillows.length)]
         const ang=r(0,TAU),dist=lobe.rx*r(.08,.40)
         sx=lobe.cx+Math.cos(ang)*dist
         sz=lobe.cz+Math.sin(ang)*dist
@@ -1163,13 +1165,19 @@ export function grow(species,variant,lod=0){
     {name:'cushion-margin',point:heroMarginPt.toArray(),eye:mEye.toArray(),width:.14,fov:34}
   ]
 
+  let height=0,reach=0
+  for(let i=0;i<surf.p.length;i+=3){
+    height=Math.max(height,surf.p[i+1])
+    reach=Math.max(reach,Math.hypot(surf.p[i],surf.p[i+2]))
+  }
   model.tags={
     species:species.id,
     archetype:species.archetype,
     variant,
     lod,
     inspect,
-    animation:{wind:species.wind,touchRadius:0,height:H+.06,reach:R}
+    footprint:{kind:'mat',radius:Math.ceil(radius*1000)/1000,skirt:.005},
+    animation:{wind:species.wind,touchRadius:0,height,reach}
   }
   return model
 }

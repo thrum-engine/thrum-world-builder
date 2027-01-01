@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import sharp from 'sharp'
 import {fileHash,json,sha,sources} from './files.mjs'
 import {local} from './project.mjs'
-import {kitFiles,kitFingerprint} from './kit-library.mjs'
+import {kitFiles,kitFingerprint,supportedIndex,supportedKit} from './kit-library.mjs'
 import {families} from './recipe.mjs'
 import {checkStampCoverage,stampKinds,stampRanges,stampSource} from './stamp-source.mjs'
 import {defaultAssetsRoot} from './thrum-assets.mjs'
@@ -18,12 +18,12 @@ import {tileSizes} from './materials.mjs'
 function open(root,id){
   const prefix='assets/families/'+id,dir=local(root,prefix)
   const index=json(local(root,'index.json'))
-  assert(index.schema===1&&index.license==='MIT')
+  assert(supportedIndex(index))
   const rows=index.assets.filter(r=>r.path===prefix)
   assert.equal(rows.length,1)
   const [row]=rows,m=json(local(dir,'manifest.json'))
   const {kind,biome,family,variants,ranges,registry,rights,files,generator,tiles,continuity}=m
-  assert(m.schema===1&&m.license==='MIT'&&kind==='family'&&biome==='families'&&m.id===id&&
+  assert(supportedKit(m)&&m.license==='MIT'&&kind==='family'&&biome==='families'&&m.id===id&&
     family===id&&m.label===families[id].label&&m.units==='metres'&&m.up==='+Y')
   assert(row.license===m.license&&row.kind===kind&&row.biome===biome&&row.id===id&&
     row.gltf===prefix+'/'+id+'.gltf'&&row.preview===prefix+'/preview.png'&&row.fingerprint===m.fingerprint)
@@ -34,6 +34,7 @@ function open(root,id){
   assert.deepEqual(rights,{stock:source.stock})
   const mesh={biome,family,variants,ranges,registry,generator,tiles,continuity}
   assert.equal(m.fingerprint,kitFingerprint(kind,id,rights,mesh,files))
+  if(index.schema===2)assert.equal(row.manifestSHA256,fileHash(local(dir,'manifest.json')))
   assert.deepEqual(kitFiles(dir),files)
   assert.equal(files.LICENSE,fileHash(join(sources,'LICENSE')))
   assert(files['preview.png'])

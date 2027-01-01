@@ -1,6 +1,5 @@
-// A prepared edition snapshots the reviewed inputs and game binding.
-// Selecting one only switches the game-owned mount. It never rolls the
-// editable world, a reference image or the developer's decisions back.
+// Godot mounts a scene. The public Thrum SDK installs a game-wide edition.
+// Selecting either leaves editable recipes and reference decisions alone.
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {existsSync,readdirSync} from 'node:fs'
@@ -8,6 +7,8 @@ import {fileHash,json,publish,save,stamp,verify} from './files.mjs'
 import {local,names} from './project.mjs'
 import {attach,mountedGodot} from './attach.mjs'
 import {affected,inventory} from './renewal.mjs'
+import {activateSdk,currentSdk,readSdk,sdkChanges,sdkRows} from './sdk-editions.mjs'
+export {prepareSdk} from './sdk-editions.mjs'
 
 const valid=v=>typeof v==='string'&&/^[0-9a-f]{20}$/.test(v)
 function folder(base,id,version){
@@ -46,6 +47,10 @@ export async function keepEdition(base,plan,stats,artifact,art){
 }
 
 export function readEdition(base,plan,edition){
+  if(plan.profile.engine==='thrum'){
+    const sdk=readSdk(base,plan,edition)
+    if(sdk)return sdk
+  }
   const dir=folder(base,plan.id,edition)
   const r=json(local(dir,'edition.json'))
   assert.equal(stamp(r),edition,'The retained edition has changed')
@@ -53,26 +58,26 @@ export function readEdition(base,plan,edition){
   return r
 }
 
-async function current(root,base,plan){
-  if(plan.profile.engine==='godot')return {version:mountedGodot(root,plan.id)}
+function current(root,plan){
+  if(plan.profile.engine==='godot')return mountedGodot(root,plan.id)
   assert.equal(plan.profile.engine,'thrum')
-  const {mountedThrum}=await import('./thrum-target.mjs')
-  const binding=mountedThrum(base,plan.id)
-  return {version:binding?.version,binding}
+  return currentSdk(root)
 }
 
 export async function editions(root,base,plan){
   const {id,profile}=plan
   assert(names.test(id))
-  const {version,binding}=await current(root,base,plan)
-  const dir=local(base,'editions'),list=[]
+  const version=current(root,plan)
+  const dir=local(base,'editions'),list=profile.engine==='thrum'?sdkRows(base,plan,version):[]
   for(const name of existsSync(dir)?readdirSync(dir).sort():[]){
     if(!name.startsWith(id+'-'))continue
     const edition=name.slice(id.length+1)
     if(!valid(edition))continue
     const r=readEdition(base,plan,edition)
-    const active=version===r.version&&(!binding||stamp(binding)===stamp(r.artifact.binding))
-    list.push({edition,version:r.version,active,descriptor:r.descriptor,instances:r.count})
+    // Historic Thrum bindings remain available to offline inspection.
+    const archived=profile.engine==='thrum'
+    list.push({edition,version:r.version,active:!archived&&version===r.version,
+      descriptor:r.descriptor,instances:r.count,...(archived?{archived:true}:{})})
   }
   return {id,engine:profile.engine,version,editions:list}
 }
@@ -81,7 +86,7 @@ export async function editions(root,base,plan){
 export async function activate(root,base,plan,edition,dry=false){
   const record=readEdition(base,plan,edition)
   const {id}=plan,{artifact}=record
-  const {version:previous}=await current(root,base,plan)
+  const previous=current(root,plan)
   let result
   if(record.engine==='godot'){
     const dir=local(base,'godot/'+id+'-'+artifact.key)
@@ -91,24 +96,19 @@ export async function activate(root,base,plan,edition,dry=false){
     assert.equal(report.key,artifact.key)
     result=attach(root,dir,report,dry)
   }else{
-    const {activateThrum}=await import('./thrum-target.mjs')
-    result=await activateThrum(root,id,base,artifact,dry)
+    assert(artifact.sdk,'This historical Thrum edition is read-only. Run grove stage to prepare a public SDK edition.')
+    result=activateSdk(root,base,artifact.sdk,dry)
   }
   return {...result,version:record.version,edition,previous,active:dry?previous:record.version}
 }
 
 export async function prepare(root,base,plan,flags,stats,godot){
   const dry=!!flags['dry-run']
-  let artifact,preview
-  if(godot){
-    const {dir,report}=godot
-    assert.deepEqual(report.descriptor,stats.descriptor)
-    preview=attach(root,dir,report,true)
-    artifact={key:report.key,digest:fileHash(join(dir,'product.json'))}
-  }else{
-    const {stageThrum}=await import('./thrum-target.mjs')
-    ;({artifact,preview}=await stageThrum(root,plan.id,base,flags))
-  }
+  assert(plan.profile.engine==='godot'&&godot,'Use prepareSdk for the whole Thrum game')
+  const {dir,report}=godot
+  assert.deepEqual(report.descriptor,stats.descriptor)
+  const preview=attach(root,dir,report,true)
+  const artifact={key:report.key,digest:fileHash(join(dir,'product.json'))}
   if(dry)return preview
   const edition=await keepEdition(base,plan,stats,artifact)
   if(flags.stage){
@@ -118,7 +118,7 @@ export async function prepare(root,base,plan,flags,stats,godot){
     // cost and placement comparison without ever changing that binding.
     const review=activeEdition&&activeEdition!==edition?
       await changes(root,base,plan,edition,activeEdition):undefined
-    return {...preview,version:artifact.binding?.version??artifact.key,edition,dry:false,staged:true,active:version,activeEdition,review}
+    return {...preview,version:artifact.key,edition,dry:false,staged:true,active:version,activeEdition,review}
   }
   return activate(root,base,plan,edition)
 }
@@ -129,6 +129,7 @@ export async function changes(root,base,plan,edition,from){
   const before=from??(await editions(root,base,plan)).editions.find(q=>q.active)?.edition
   assert(before,'Supply a previous edition or attach a retained build first')
   const a=readEdition(base,plan,before),b=readEdition(base,plan,edition)
+  if(a.artifact.sdk||b.artifact.sdk)return sdkChanges(plan.id,before,edition,a.artifact.sdk,b.artifact.sdk)
   const art=affected(a.art,b.art)
   const versions=[a,b]
   // Count every occurrence in the population, not just what's visible from

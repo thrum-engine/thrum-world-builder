@@ -1,0 +1,22 @@
+{
+  "id":"red-tide",
+  "label":"Red mangrove fringe, brackish channels and storm wrack",
+  "climate":{"moisture":0.16,"cover":0.92,"sun":223},
+  "canopy":null,
+  "understory":{
+    "mangrove":[0,1,2],"palmetto":[0,1,2],"sawgrass":[0,1,2],"leatherfern":[0,1,2],"tuft":[3,6],"rock":[0,3,7],"windthrow":[0,1,4,5],"litter":[1,2,3,4],"stump":[0]
+  },
+  "inundation":{
+    "mangrove":{"period":[0,0.95],"clearance":[0.30,0.52],"scour":0.60},
+    "palmetto":{"period":[0,0.08]},
+    "sawgrass":{"period":[0,0.86]},
+    "leatherfern":{"period":[0,0.38]}
+  },
+  "density":{
+    "mangrove":0.29,"palmetto":0.12,"sawgrass":0.67,"leatherfern":0.18,"tuft":0.23,"rock":0.09,"windthrow":0.0048,"litter":0.32,"stump":0.0016
+  },
+  "layers":{
+    "duff":{"source":"tread","gain":0.72,"depth":0.85,"roughness":0.76,"tint":[1.06,0.96,0.81]},
+    "gravel":{"source":"shingle","gain":0.91,"depth":0.92,"roughness":0.78,"tint":[1.14,1.03,0.91]}
+  }
+}

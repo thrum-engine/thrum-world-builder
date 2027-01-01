@@ -1,0 +1,18 @@
+{
+  "id":"cedar-swamp",
+  "label":"Western redcedar and red alder swamp",
+  "climate":{"moisture":0.085,"cover":0.92,"sun":188},
+  "canopy":null,
+  "understory":{
+    "cedar":[0,1],"alder":[0,1],"ladyfern":[0],"salmonberry":[0],
+    "tuft":[3,6],"rock":[0,3,7],"windthrow":[0,1],"stump":[0]
+  },
+  "density":{
+    "cedar":0.068,"alder":0.051,"ladyfern":0.32,"salmonberry":0.12,
+    "tuft":0.55,"rock":0.32,"windthrow":0.0038,"stump":0.004
+  },
+  "layers":{
+    "duff":{"source":"tread","gain":0.78,"depth":0.92,"roughness":0.88},
+    "gravel":{"source":"shingle","gain":0.88,"depth":1.04,"roughness":0.78}
+  }
+}

@@ -2,48 +2,85 @@
 // The visual join is an overlap, not a weld. Keep the open rim buried
 // even when a distant, triangular parent has a small inradius. Close up,
 // allow room for the collar and carry the parent bend through the join.
-import {Ray,Triangle,Vector3 as V} from 'three'
+import {Box3,Ray,Triangle,Vector3 as V} from 'three'
 import {limb} from './mesh.mjs'
 import {mix,ramp} from './math.mjs'
 
 export function socket(surface,start,stop){
-  const faces=[],tri=new Triangle(),p=new V(),n=new V()
-  for(let i=start;i<stop;i+=3){
-    faces.push([0,1,2].map(j=>new V().fromArray(surface.p,3*surface.i[i+j])))
+  // The triangles of a stem arrive in ring order. A short run has a
+  // tight box, even on a bowed branch. Reuse its indexed points for
+  // all daughter shoots and skip whole runs during collar projection.
+  const blocks=[],points=new Map(),p=new V(),n=new V()
+  let nearFace
+  function vertex(i){
+    const index=surface.i[i]
+    let v=points.get(index)
+    if(!v){v=new V().fromArray(surface.p,3*index);points.set(index,v)}
+    return v
+  }
+  for(let i=start;i<stop;){
+    const bounds=new Box3(),faces=[],end=Math.min(stop,i+3*16)
+    blocks.push({bounds,faces})
+    for(;i<end;i+=3){
+      const tri=new Triangle(vertex(i),vertex(i+1),vertex(i+2))
+      bounds.expandByPoint(tri.a).expandByPoint(tri.b).expandByPoint(tri.c)
+      faces.push({tri,i,bounds:new Box3().expandByPoint(tri.a).expandByPoint(tri.b).expandByPoint(tri.c)})
+    }
   }
   function interior(origin,dir){
     const ray=new Ray(origin,dir)
     let room=Infinity,exit=Infinity,inside=false
-    for(const [a,b,c] of faces){
-      tri.set(a,b,c).closestPointToPoint(origin,p)
-      room=Math.min(room,origin.distanceTo(p))
-      if(ray.intersectTriangle(a,b,c,false,p)){
-        const d=p.distanceTo(origin)
-        if(d<exit){
-          exit=d
-          inside=tri.getNormal(n).dot(dir)>0
+    for(const {bounds,faces} of blocks){
+      const near=bounds.clampPoint(origin,p).distanceToSquared(origin)
+      const measure=near<room,hit=near<exit&&ray.intersectsBox(bounds)
+      if(!measure&&!hit)continue
+      for(const face of faces){
+        const {tri}=face
+        if(measure&&face.bounds.clampPoint(origin,p).distanceToSquared(origin)<room){
+          tri.closestPointToPoint(origin,p)
+          const d=origin.distanceToSquared(p)
+          if(d<room){room=d;nearFace=face}
+        }
+        if(hit&&ray.intersectTriangle(tri.a,tri.b,tri.c,false,p)){
+          const d=p.distanceToSquared(origin)
+          if(d<exit){
+            exit=d
+            inside=tri.getNormal(n).dot(dir)>0
+          }
         }
       }
     }
-    return {room,exit,inside}
+    return {room:Math.sqrt(room),exit:Math.sqrt(exit),inside}
   }
   // Estimate the tangent plane from the same vertex normals which light
   // the parent. A face normal alone would print each facet onto the fork.
   interior.plane=origin=>{
     const foot=new V(),weights=new V(),normal=new V()
-    let distance=Infinity,id=-1
-    for(const [j,[a,b,c]] of faces.entries()){
-      tri.set(a,b,c).closestPointToPoint(origin,p)
-      const d=origin.distanceToSquared(p)
-      if(d<distance){
-        distance=d;id=j
-        foot.copy(p)
+    // Collar vertices arrive next to one another. The previous face
+    // provides a tight initial upper bound. Ties still go to the first
+    // authored triangle, even after a jump to another branch.
+    let closest=nearFace,distance=Infinity
+    if(closest){
+      closest.tri.closestPointToPoint(origin,foot)
+      distance=origin.distanceToSquared(foot)
+    }
+    for(const {bounds,faces} of blocks){
+      if(bounds.clampPoint(origin,p).distanceToSquared(origin)>distance)continue
+      for(const face of faces){
+        if(face===closest||face.bounds.clampPoint(origin,p).distanceToSquared(origin)>distance)continue
+        face.tri.closestPointToPoint(origin,p)
+        const d=origin.distanceToSquared(p)
+        if(d<distance||d===distance&&face.i<closest.i){
+          distance=d;closest=face
+          foot.copy(p)
+        }
       }
     }
-    tri.set(...faces[id])
+    nearFace=closest
+    const {tri,i:start}=closest
     tri.getBarycoord(foot,weights)
     for(let i=0;i<3;i++){
-      const index=surface.i[start+3*id+i]
+      const index=surface.i[start+i]
       normal.addScaledVector(n.fromArray(surface.n,3*index),weights.getComponent(i))
     }
     const signed=tri.getNormal(n).dot(p.copy(origin).sub(foot))

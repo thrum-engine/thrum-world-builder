@@ -46,6 +46,7 @@ import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {Model} from '../mesh.mjs'
+import {bladeReach,rib} from '../leaf-axis.mjs'
 import {clamp,mix,ramp,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -721,7 +722,7 @@ export const atlasGroups={
 
 export const spec={
   id:'ladyfern',label:'Lady fern',scientific:'Athyrium filix-femina',biome:'temperate',
-  archetype:'fern',layer:'ground',variants:[0,1,2],
+  archetype:'fern',layer:'ground',generators:['leaf-axis'],variants:[0,1,2],
   atlas:['ladyfern-leaves','pnw-bark'],
   foliageMat:'ladyfern',woodMat:'pnwbark',barkStrip:3,leafSlot:0,
   ranges:[4.4,11.5,26],pitch:.92,crownRadius:.28,stemRadius:.02,soilDepth:.16,
@@ -733,7 +734,7 @@ export const spec={
     {fronds:18,height:1.02,width:.35,curl:1.36,lift:1.30,dimorphic:false,tint:[.96,1.00,.95]},
     {fronds:12,height:.56,width:.26,curl:1.08,lift:1.42,dimorphic:false,tint:[1.01,1.04,.97]}
   ],
-  estMeshKiB:340
+  estMeshKiB:276,libraryMeshKiB:590
 }
 
 // ============================================================================
@@ -903,6 +904,18 @@ function emit3DPinna(surf,rect,attach,alongDir,rachisTang,upNormal,len,wid,side,
   const root=plus(attach,along,-Math.min(.004,len*.045))
   const archDrop=-len*(rows>1?.12:.055)
   const camber=wid*.07
+  if(!rows){
+    // Crop the two transparent upper corners. The pinna tapers to its
+    // midrib at the very top of the atlas lane.
+    const tip=plus(root,along,len).addScaledVector(nrm,archDrop)
+    const w=windFn(0,root)
+    const b=surf.vertex(plus(root,across,-.57*wid*flip),nrm,u0,v1,scale(col,.89),w)
+    surf.vertex(plus(root,across,.57*wid*flip),nrm,u1,v1,scale(col,.89),w)
+    surf.vertex(tip,nrm,(u0+u1)/2,v0,col,windFn(1,tip))
+    if(flip>0)surf.i.push(b,b+2,b+1)
+    else surf.i.push(b,b+1,b+2)
+    return
+  }
 
   for(let j=0;j<=rows;j++){
     const fy=j/rows
@@ -1066,12 +1079,9 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
   // -------------------------------------------------------------------------
   // C. Graceful Asymmetric Upright Fountain Vase Rosette of Arching 3D Fronds
   // -------------------------------------------------------------------------
-  const frondCount=lod===0?baseFronds:lod===1?Math.max(6,Math.round(baseFronds*.52)):Math.max(4,Math.round(baseFronds*.32))
-  const rachisSegs=lod===0?6:lod===1?4:2
-  const rachisSides=lod===0?4:3
-  const pinnaPairs=lod===0?8:lod===1?3:1
-  const bladeStartFrac=.16 // lower 16% is bare dark-to-straw 3D stipe rising from scaly crown
-  const apexStartFrac=lod===2?.44:.73 // upper 27% (56% at LOD 2) is slender 3D V-folded apex
+  const frondCount=baseFronds
+  const rachisSegs=6,rachisSides=lod===0?4:3
+  const pinnaPairs=8,bladeStartFrac=.16,apexStartFrac=.73
 
   // Pick one prominent outer-mid hero frond oriented cleanly toward sunlit +X/+Z
   const heroFrondIdx=Math.min(frondCount-1,Math.max(2,Math.floor(frondCount*.62)))
@@ -1079,6 +1089,7 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
   let inspectPinna=null,inspectArch=null
 
   for(let f=0;f<frondCount;f++){
+    const r=random(species.id,variant,'frond',f)
     const tier=f/Math.max(1,frondCount-1)
     let az=f===heroFrondIdx
       ?.40
@@ -1094,8 +1105,8 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
 
     // Natural multi-tier frond lengths: upright inner vase -> tall mid fountain -> sweeping outer skirt
     const lenMul=tier<.25?mix(.76,.96,tier/.25):tier<.75?mix(.96,1.10,(tier-.25)/.5):mix(1.08,.86,(tier-.75)/.25)
-    const fLen=H*lenMul*(f===heroFrondIdx?1.04:r(.89,1.11))
-    const maxBladeW=W*(fLen/H)*r(.94,1.08)*(lod===2?1.28:lod===1?1.14:1)
+    const fLen=bladeReach(env,az,H*lenMul*(f===heroFrondIdx?1.04:r(.89,1.11)))
+    const maxBladeW=W*(fLen/H)*r(.94,1.08)
 
     // Classic upright fountain-vase arch: steep graceful launch -> sweeping mid arch -> weeping tip
     const pitch0=clamp(mix(lift+.12,lift-.36,tier)+(f===heroFrondIdx?-.12:r(-.09,.09)),.74,1.48)
@@ -1122,7 +1133,7 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
         cx+=cyw*cp*ds
         cy+=sp*ds
         cz+=syw*cp*ds
-        if(s>3&&cy<.038)cy=.038
+        if(s>3)cy=Math.max(cy,(env?.supportFloor?.(cx,cz)??0)+.038)
       }
       const tang=point(cyw*cp,sp,syw*cp).normalize()
       let side=point(-syw,0,cyw).normalize()
@@ -1146,15 +1157,16 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
     }
 
     // 1. Continuous 3D grooved stipe & tapering central rachis
-    const rachisPts=[],rachisRads=[]
+    const rachisPts=[],rachisRads=[],rachisCross=[]
     // Slender herbaceous stipe (~6.8-10.0 mm at basal trophopod) tapering to delicate grooved rachis
     const rBase=clamp(.0032+fLen*.0024,.0035,.0054)
-    const rachisEndU=lod===2?.52:.84
+    const rachisEndU=.84
     for(let i=0;i<=rachisSegs;i++){
       const t=i/rachisSegs
       const u=t*rachisEndU
       const st=spineAt(u)
       rachisPts.push(st.p)
+      rachisCross.push(st.side)
       const swell=i===0?1.36:i===1?1.12:1.0
       rachisRads.push(Math.max(.0012,rBase*Math.pow(1-t*.72,.82)*swell))
     }
@@ -1170,13 +1182,14 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
       tint[2]*r(.95,1.03)
     ]
 
-    emitGroovedRachis(leaf,rachisPts,rachisRads,rachisSides,
-      (t,p)=>frondWind(t*rachisEndU,p),
-      {uv:STIPE_UV,groove:.28,pointed:true,upHint:spineUps[0],color:frondCol}
-    )
+    const pin=(t,p)=>frondWind(t*rachisEndU,p)
+    if(lod)rib(leaf,rachisPts,rachisRads,rachisCross,STIPE_UV,pin,()=>frondCol)
+    else emitGroovedRachis(leaf,rachisPts,rachisRads,rachisSides,pin,
+      {uv:STIPE_UV,groove:.28,pointed:true,upHint:spineUps[0],color:frondCol})
 
     // Small shaggy papery chaff scales clasping lower bare stipe on LOD 0
     if(lod===0&&f%2===0){
+      const r=random(species.id,variant,'scale',f)
       const stCh=spineAt(.075)
       emitChaffScale(leaf,stCh.p,
         stCh.tan.clone().multiplyScalar(.78).addScaledVector(stCh.side,r(-.35,.35)).addScaledVector(stCh.up,.32),
@@ -1203,6 +1216,10 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
         const altShift=side>0?(.36/Math.max(1,pinnaPairs))*ramp(.05,.40,bp):0
         const u=clamp(mix(bladeStartFrac,apexStartFrac-.015,bp)+altShift*(apexStartFrac-bladeStartFrac),bladeStartFrac,apexStartFrac)
         const st=spineAt(u)
+        // The rendered support follows chords between the rib stations.
+        // Grow from that chord, including on the inside of a tight arch.
+        const station=u/rachisEndU*rachisSegs,index=Math.floor(station)
+        st.p.lerpVectors(rachisPts[index],rachisPts[index+1],station-index)
 
         // Basal pinnae slightly reflexed (-0.18..0.04); mid-upper pinnae sweep gracefully forward!
         const forwardSweep=mix(-.16,.46,bp)+r(-.04,.04)
@@ -1216,11 +1233,11 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
 
         const pLen=maxBladeW*.56*env*r(.94,1.06)
         // Lush lacy width (~1.42x pairStep) so adjacent pinnae brush organically with zero bald gaps!
-        const pWid=clamp(pairStep*mix(1.26,1.48,env)*(lod===2?1.52:lod===1?1.26:1),pLen*.38,pLen*.62)
+        const pWid=clamp(pairStep*mix(1.26,1.48,env),pLen*.38,pLen*.62)
 
         const laneIdx=p===0?3:(p%3===1&&pinnaSlotBase===0?1:pinnaSlotBase)
         // 2-row gracefully arched 3D pinnae on hero mid-blade; clean cambered 1-row elsewhere
-        const pRows=lod===0&&f===heroFrondIdx&&(p>=2&&p<=5)?2:1
+        const pRows=lod===2?0:!lod&&f===heroFrondIdx&&p>=2&&p<=5?2:1
 
         emit3DPinna(
           leaf,PINNA_RECTS[laneIdx],st.p,pinnaDir,st.tan,st.up,
@@ -1258,7 +1275,7 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
     }
     const apexRows=lod===0?2:1
     const apexCols=lod===2?1:2
-    const apexBaseHalfW=maxBladeW*(lod===2?.44:.26)
+    const apexBaseHalfW=maxBladeW*.26
     emit3DFrondApex(
       leaf,aPts,aSides,aUps,apexBaseHalfW,apexRows,apexCols,
       (fy,pt)=>frondWind(mix(apexBaseU,1.0,fy),pt),
@@ -1309,7 +1326,7 @@ export function grow(species,variant,lod=0,env=null,helpers={}){
 
   model.tags={
     species:species.id,archetype:'fern',variant,lod,
-    inspect,
+    inspect,growth:{fronds:frondCount,pinnaPairs},supports:[[0,-.044*rScale,0]],
     animation:{wind:wProf,touchRadius:wProf.touchRadius,height:H,reach:H*.88}
   }
   return model

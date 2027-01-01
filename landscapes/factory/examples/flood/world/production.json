@@ -1,0 +1,14 @@
+{
+  "schema":1,
+  "worlds":{
+    "gorge":{
+      "horizon":{"distance":174,"relief":38,"forest":1},
+      "marks":[
+        {"id":"start","at":[23,-20]},
+        {"id":"spring","at":[-4,-68]},
+        {"id":"bend","at":[5,7]},
+        {"id":"outlet","at":[-12,65]}
+      ]
+    }
+  }
+}

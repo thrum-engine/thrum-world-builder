@@ -18,6 +18,24 @@ test('portable kits contain the complete starter inputs and offline skill links'
     assert(runtime[file],file)
   }
   assert(!Object.keys(runtime).some(file=>file.endsWith('.test.mjs')))
+  const scripts='factory/scripts/grove/'
+  assert(game['.grove/soundscapes.md'])
+  for(const file of ['sdk/soundscape.mjs','sdk/soundscape.rs.in'])
+    assert(runtime[scripts+file],file)
+  for(const file of ['sdk.mjs','sdk-editions.mjs','sdk/visit.mjs','integration/public-study.mjs','integration/sdk-game.mjs'])
+    assert(runtime[scripts+file],file)
+  assert(!Object.keys(runtime).some(name=>/\/(?:thrum-game\/|thrum-(?:run|target|cargo)\.mjs|browser-(?:host|pack)\.mjs|integration\/station\.in)/.test(name)))
+  for(const id of ['river-bend','cinder'])assert(runtime['examples/world/'+id+'.thrum.json'])
+  for(const file of ['grove.json','README.md','world/river.json','world/stand.json','river-cases.json','reach-cases.json','ferry-walk.json'])
+    assert(runtime['factory/examples/flood/'+file],file)
+  for(const file of ['flood.mjs','drywalk.mjs','machines/README.md'])
+    assert(runtime[scripts+file],file)
+  assert(!runtime[scripts+'kit.mjs'])
+  for(const file of ['kit-library.mjs','kit-audit.mjs','kit-search.mjs','kit-parts.mjs','kit-room.mjs','fit-foundation.mjs',
+    'sdk/compile.mjs','sdk/managed.mjs','sdk/read.rs.in',
+    'machines/routes.mjs','machines/index.mjs','soil/family.mjs','soil/silt.mjs','soil/courses.mjs',
+    'settle.mjs','settle/solve.mjs','settle/site.mjs','settle/stage.mjs','settle/contact.mjs','settle/preview.mjs'])
+    assert(runtime[scripts+file],file)
   const tree=join(dir,'game')
   skillLinks(tree,game)
   appendFileSync(join(tree,'.agents/skills/build-game-world/SKILL.md'),

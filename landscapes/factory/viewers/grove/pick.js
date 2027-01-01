@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {cellAt,cellKey} from '/pages.mjs'
 import {section} from '/terrain.mjs'
+import {foliageVS,plantCoverage} from './light.js'
 
 // A 3x3 raster uses the same camera, wind, level, sidedness, cutout textures
 // and vertex programs as the last main pass. Only an explicit pick pays for it.
@@ -9,6 +10,12 @@ import {section} from '/terrain.mjs'
 const fragment=`
 varying float label;
 uniform float writeDepth;
+#ifdef PLANT
+uniform vec2 firstPixel;
+${plantCoverage}
+#else
+const float leafCutoff=.5;
+#endif
 #ifdef CUTOUT
 uniform sampler2D albedo;
 uniform float mask;
@@ -16,7 +23,10 @@ varying vec2 tex;
 #endif
 void main(){
   #ifdef CUTOUT
-  if(mask>.5&&texture2D(albedo,tex).a<.5)discard;
+  if(mask>.5&&texture2D(albedo,tex).a<leafCutoff)discard;
+  #endif
+  #ifdef PLANT
+  keepPlant(gl_FragCoord.xy+firstPixel);
   #endif
   float code=writeDepth>.5?round(gl_FragCoord.z*16777215.):label;
   gl_FragColor=vec4(mod(floor(code/vec3(1.,256.,65536.)),256.)/255.,1.);
@@ -26,6 +36,7 @@ export function picker(renderer,scene,camera,lib,stand){
   const target=new T.WebGLRenderTarget(3,3,{depthBuffer:true})
   const surfaces=new Uint8Array(36),depth=new Uint8Array(36)
   const flag={value:0}
+  const firstPixel={value:new T.Vector2()}
   const cache=new WeakMap()
   function material(source){
     if(cache.has(source))return cache.get(source)
@@ -33,8 +44,8 @@ export function picker(renderer,scene,camera,lib,stand){
       vertexShader:'varying float label; uniform float offsetID;\n'+source.vertexShader.replace('void main(){',
         'void main(){ label=offsetID; \n#ifdef USE_INSTANCING\n label+=float(gl_InstanceID);\n#endif\n'),
       fragmentShader:fragment,
-      uniforms:{...source.uniforms,writeDepth:flag,offsetID:{value:0}},
-      defines:source.uniforms.albedo?{CUTOUT:1}:{},
+      uniforms:{...source.uniforms,writeDepth:flag,offsetID:{value:0},firstPixel},
+      defines:{...(source.uniforms.albedo?{CUTOUT:1}:{}),...(source.vertexShader===foliageVS?{PLANT:1}:{})},
       side:source.side
     })
     cache.set(source,result)
@@ -65,6 +76,8 @@ export function picker(renderer,scene,camera,lib,stand){
       }
       if(cursor>=16777216)throw Error('Too many visible items to pick')
       target.viewport.set(1-x,1-(h-1-y),w,h)
+      // Reconstruct the main canvas pixel for the two halves of a mesh blend.
+      firstPixel.value.set(-target.viewport.x,-target.viewport.y)
       renderer.setRenderTarget(target)
       for(const [i,out] of [surfaces,depth].entries()){
         flag.value=i

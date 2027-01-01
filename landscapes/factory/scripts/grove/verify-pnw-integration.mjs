@@ -1,22 +1,17 @@
 #!/usr/bin/env node
-// Deterministic multi-biome Thrum Metal verification CLI.
-// Initializes an isolated scratch Thrum project via init(), populates all 21
-// Pacific Northwest botanical species with projection.inSitu in River Bend
-// while keeping Cinder Reach and examples/ untouched, verifies check/deliver
-// budgets (64 MiB ASTC4x4, 96 MiB total mesh, 64 MiB shared kit), renders
-// 7 golden-hour River Bend and 5 default-daylight Cinder Reach Metal stills,
-// and saves images + report.json to --out <dir> before scratch cleanup.
-//
-// Usage:
-//   npm run scratch -- node factory/scripts/grove/verify-pnw-integration.mjs [--out DIR]
+// Exercise all 21 PNW species in the public Thrum Game SDK. The archived
+// projection validator below remains usable for previously captured studies.
+// Use --check-only for a renderer-free build, or --target chrome-webgpu to
+// capture in headless Chrome instead of the default offscreen target.
 import assert from 'node:assert/strict'
-import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {basename,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-import {init,templates} from './project.mjs'
-import {run as runCli} from './cli.mjs'
-import {thrumRun} from './thrum-run.mjs'
+import {init,local,templates} from './project.mjs'
+import {publishStudy,captureStudy} from './integration/public-study.mjs'
+import {checked,inputs,rules} from './reuse.mjs'
+import {preflight} from './check.mjs'
 import {SPECIES} from './species-registry.mjs'
 import {json,repo,save} from './files.mjs'
 
@@ -66,16 +61,6 @@ export const BUDGET_CAPS=Object.freeze({
 
 const PNG_MAGIC='89504e470d0a1a0a'
 
-export function resolveEngineEnv(env=process.env){
-  const thrumRoot=resolve(env.THRUM_ROOT||'/Users/ryannel/Workspace/thrum-engine')
-  const thrumCook=resolve(env.THRUM_COOK||join(thrumRoot,'target.noindex/release/thrum-cook'))
-  assert(existsSync(join(thrumRoot,'crates/thrum-app/Cargo.toml')),
-    `Thrum engine workspace not found at THRUM_ROOT=${thrumRoot}`)
-  assert(existsSync(thrumCook),
-    `Thrum cooker binary not found at THRUM_COOK=${thrumCook}`)
-  return {thrumRoot,thrumCook}
-}
-
 export function assertDeliveryUnmodified(groveConfig,referenceConfig){
   assert(groveConfig?.delivery,'Missing delivery settings in scratch grove.json')
   assert(referenceConfig?.delivery,'Missing delivery settings in reference grove.json')
@@ -115,6 +100,15 @@ export function enableRiverBendInSitu(baseThrumSettings,inSitu=DEFAULT_IN_SITU){
   const next=structuredClone(baseThrumSettings)
   next.projection.inSitu={...inSitu}
   return next
+}
+
+// Keep all 21 species and their authored densities under the starter's
+// 64 MiB Chrome mesh cap. Nine of the ten stone variants leave room for
+// every botanical form. This choice applies only to the expansion study.
+export function studyStand(baseStand){
+  const stand=buildRiverBend21Stand(baseStand)
+  stand.understory.rock=stand.understory.rock.filter(id=>id!==9)
+  return stand
 }
 
 export function summarizeResidentSpecies(statsTypes){
@@ -225,143 +219,86 @@ export function validateWorldEvidence(worldId,{
   }
 }
 
-export async function verifyPnwIntegration({outDir=null,env=process.env}={}){
-  const {thrumRoot,thrumCook}=resolveEngineEnv(env)
-  const prevRoot=process.env.THRUM_ROOT
-  const prevCook=process.env.THRUM_COOK
-  process.env.THRUM_ROOT=thrumRoot
-  process.env.THRUM_COOK=thrumCook
-
-  let ownWorkDir=null
-  let workDir
-  if(env.THRUM_RUN){
-    mkdirSync(env.THRUM_RUN,{recursive:true})
-    workDir=mkdtempSync(join(env.THRUM_RUN,'pnw-integration-'))
-  }else{
-    const runsRoot=join(repo,'tmp/runs')
-    mkdirSync(runsRoot,{recursive:true})
-    ownWorkDir=mkdtempSync(join(runsRoot,'pnw-integration-'))
-    workDir=ownWorkDir
+// Check the public placements themselves. A routed overview only sees a
+// subset of the original stand, and cannot prove that a pinned tree survived.
+export function sdkPopulation(game,world,files,held){
+  const resident={}
+  let found=0
+  for(const group of world.groups){
+    const prefix='assets/world/'+world.id+'/'+group.asset+'-p'
+    const pages=Object.keys(files).filter(name=>name.startsWith(prefix)&&/^\d+\.data\.bin$/.test(name.slice(prefix.length)))
+    let count=0
+    for(const name of pages){
+      const data=readFileSync(local(game,name))
+      assert.equal(data.toString('ascii',0,4),'TPL1')
+      for(let offset=4;offset<data.length;){
+        const start=offset+21,end=start+data[offset+20]
+        assert(end>start&&end<=data.length,'Invalid SDK placement in '+name)
+        if(held&&end-start===held.length&&data.toString('utf8',start,end)===held)found++
+        offset=end
+        count++
+      }
+    }
+    assert.equal(count,group.count,'Incomplete placement bank for '+group.asset)
+    const species=group.asset.split('-')[0]
+    resident[species]=(resident[species]??0)+count
   }
+  assert.equal(Object.values(resident).reduce((a,b)=>a+b,0),world.placements,'Wrong SDK population')
+  if(held)assert.equal(found,1,'Expected one pinned choice '+held)
+  return resident
+}
 
+export async function verifyPnwIntegration({outDir=null,env=process.env,checkOnly=false,target='offscreen'}={}){
+  assert(['offscreen','chrome-webgpu'].includes(target),'Choose offscreen or chrome-webgpu')
+  const runs=env.THRUM_RUN||join(repo,'tmp/runs')
+  mkdirSync(runs,{recursive:true})
+  const work=mkdtempSync(join(runs,'pnw-integration-'))
+  const game=join(work,'game')
+  const out=outDir?resolve(outDir):work
   try{
-    const gameDir=join(workDir,'game')
-    const buildDir=join(workDir,'build')
-    mkdirSync(gameDir,{recursive:true})
-
-    // Initialize clean Thrum game project with both starter worlds without mutating examples/.
-    init(gameDir,'thrum','both')
-
-    // Assert unmodified device and per-cell budgets from examples/grove.json.
-    const referenceGrove=json(join(templates,'grove.json'))
-    const scratchGrove=json(join(gameDir,'grove.json'))
-    assertDeliveryUnmodified(scratchGrove,referenceGrove)
-
-    // Verify pinned starter choices preserved.
-    const choicesFile=join(gameDir,'world/grove/river-bend.choices.json')
-    assert(existsSync(choicesFile),'Missing river-bend.choices.json in initialized scratch game')
-
-    // Populate all 21 PNW species and enable projection.inSitu on River Bend only.
-    const standPath=join(gameDir,'world/grove/stand.json')
-    const stand21=buildRiverBend21Stand(json(standPath))
-    save(standPath,stand21)
-
-    const rbThrumPath=join(gameDir,'world/river-bend.thrum.json')
-    const rbThrum=enableRiverBendInSitu(json(rbThrumPath))
-    save(rbThrumPath,rbThrum)
-
-    // Build, check, and deliver both worlds to Thrum.
-    await runCli(gameDir,['--game',gameDir,'--out',buildDir,'deliver','all'])
-
-    // Render 7 golden-hour River Bend Metal stills and 5 default-daylight Cinder Reach stills.
-    const rbStills=await thrumRun(gameDir,'river-bend',buildDir,'stills',{light:'golden'})
-    const ciStills=await thrumRun(gameDir,'cinder',buildDir,'stills',{})
-
-    const rbCheck=json(join(buildDir,'checks/river-bend.json'))
-    const rbReceipt=json(join(rbStills.out,'receipt.json'))
-    const rbProjection=json(join(buildDir,'exhibit',rbReceipt.projection,'projection.json'))
-
-    const ciCheck=json(join(buildDir,'checks/cinder.json'))
-    const ciReceipt=json(join(ciStills.out,'receipt.json'))
-    const ciProjection=json(join(buildDir,'exhibit',ciReceipt.projection,'projection.json'))
-
-    const riverBend=validateWorldEvidence('river-bend',{
-      checkReport:rbCheck,
-      projectionReport:rbProjection,
-      stillsReceipt:rbReceipt,
-      stillsDir:rbStills.out,
-      expectedShots:7,
-      requireFlow:true,
-      requireAll21:true,
-      requireInSitu:true,
-      requireKeptId:'fir/-6/-8'
-    })
-
-    const cinder=validateWorldEvidence('cinder',{
-      checkReport:ciCheck,
-      projectionReport:ciProjection,
-      stillsReceipt:ciReceipt,
-      stillsDir:ciStills.out,
-      expectedShots:5,
-      requireFlow:false,
-      requireAll21:false,
-      requireInSitu:false,
-      requireKeptId:null
-    })
-
-    assert.equal(rbReceipt.consumer.revision,ciReceipt.consumer.revision,
-      'Engine revision mismatch between River Bend and Cinder Reach runs')
-
-    const report={
-      engine:{
-        revision:rbReceipt.consumer.revision,
-        modified:rbReceipt.consumer.modified
-      },
-      worlds:{
-        'river-bend':riverBend,
-        cinder
+    mkdirSync(game)
+    init(game,'thrum','both')
+    assertDeliveryUnmodified(json(join(game,'grove.json')),json(join(templates,'grove.json')))
+    const stand=join(game,'world/grove/stand.json')
+    save(stand,studyStand(json(stand)))
+    const content=await publishStudy(game,{render:!checkOnly})
+    const base=join(game,'build/grove'),products=join(base,'products')
+    const result={engine:'thrum',target:checkOnly?null:target,adapter:content.files['src/rules/world.rs'],
+      palette:{species:ALL_21_SPECIES,rockVariants:json(stand).understory.rock},worlds:{}}
+    assert.deepEqual(content.report.worlds.map(w=>w.id),['river-bend','cinder'])
+    for(const world of content.report.worlds){
+      const {id}=world
+      const {stats}=checked(base,{...inputs(products,id),tools:rules()},'blocks',false,()=>preflight(products,id))
+      assert(stats.ok&&stats.verifiedAllKeys&&stats.budget.ok,'Budget or preflight failed for '+id)
+      assert.deepEqual(stats.descriptor,world.source,'SDK and checked worlds differ')
+      const resident=sdkPopulation(game,world,content.files,id==='river-bend'?'fir/-6/-8':undefined)
+      if(id==='river-bend')for(const kind of ALL_21_SPECIES){
+        assert(stats.counts[kind]>0&&resident[kind]>0,'Missing SDK species '+kind)
+      }
+      const study=result.worlds[id]={checkOk:true,counts:stats.counts,resident,placements:world.placements,
+        sharedMeshBytes:stats.shared.meshBytes,estimatedBlockBytes:stats.shared.blocks,images:[]}
+      if(!checkOnly){
+        const capture=await captureStudy(game,content,id,target,out)
+        study.images=capture.frames.map(({file,width,height,sha256})=>{
+          verifyPngDimensions(join(capture.dir,file),width,height)
+          return {file,width,height,sha256}
+        })
+        study.capture=basename(capture.dir)
       }
     }
-
-    if(outDir){
-      const dest=resolve(outDir)
-      const rbDest=join(dest,'river-bend')
-      const ciDest=join(dest,'cinder')
-      mkdirSync(rbDest,{recursive:true})
-      mkdirSync(ciDest,{recursive:true})
-      for(const shot of riverBend.images){
-        copyFileSync(join(rbStills.out,shot.file),join(rbDest,shot.file))
-      }
-      for(const shot of cinder.images){
-        copyFileSync(join(ciStills.out,shot.file),join(ciDest,shot.file))
-      }
-      save(join(dest,'report.json'),report)
-    }
-
-    return report
+    if(outDir){mkdirSync(out,{recursive:true});save(join(out,'report.json'),result)}
+    return result
   }finally{
-    if(prevRoot===undefined)delete process.env.THRUM_ROOT
-    else process.env.THRUM_ROOT=prevRoot
-    if(prevCook===undefined)delete process.env.THRUM_COOK
-    else process.env.THRUM_COOK=prevCook
-    if(ownWorkDir)rmSync(ownWorkDir,{recursive:true,force:true,maxRetries:3})
+    if(!env.THRUM_RUN)rmSync(work,{recursive:true,force:true,maxRetries:3})
   }
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const {values}=parseArgs({options:{out:{type:'string'}}})
-  const report=await verifyPnwIntegration({outDir:values.out??null})
-  console.log(JSON.stringify({
-    engine:report.engine,
-    worlds:Object.fromEntries(Object.entries(report.worlds).map(([id,w])=>[id,{
-      checkOk:w.checkOk,
-      sharedMeshMiB:+(w.sharedMeshBytes/MiB).toFixed(2),
-      inSituMeshMiB:+((w.inSitu?.meshBytes??0)/MiB).toFixed(2),
-      totalMeshMiB:+(w.totalMeshBytes/MiB).toFixed(2),
-      astc4x4MiB:+(w.astc4x4PayloadBytes/MiB).toFixed(2),
-      speciesPlaced:Object.keys(w.counts).length,
-      speciesResident:Object.keys(w.resident).length,
-      shots:w.images.length
-    }]))
+  const {values}=parseArgs({options:{out:{type:'string'},target:{type:'string'},'check-only':{type:'boolean'}}})
+  const report=await verifyPnwIntegration({outDir:values.out,target:values.target,checkOnly:values['check-only']})
+  console.log(JSON.stringify({engine:report.engine,target:report.target,worlds:Object.fromEntries(
+    Object.entries(report.worlds).map(([id,w])=>[id,{checkOk:w.checkOk,placements:w.placements,
+      sharedMeshMiB:+(w.sharedMeshBytes/MiB).toFixed(2),estimatedBlockMiB:+(w.estimatedBlockBytes/MiB).toFixed(2),
+      speciesPlaced:Object.keys(w.counts).length,speciesDelivered:Object.keys(w.resident).length,shots:w.images.length}]))
   },null,2))
 }

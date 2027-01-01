@@ -14,6 +14,7 @@ import sharp from 'sharp'
 import {sources as mitSources} from '../files.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {Model} from '../mesh.mjs'
+import {bladeReach} from '../leaf-axis.mjs'
 import {clamp,mix,ramp,blend,point,plus,scale,noise,random,UP,TAU,still} from '../math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
@@ -192,12 +193,19 @@ async function compileTrilliumAtlas(outFile){
         const msi=(ly*128+sx)*3
         const lum=petalSrc[msi]*.30+petalSrc[msi+1]*.58+petalSrc[msi+2]*.12
         const veinDelta=(lum-pLumMean)/255
-        const flute=.024*Math.sin((u-.5)*Math.PI*12)*ramp(.04,.24,1-v)*(1-ramp(.86,1,1-v))
+        // The pale tissue is translucent, with folds and slender veins
+        // opening out from the claw. Keep headroom for direct sun.
+        const t=1-v,axis=su+.017*Math.sin(10*t+4*u)*su
+        const run=axis*(1.12-.29*t)+.028*Math.sin(5.4*t+u*5)
+        const channel=Math.abs(Math.sin(3.35*Math.PI*run))
+        const fibres=Math.cos(37*run+1.4*t)*Math.sin(79*run+.9*t)
+        const groove=(1-ramp(.035,.36,channel))*(1-ramp(.76,1,su))
+        const flute=.033*Math.sin(17*run-2.8*t)+.014*fibres-.067*groove
         const throat=ramp(.74,1.0,v)
-        const detail=clamp(1+veinDelta*.44+flute,.84,1.05)
-        const pr=mix(250,234,throat)*detail
-        const pg=mix(250,240,throat)*detail
-        const pb=mix(248,220,throat)*detail
+        const detail=clamp(1+veinDelta*.52+flute*ramp(0,.14,t)-.04*(1-ramp(.015,.06,su)),.73,1.075)
+        const pr=mix(232,189,throat)*detail
+        const pg=mix(233,202,throat)*detail
+        const pb=mix(230,151,throat)*detail
         const o=((256+ly)*W+(256+lx))*4
         out[o]=byte(pr);out[o+1]=byte(pg);out[o+2]=byte(pb);out[o+3]=255
       }
@@ -258,7 +266,7 @@ export const atlasGroups={
 // reading as smooth fleshy herbaceous vascular striations when tinted burgundy->green.
 export const spec={
   id:'trillium',label:'Western trillium',scientific:'Trillium ovatum',biome:'temperate',
-  archetype:'forb',layer:'ground',variants:[0,1],
+  archetype:'forb',layer:'ground',generators:['leaf-axis'],variants:[0,1],
   atlas:['trillium-sheet','pnw-bark'],foliageMat:'trillium',woodMat:'pnwbark',barkStrip:0,leafSlot:0,
   ranges:[2.2,5.8,14.0],pitch:.96,crownRadius:.16,stemRadius:.008,soilDepth:.18,
   niche:{dy:[.38,22],slope:[0,.78],moisture:[.44,1],sun:[.04,.55],shade:[.36,1],trail:.32,affinity:'old-growth-duff'},
@@ -268,7 +276,7 @@ export const spec={
     {style:'trillium',height:.27,spread:.152,stems:1,blush:0},
     {style:'trillium',height:.32,spread:.168,stems:2,blush:.72}
   ],
-  estMeshKiB:110
+  estMeshKiB:142,libraryMeshKiB:244
 }
 
 // ---------------------------------------------------------------------------
@@ -479,9 +487,11 @@ function sculptTrilliumBlossom(surf,origin,axisDir,petalBaseAz,cfg){
     }
   }
 
-  // 3. Three silky undulating sculpted 3D petals (elliptic-ovate tapering smoothly to a graceful acute point!)
-  const pRows=lod===0?9:lod===1?4:2
-  const pCols=lod===0?6:lod===1?4:2
+  // Three undulating petals taper from the shoulder to an acute point.
+  // More stations along the curved shoulder, fewer across each petal.
+  // Four columns keep the central crease with the same triangle count.
+  const pRows=14
+  const pCols=lod===0?4:2
   const petalOrigin=plus(recepCenter,up,.0026)
 
   const throatCol=blush>0
@@ -508,16 +518,16 @@ function sculptTrilliumBlossom(surf,origin,axisDir,petalBaseAz,cfg){
       // Broadly ovate-acute Trillium ovatum petal: narrow cupped base -> full shoulder at t~0.38 -> graceful pointed apex!
       const baseClaw=mix(.18,1,ramp(0,.22,t))
       const body=Math.sin(Math.pow(clamp(t,.015,.998),.70)*Math.PI)
-      const apexTaper=Math.pow(Math.max(0,1-t),1.05)*1.75
-      const wEnv=t>=.999?.014:Math.max(.014,baseClaw*Math.pow(body,.74)*mix(1,Math.min(1,apexTaper),ramp(.42,.95,t)))
-      const hw=pWid*.5*wEnv
+      const apexTaper=1-.5*ramp(.45,1,t)
+      const wEnv=t>=.999?.014:Math.max(.014,baseClaw*body**.79*apexTaper)
+      const hw=pWid*.54*wEnv*(1+.043*sx*Math.sin(6.7*t+rufflePhase))
       // Chalice funnel lift at throat, then graceful outward arch & gentle tip recurvature
       const outD=pLen*(.04+.96*Math.pow(t,.88))
       const rise=pLen*(.45*Math.sin(Math.pow(t,.76)*Math.PI*.66)-.26*Math.pow(t,2.28))
-      const cup=pWid*.10*sx*sx*Math.sin(t*Math.PI)
-      const midCrease=-pWid*.022*(1-Math.min(1,Math.abs(sx)*2.5))*Math.sin(t*Math.PI)
+      const cup=pWid*.126*sx*sx*Math.sin(t*Math.PI)
+      const midCrease=-pWid*.032*(1-Math.min(1,Math.abs(sx)*2.5))*Math.sin(t*Math.PI)
       const marginW=ramp(.32,1,Math.abs(sx))*ramp(.16,.44,t)*(1-ramp(.74,1,t))
-      const ruffle=.0034*marginW*Math.sin(t*13.0+rufflePhase+(sx>0?0:1.85))
+      const ruffle=pWid*marginW*(.065*Math.sin(t*12.3+rufflePhase+(sx>0?0:1.85))+.022*Math.sin(t*23+sx))
       const twist=tipTurn*sx*hw*t
       return plus(pBase,radDir,outD).addScaledVector(side,sx*hw).addScaledVector(up,rise+cup+midCrease+ruffle+twist)
     }
@@ -544,7 +554,7 @@ function sculptTrilliumBlossom(surf,origin,axisDir,petalBaseAz,cfg){
         const coreCol=t<.24?blend(throatCol,midCol,t/.24):blend(midCol,edgeTipCol,(t-.24)/.76)
         const marginFlush=blush>0?ramp(.40,1,Math.abs(sx))*ramp(.15,.50,t)*.55:0
         const col=marginFlush>0?blend(coreCol,edgeTipCol,marginFlush):coreCol
-        const sh=.89+.13*t-.04*sx*sx
+        const sh=.81+.18*ramp(.02,.81,t)+.025*Math.cos(5.6*sx+t*2)-.075*(1-ramp(.25,.62,t))*sx*sx
         surf.vertex(q,n,mix(PETAL_UV[0],PETAL_UV[2],u),mix(PETAL_UV[3],PETAL_UV[1],t),scale(col,sh),wind)
         if(j&&i){
           const b=surf.count-1
@@ -574,7 +584,7 @@ function sculptTrilliumBlossom(surf,origin,axisDir,petalBaseAz,cfg){
 
   // 5. Six connected 3D golden-yellow stamens (continuous tapered filament -> plump golden anther)
   if(lod<2){
-    const stSides=lod===0?6:4
+    const stSides=lod===0?5:3
     for(let k=0;k<6;k++){
       const az=petalBaseAz+k*(TAU/6)+r(-.04,.04)
       const radDir=right.clone().multiplyScalar(Math.cos(az)).addScaledVector(fwd,Math.sin(az)).normalize()
@@ -607,7 +617,6 @@ function sculptTrilliumBlossom(surf,origin,axisDir,petalBaseAz,cfg){
 export function grow(species,variant,lod=0,env=null,helpers){
   const form=species.forms[variant]
   assert(form,`Missing ${species.id} form ${variant}`)
-  const r=random('trillium-aaa',variant)
   const model=new Model(`${species.id}-${variant}-${lod}`)
   const wood=model.part(species.woodMat)
   const foliage=model.part(species.foliageMat)
@@ -615,7 +624,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
   const strip=species.barkStrip??0
   const wProf=species.wind
   const stemSides=lod===0?8:lod===1?6:4
-  const stems=lod===2?1:form.stems
+  const stems=form.stems
 
   // Low, subtle grounded soil/duff collar cushion (tapered crown skirt, never a bulbous radish!)
   const collarSides=lod===0?8:lod===1?6:4
@@ -633,6 +642,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   for(let s=0;s<stems;s++){
     const isPrimary=s===0
+    const r=random(species.id,variant,'scape',s)
     const phase=r(.06,.94)
     const h=form.height*(isPrimary?r(.95,1.05):r(.72,.80))
     const spread=form.spread*(isPrimary?r(.96,1.04):r(.82,.90))
@@ -648,9 +658,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
     const leanZ=Math.sin(spreadAz)*diverge+r(-.008,.008)
 
     // Sleek, tight papery-burgundy basal cataphyll sheath hugging the lower emerging scape
+    const sheathHeight=.042*r(.90,1.12)
     if(lod<2){
       const shMid=point(ox+leanX*.07,.016,oz+leanZ*.07)
-      const shTop=point(ox+leanX*.16,.042*r(.90,1.12),oz+leanZ*.16)
+      const shTop=point(ox+leanX*.16,sheathHeight,oz+leanZ*.16)
       helpers.barkTube(wood,
         [point(ox,-.014,oz),shMid,shTop],
         [.0072,.0068,.0050],lod===0?7:5,strip,{
@@ -663,7 +674,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
     // Fleshy upright burgundy-to-green herbaceous stem mapped to photographic green cuticle (SEPAL_UV)
     // so it reads as smooth, luminous living plant tissue (zero dark bark or horizontal tree lenticels!)
-    const stemSegs=lod===0?10:lod===1?6:3
+    const stemSegs=lod===0?7:lod===1?5:3
+    // A round stalk becomes a narrow lozenge at the last tier. Recover
+    // some of its apparent width without moving the base or the whorl.
+    const gauge=(stems===1?[1,1.50,1.72]:[1,1.24,1.43])[lod]
     const stemPath=[],stemRad=[]
     for(let i=0;i<=stemSegs;i++){
       const t=i/stemSegs
@@ -674,7 +688,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
       stemPath.push(point(sx,y,sz))
       const nodeSwell=t>.84?1+.26*ramp(.84,1,t):1
       const baseSwell=t<.14?1+.18*(1-t/.14):1
-      stemRad.push(.0046*mix(1.06,.86,t)*baseSwell*nodeSwell)
+      stemRad.push(.0046*gauge*mix(1.06,.86,t)*baseSwell*nodeSwell)
     }
     const nodePt=stemPath.at(-1)
     emitHerbaceousStem(foliage,stemPath,stemRad,stemSides,SEPAL_UV,
@@ -696,7 +710,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
     const flowerBase=plus(nodePt,pedDir,pedLen)
     const pedSegs=lod===0?6:lod===1?4:2
     const pedPath=[plus(nodePt,UP,-.004)]
-    const pedRad=[.0044]
+    const pedRad=[.0044*gauge]
     for(let i=0;i<=pedSegs;i++){
       const u=i/pedSegs,mu=1-u
       const q=point(
@@ -705,12 +719,12 @@ export function grow(species,variant,lod=0,env=null,helpers){
         mu*mu*nodePt.z+2*mu*u*pedCtrl.z+u*u*flowerBase.z
       )
       pedPath.push(q)
-      pedRad.push(mix(.0038,.0027,u))
+      pedRad.push(gauge*mix(.0038,.0027,u))
     }
     const topWind=helpers.windTuple(wProf,1,.65,0,phase)
     emitHerbaceousStem(foliage,pedPath,pedRad,lod===0?7:4,SEPAL_UV,
       t=>[mix(.92,.98,t),mix(1.04,1.08,t),mix(.82,.86,t)],
-      t=>helpers.windTuple(wProf,1,mix(.45,.72,t),0,phase))
+      t=>helpers.windTuple(wProf,1,mix(.45,.65,clamp((t*(pedSegs+1)-1)/pedSegs)),0,phase))
 
     // 3-fold whorl of broad ovate-rhombic photographic bracts radiating cleanly at ~120 deg
     const bractBaseAz=spreadAz+Math.PI/6+r(-.18,.18)
@@ -720,13 +734,13 @@ export function grow(species,variant,lod=0,env=null,helpers){
       const pitch=r(.12,.22)
       const dir=point(Math.cos(az)*Math.cos(pitch),Math.sin(pitch),Math.sin(az)*Math.cos(pitch)).normalize()
       const {along,across,normal}=helpers.sprayFrame(dir,UP)
-      const bLen=spread*r(.94,1.07)*(lod===2?1.16:1)
+      const bLen=bladeReach(env,az,spread*r(.94,1.07))
       // Tiny vertical spiral offset prevents coplanar basal z-fighting while keeping seamless node clasp
       const bOrigin=plus(nodePt,along,-.0015).addScaledVector(UP,-.0010+k*.0012)
       const bractForm=forms[(k+variant+s)%forms.length]
       const bTint=[r(.92,1.04),r(.95,1.06),r(.88,1.00)]
       sculptTrilliumBract(foliage,bractForm,bOrigin,along,across,normal,bLen,bTint,
-        ly=>helpers.windTuple(wProf,1,.48+ly*.22,ly,phase),{
+        ly=>helpers.windTuple(wProf,1,.45+ly*.25,ly,phase),{
           curl:r(-.27,-.18),cup:r(.09,.14),turn:r(-.12,.12),pleat:.022,lod
         })
       if(isPrimary&&k===0){
@@ -735,7 +749,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
 
     // Real 3D sculpted 3-merous blossom seated directly on flowerBase along blossomAxis!
-    const blossomAxis=flowerBase.clone().sub(pedPath.at(-2)).normalize()
+    const blossomAxis=flowerBase.clone().sub(pedCtrl).normalize()
     const petalBaseAz=bractBaseAz+Math.PI/3
     const petalLen=.064*r(.96,1.05)*(isPrimary?1:.88)
     const petalWid=petalLen*.56
@@ -789,7 +803,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
   }
 
   model.tags={
-    species:species.id,archetype:'forb',variant,lod,inspect,
+    species:species.id,archetype:'forb',variant,lod,inspect,growth:{stems},supports:[[0,-.016,0]],
     animation:{wind:wProf,touchRadius:wProf.touchRadius,height:form.height,reach:form.spread}
   }
   return model

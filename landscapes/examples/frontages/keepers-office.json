@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "worlds": {
+    "lowwater": {
+      "props": [
+        {"id":"tide-lamp","kit":"shelter","member":"board-light","at":{"anchor":"ferry","offset":[0,2.559,-2.7168]}},
+        {"id":"pressure","kit":"shelter","member":"barometer","at":{"anchor":"ferry","offset":[-1.046,1.881,-2.7168]}},
+        {"id":"mail","kit":"shelter","member":"dispatch","at":{"anchor":"ferry","offset":[1.034,1.79,-2.7168]}},
+        {"id":"lifejackets","kit":"shelter","member":"vest-rail","at":{"anchor":"ferry","offset":[3.1168,2.063,0]},"yaw":-90},
+        {"id":"shelter-plate","kit":"shelter","member":"refuge","at":{"anchor":"ferry","offset":[0,0.569,-1.6412]}},
+        {"id":"receiver","kit":"shelter","member":"radio","at":{"anchor":"ferry","offset":[-1.372,0.9592,-1.997]},"yaw":6,"solid":false},
+        {"id":"flask","kit":"shelter","member":"tea","at":{"anchor":"ferry","offset":[0.972,0.9592,-2.057]},"yaw":-9,"solid":false},
+        {"id":"dry-blankets","kit":"shelter","member":"bedroll","at":{"anchor":"ferry","offset":[-2.641,0.4912,0.387]},"yaw":90,"solid":false},
+        {"id":"boot-mat","kit":"shelter","member":"mat","at":{"anchor":"ferry","offset":[0.03,0.0016,0.668]},"solid":false}
+      ]
+    }
+  }
+}

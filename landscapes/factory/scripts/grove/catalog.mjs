@@ -3,7 +3,7 @@ import {readFileSync,readdirSync,statSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import validator from 'gltf-validator'
 import sharp from 'sharp'
-import {json,save,tools,family,sources as inputs,sourceIndex,publish,fileHash,stamp} from './files.mjs'
+import {json,save,tools,family,sources as inputs,inputChecks,publish,fileHash,stamp} from './files.mjs'
 import {localLayer,publishLayer,groundRoles} from './layers.mjs'
 import {material,writeTile,stumpMaps,tileSizes,conifers,coneTile} from './materials.mjs'
 import {swordAtlas,vergeAtlas,bladeAtlas} from './leaves.mjs'
@@ -45,15 +45,15 @@ import {twigFoot,branchAsset} from './balance.mjs'
 import {footprint} from './foot.mjs'
 import {supportVertices} from './stone-hull.mjs'
 import {assembly,familySpec} from './recipe.mjs'
-import {catalogFiles,combine,requests} from './components.mjs'
+import {catalogFiles,combine,requests,speciesRegistration} from './components.mjs'
 import {dependencyHash} from './deps.mjs'
 import {SPECIES,ATLAS_GROUPS} from './species-registry.mjs'
 import {compilePnwAtlases} from './botanical-atlas.mjs'
-import {growSpecies} from './archetypes.mjs'
+import {growLevels} from './archetypes.mjs'
 import {loadPrebuiltSpecies,optimizeLosslessPng} from './thrum-assets.mjs'
 
-export function fingerprint(names){
-  return {...Object.fromEntries([...names,'../world/terrain.mjs'].map(f=>[f,fileHash(join(tools,f))])),dependencies:dependencyHash}
+export function fingerprint(names,digest=fileHash){
+  return {...Object.fromEntries([...names,'../world/terrain.mjs'].map(f=>[f,digest(join(tools,f))])),dependencies:dependencyHash}
 }
 export function hashes(folder){
   return Object.fromEntries(readdirSync(folder).sort().filter(f=>f!=='product.json').map(f=>[f,fileHash(join(folder,f))]))
@@ -109,9 +109,9 @@ async function inventory(dir){
   return list
 }
 export function catalog(out,spec,root,{assetsRoot}={}){
-  return compile(out,spec,root,undefined,assetsRoot)
+  return compile(out,spec,root,undefined,assetsRoot,inputChecks())
 }
-async function compile(out,spec,root,worldLayers,assetsRoot){
+async function compile(out,spec,root,worldLayers,assetsRoot,checks){
   const prepared=assembly(spec)
   const {canopy,understory,profile,selected,includes,scope}=prepared
   const layers=worldLayers?Object.fromEntries(Object.entries(worldLayers).filter(([role])=>includes.includes(role))):prepared.layers
@@ -121,15 +121,17 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
   const jobs=requests(prepared,spec.growth)
   const stamps=scope==='family'&&jobs.length===1&&stampKinds.includes(jobs[0].kind)?jobs[0]:null
   const forest=canopy==='fir'
-  const sources=sourceIndex(required)
+  const sources=checks.sources(required)
   const local={}
   for(const [role,{source}] of Object.entries(layers)){
     if(typeof source==='string')assert(sources[source].file===source+'.png'&&sources[source].shape?.[2]===3,'Expected an opaque material source for '+source)
     else local[role]=localLayer(root,source)
   }
-  const files=fingerprint(catalogFiles(jobs.map(q=>q.kind)))
-  if(jobs.some(q=>Object.hasOwn(SPECIES,q.kind)))files['thrum-assets.mjs']=fileHash(join(tools,'thrum-assets.mjs'))
+  const files=fingerprint(catalogFiles(jobs.map(q=>q.kind)),checks.digest)
+  const registered=jobs.filter(q=>Object.hasOwn(SPECIES,q.kind))
+  if(registered.length)files['thrum-assets.mjs']=checks.digest(join(tools,'thrum-assets.mjs'))
   const input={scope,canopy,understory,profile,selected,sources,layers,files,node:process.version,sharp:sharp.versions.sharp,vips:sharp.versions.vips}
+  if(registered.length)input.registrations=Object.fromEntries(registered.map(({kind})=>[kind,speciesRegistration(kind)]))
   const modules=jobs.map(q=>SPECIES[q.kind]?.gameModule).filter(Boolean)
   if(modules.length)input.modules=modules
   const key='kit-'+stamp(input),dir=join(out,key)
@@ -146,7 +148,7 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
     const add=(...args)=>register(doc,registry,...args)
     const world=scope==='world'
     const linked=world?await combine({requests:jobs,dir,doc,registry,seams,load:async request=>{
-      const product=await compile(out,familySpec(request),root,layers,assetsRoot)
+      const product=await compile(out,familySpec(request),root,layers,assetsRoot,checks)
       if(product.cache.stamps)(cache.stamps??=[]).push(...product.cache.stamps)
       cache[product.cache.hit?'reused':'built'].push(request.kind)
       return product
@@ -222,7 +224,7 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
       const prebuilt=new Map()
       const missingPnw=[]
       for(const k of pnwKinds){
-        const hit=loadPrebuiltSpecies(k,understory[k],dir,{assetsRoot})
+        const hit=loadPrebuiltSpecies(k,understory[k],dir,{assetsRoot,buffersOnly:true,checks})
         if(hit)prebuilt.set(k,hit)
         else missingPnw.push(k)
       }
@@ -236,7 +238,7 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
           const group=ATLAS_GROUPS[key]
           if(!group.source&&group.file.endsWith('.png'))await optimizeLosslessPng(join(dir,group.file))
         }
-        let traceLeafAtlas=null
+        let traceBlades=null
         for(const k of missingPnw){
           const sp=SPECIES[k]
           const primary=ATLAS_GROUPS[sp.atlas?.[0]]
@@ -244,8 +246,8 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
           const grid=primary.traceGrid??2
           const cacheKey=`${primary.file}:${grid}`
           if(!tracedForms.has(cacheKey)){
-            traceLeafAtlas??=(await import('./in-situ.mjs')).traceLeafAtlas
-            tracedForms.set(cacheKey,await traceLeafAtlas(join(dir,primary.file),grid))
+            traceBlades??=(await import('./blade-fit.mjs')).traceBlades
+            tracedForms.set(cacheKey,await traceBlades(join(dir,primary.file),grid))
           }
         }
       }
@@ -261,9 +263,9 @@ async function compile(out,spec,root,worldLayers,assetsRoot){
           const hit=prebuilt.get(kind)
           const primary=ATLAS_GROUPS[sp.atlas?.[0]]
           const cacheKey=primary&&(primary.traceGrid||sp.compound==='trifoliate')?`${primary.file}:${primary.traceGrid??2}`:null
-          const env=cacheKey&&tracedForms.has(cacheKey)?{leafForms:tracedForms.get(cacheKey)}:null
+          const env=tracedForms.get(cacheKey)??null
           for(const id of ids){
-            const models=hit?hit.byVariant.get(id):[0,1,2].map(lod=>growSpecies(kind,id,lod,env))
+            const models=hit?hit.byVariant.get(id):growLevels(kind,id,env)
             const form=sp.forms[id]
             const attrs=sp.layer==='tree'?{radius:form.radius??sp.stemRadius,reach:form.reach??sp.crownRadius,species:kind}:
               {species:kind,archetype:sp.archetype}

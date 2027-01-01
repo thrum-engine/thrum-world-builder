@@ -2,6 +2,8 @@ import {trailEdge,layoutFor,hasLayout,featureDistance} from './layout.mjs'
 import {wallBodies} from './foundation.mjs'
 import {collar,wallCollar} from './collar.mjs'
 import {random,noise,rounded,seed,ramp,mix,TAU,clamp} from './math.mjs'
+import {establishment,floodHistory,floodProfiles,strandBanks,viableForm} from './flood-ecology.mjs'
+import {strandWood} from './stranded-wood.mjs'
 import {strandline} from './strandline.mjs'
 import {planPlates} from './plate-plan.mjs'
 import {formation,mineral} from './formation.mjs'
@@ -11,6 +13,7 @@ import {seedbed} from './land.mjs'
 import {clastPacking} from './stone-hull.mjs'
 import {armour,exposedSize} from './shoal.mjs'
 import {exposure} from './jointing.mjs'
+import {weatherScars} from './wind-history.mjs'
 import {fitGrowth,rooting} from './rooting.mjs'
 import {habitat,crownRadius} from './ecology.mjs'
 import {SPECIES,suitability} from './species-registry.mjs'
@@ -24,7 +27,7 @@ import assert from 'node:assert/strict'
 
 // Grid cells own stable candidates. Changing a density exposes the next ranks
 // of one stream. Species and cosmetic draws never advance a neighbour's stream.
-function candidates(bounds,step,seed,kind,visit){
+export function candidates(bounds,step,seed,kind,visit){
   for(const [x0,z0,x1,z1] of bounds){
     for(let i=Math.floor(x0/step);i*step<x1;i++)for(let j=Math.floor(z0/step);j*step<z1;j++){
       const id=kind+'/'+i+'/'+j
@@ -37,6 +40,9 @@ function candidates(bounds,step,seed,kind,visit){
 }
 function field(seed,spec,x,z){
   return .72*noise(x/spec,z/spec,seed)+.28*noise(x*.79,z*.79,seed+57)
+}
+export function recruitmentMoisture(seed,x,z,context){
+  return clamp(.24*field(seed+100,7.53,x,z)+.76*context.at(x,z,0))
 }
 export function grow(spec,world,data,kit,logs,works){
   const {forest,understory,floor,canopy}=spec
@@ -52,6 +58,7 @@ export function grow(spec,world,data,kit,logs,works){
   const breaks=understory.rock?.filter(i=>i>=6)??[]
   const {grid:{origin:[x0,z0],width,length,step}}=world
   const ground=(x,z)=>sample(data,world,x,z)
+  const history=floodHistory(world,data),profiles=floodProfiles(floor.inundation)
   const forms=Object.fromEntries(Object.entries(kit.registry).filter(([,e])=>e.canopy))
   const layout=hasLayout(world)?layoutFor(world):null
   const art=artDirection(spec.zones)
@@ -60,7 +67,7 @@ export function grow(spec,world,data,kit,logs,works){
     art.density=(kind,x,z)=>density(kind,x,z)*(1+layout.cover(x,z).meadow*
       (kind==='tuft'||kind==='flower'?.55:kind==='salal'||kind==='willow'?-.85:0))
   }
-  const storm=disturbance(treeSeed,forest.disturbance)
+  const storm=weatherScars(world,data,disturbance(treeSeed,forest.disturbance))
   const sites=[],solids=[]
   const map=[x0,z0,x0+width,z0+length]
   const owned=(x,z,[a,b,c,d])=>x>=a&&x<c&&z>=b&&z<d
@@ -241,26 +248,41 @@ export function grow(spec,world,data,kit,logs,works){
       const search=[Math.max(x0,a-radius-.002),Math.max(z0,b-radius-.002),Math.min(x0+width,c+radius+.002),Math.min(z0+length,d+radius+.002)]
       const generation=isTree?treeSeed:floorSeed
       const speciesSeed=seed(kind,generation)
-      candidates([search],pitch,generation,kind,({id,x,z,r,rank})=>{
+      const height=i=>kit.registry[kind+'-'+i].levels[0].bounds[1][1]
+      const order=isTree?ids.map((_,i)=>i).sort((a,b)=>height(ids[a])-height(ids[b])):null
+      function recruit({id,x,z,r,rank},round=0){
+        const gain=art.density(kind,x,z)
+        if(round&&gain<=round)return
         const {y,clearance,dy,slope,dx,dz}=bank(x,z)
         const p=clearance+(bed?.drift||0)*((noise(x*.51,z*.61,8231)-.5)*.81+(noise(x*.19,z*.23,349)-.5)*1.33+.14)
         const dist=nearest(x,z)
         if(dist<(isTree?1.65:sp.layer==='shrub'?.42:.12))return
         if(hero(x,z,isTree?2.1:sp.layer==='shrub'?1.1:.65))return
         const sun=context.at(x,z,1),shade=context.at(x,z,2),food=context.at(x,z,3)
-        const damp=clamp(.24*field(spec.seed+100,7.53,x,z)+.76*context.at(x,z,0))
-        const fitScore=suitability(sp,{dy,slope,moisture:damp,sun,shade,clearance:p})
+        const damp=recruitmentMoisture(spec.seed,x,z,context)
+        const profile=profiles[kind]
+        const site=profile?history?.at(x,z,y):null
+        const fitScore=suitability(sp,{dy,slope,moisture:damp,sun,shade,clearance:p})*establishment(site,profile)
         if(fitScore<=.02)return
         if(sp.archetype==='fungi'&&food<.42)return
         const cluster=field(speciesSeed,sp.archetype==='forb'?2.4:5.2,x,z)
         const probability=fitScore*(.25+1.45*ramp(.26,.72,cluster))*(sp.archetype==='fungi'?(.4+1.2*food):1)
-        const potential=density*pitch*pitch*probability*art.density(kind,x,z)
+        const scar=data.weatherReport&&isTree?storm?.(x,z):null
+        const potential=density*pitch*pitch*probability*(gain-round)*(scar?.density??1)
         if(rank>=potential)return
         if(!isTree&&sp.soilDepth>0){
           if(rank>=potential*seedbed(context.land.at(rounded(x,4),rounded(z,4)),sp.soilDepth))return
         }
-        const choice=ids[Math.floor(r()*ids.length)]
-        const size=isTree?r(.76,1.22):sp.layer==='shrub'?r(.72,1.24):r(.74,1.22)
+        // A zone ages a cohort on its existing sites. Measure the actual
+        // forms rather than assuming variant order expresses age. Keep
+        // individual variation, storm damage and the minimum flood height.
+        const age=isTree?2*art.maturity(.5,x,z)-1:0
+        const u=r()
+        const pick=age===0?Math.floor(u*ids.length):
+          order[Math.floor(mix(u,age>0?.99:.01,Math.abs(age)*.89)*ids.length)]
+        const size=isTree?mix(.76+age*.39,1.22+age*.22,r())*Math.max(.63,scar?.ageMultiplier??1):sp.layer==='shrub'?r(.72,1.24):r(.74,1.22)
+        const choice=viableForm(ids,pick,site,profile,i=>height(i)*size*.92)
+        if(choice===null)return
         if(isTree){
           const site=support(x,z,slope)
           if(site.survival===0)return
@@ -281,7 +303,16 @@ export function grow(spec,world,data,kit,logs,works){
         const sy=isTree?size*r(.92,1.10):size*r(.86,1.12)
         const tilt=sp.archetype==='bryophyte'||sp.archetype==='fungi'?[-dz*.75,dx*.75]:[0,0]
         plant(id,`${kind}-${choice}`,x,z,size,yaw,{y,tone,sy,sz:size,range:clamp(Math.sqrt(size),.6,1.35),tilt})
-      })
+      }
+      candidates([search],pitch,generation,kind,recruit)
+      // One candidate per cell otherwise saturates long before an artist's
+      // requested density. Seed extra cohorts only after the parent stand,
+      // and only within the affected area. All still compete for room.
+      if(isTree){
+        const extra=(spec.zones??[]).reduce((max,z)=>max*(Math.max(1,z.density?.[kind]??z.density?.all??1)),1)
+        for(let round=1;round<Math.min(4,extra);round++)
+          candidates([search],pitch,generation,kind+'/fill'+round,c=>recruit(c,round))
+      }
       return
     }
     const radius=['willow','salal','fern','flower','glass'].includes(kind)?1.8:0
@@ -302,7 +333,7 @@ export function grow(spec,world,data,kit,logs,works){
       const shade=vegetation?context.at(x,z,2):0
       const food=vegetation?context.at(x,z,3):0
       const soil=field(spec.seed+117,3.8,x,z)
-      const damp=vegetation?clamp(.24*field(spec.seed+100,7.53,x,z)+.76*context.at(x,z,0)):field(spec.seed+100,7.53,x,z)
+      const damp=vegetation?recruitmentMoisture(spec.seed,x,z,context):field(spec.seed+100,7.53,x,z)
       const edge=1-ramp(.38,.84,dy+.39*(damp-.5))
       const cluster=field(speciesSeed,kind==='flower'?2.24:4.64,x,z)
       let choice=ids[Math.floor(r()*ids.length)],probability=1,size=1,offset=0,yaw=r(0,TAU),sy=1,sz=1,tilt=[0,0]
@@ -765,7 +796,17 @@ export function grow(spec,world,data,kit,logs,works){
   // Trace the recent waterline from inside the channel. The river can
   // deposit wood high on a bar, at an angle to the local contour. Test the
   // full projected log against terrain and solid neighbours before seating.
-  if(washed?.length&&floor.density.windthrow>0&&world.river.enabled!==false){
+  if(history&&washed?.length&&floor.density.windthrow>0){
+    strandWood({history,seed:spec.seed,ground,bank,nearest,bounds:map,
+      assets:washed.map(i=>({asset:'windthrow-'+i,bole:kit.registry['windthrow-'+i].bole})),
+      density:(x,z)=>floor.density.windthrow*art.density('windthrow',x,z),
+      allowed:(x,z,r)=>owned(x,z,map)&&!hero(x,z,r),
+      put:({id,asset,x,z,s,yaw,tone,u,v,radius})=>{
+        const p=plant(id,asset,x,z,s,yaw,{tone,range:Math.sqrt(s)})
+        if(p)obstacle({id,x:p.x-u,z:p.z-v,endX:p.x+u,endZ:p.z+v,radius:radius*1.32,asset})
+      }
+    })
+  }else if(washed?.length&&floor.density.windthrow>0&&world.river.enabled!==false){
     const pitch=3.45
     for(const side of [-1,1])for(let row=Math.floor(z0/pitch);row*pitch<z0+length;row++){
       const id='strand/'+side+'/'+row
@@ -927,9 +968,10 @@ export function grow(spec,world,data,kit,logs,works){
     for(const f of layout?.embeds??[])collar(f,bounds,dressing)
     for(const f of walls)wallCollar(f,bounds,dressing)
     drift(bounds)
-    if(bed?.wrack!=null&&floor.density.litter&&world.river.enabled!==false){
+    if(bed?.wrack!=null&&floor.density.litter&&(history||world.river.enabled!==false)){
       strandline({
         strength:bed.wrack,seed:spec.seed,litter:understory.litter,bank,nearest,put:plant,
+        bands:strandBanks(history,ground,bank),
         level:z=>{const {stage}=section(world,z);return x=>ground(x,z)-stage},
         allowed:(x,z,r)=>owned(x,z,map)&&!hero(x,z,r),
         density:(x,z)=>art.density('litter',x,z)*Math.min(1,floor.density.litter)

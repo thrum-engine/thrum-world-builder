@@ -1,4 +1,5 @@
 import {pathProfiles,waterProfiles} from './path-profile.mjs'
+import {verifySettlement} from './settlement.mjs'
 import {hasLayout,layoutFor} from './layout.mjs'
 import {bearing,wallBodies,foundationDistance} from './foundation.mjs'
 import {measurePads} from './support.mjs'
@@ -244,18 +245,28 @@ export function preflight(out,id,{full=true,format='blocks'}={}){
   const settings=json(join(s.site,'inputs.json'))
   const grading=settings.spec.grading
   if(grading)assert.equal(grading.result,siteReport.heights,'The graded elevations differ from the design')
-  const original=grading?.source??siteReport.heights
+  const {erosionReport:erosion,hydrologyReport:flood,shallows,strata,geology}=settings.spec
+  const original=grading?.source??settings.spec.courseSource??siteReport.heights
+  const banks=flood?.beforeFill??original
+  if(flood){
+    assert.equal(flood.result,siteReport.heights,'The flood fields differ from the delivered terrain')
+    assert.equal(flood.shaped,shallows?.source??banks,'The terrain differs from the declared bank result')
+    if(flood.earthwork)assert.equal(flood.afterFill,original,'The dry access fill differs from the design')
+  }
+  if(erosion){
+    assert.equal(erosion.result,siteReport.heights,'The physical fields differ from the delivered terrain')
+    assert.equal(erosion.eroded,flood?.parent??shallows?.source??original,'The terrain differs from the declared storm result')
+  }
   if(settings.spec.course){
     assert(settings.spec.construction&&scene.construction===settings.spec.construction,'Missing engineered surface')
     assert.equal(settings.spec.graded,siteReport.heights,'The graded elevations differ from the design')
-  }else if(settings.spec.surface)assert.equal(settings.spec.surface.sha256,original)
+  }else if(settings.spec.surface)assert.equal(settings.spec.surface.sha256,erosion?.parent??original)
   else {
-    const {shallows,strata,geology}=settings.spec
     if(shallows){
       assert.deepEqual(scene.shallows,shallows,'The bed recipe differs from the delivered shallows')
-      assert.equal(shallows.result,original,'The riverbed differs from the declared shoal result')
+      assert.equal(shallows.result,banks,'The riverbed differs from the declared shoal result')
     }
-    if(strata)assert.equal(geology.result,shallows?.source??original,'The relief differs from the declared erosion result')
+    if(strata)assert.equal(geology.result,erosion?.parent??shallows?.source??original,'The relief differs from the declared erosion result')
   }
   const choices=verifyChoices(s,settings.spec.decisions)
   const metrics=census(s,{full})
@@ -322,6 +333,10 @@ export function preflight(out,id,{full=true,format='blocks'}={}){
     packedBytes:siteReport.packedBytes,roamMetres:scene.roam?.metres,checkedCanopy:scene.roam?.checkedCanopy,
     description:'Compressed profile and cold upload frames are estimates. The payload excludes runtime overhead and local root attachments.'}
   if(grading)result.earthwork=grading.earthwork
+  if(erosion)result.erosion=erosion
+  if(flood)result.hydrology=flood
+  if(settings.spec.settlementReport)result.settlement=verifySettlement(settings.spec.settlementReport,scene.world,
+    s.ground,scene.game?.player,settings.spec.ground.resolution)
   if(settings.spec.geology?.incision)result.incision=settings.spec.geology.incision
   if(scene.world.features?.length){
     const pads=measurePads(layoutFor(scene.world).footprints,scene.world.grid,
@@ -338,6 +353,7 @@ export function preflight(out,id,{full=true,format='blocks'}={}){
   }
   if(scene.game?.delivery)result.budget=budget(result,scene.game.delivery,format)
   result.ok=!result.paths?.some(p=>p.issues.length)&&!result.waterProfiles?.some(p=>!p.wet)
+    &&!result.settlement?.issues.length
     &&!result.pads?.some(p=>p.maxError>.001)
     &&(result.budget?.ok??true)&&!Object.values(metrics.fits).some(s=>s.exposed||s.suspended)
     &&!metrics.stand?.collisions&&!metrics.stand?.overLimit

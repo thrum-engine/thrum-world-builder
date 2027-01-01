@@ -1,0 +1,43 @@
+// The engine handles obstruction, distance and weather on each surface.
+// Keep foreground events in the game and only override these ambient loops.
+fn soundscape(
+    me: Me,
+    walkers: Query<(&Pose3d, &rules::Walker)>,
+    layers: Query<(Entity, &rules::world::SoundLayer)>,
+    rain: Query<&rules::world::GroundRain>,
+    weather: Res<Weather>,
+    mut air: Screen<Acoustics>,
+    mut mix: Shown<Sound>,
+) {
+    if let Some(bed) = rain.iter().next() {
+        *air = air
+            .clone()
+            .rain_on(thrum::RainOn::Ground, bed.sound)
+            .rain_on(thrum::RainOn::Roof, bed.sound)
+            .rain(bed.gain.f32());
+    }
+    let Some((pose, listener)) = walkers.get(me.character()) else {
+        return;
+    };
+    let [x, y, z] = pose.position;
+    let here = vec3(x, y, z);
+    let gust = (weather.wind_at(here).length().f32() / 6.0).clamp(0.16, 2.4);
+    let wet = (weather.rain_at(here).f32() / 19.0).clamp(0.0, 1.0);
+    let roof = listener.shade.f32().clamp(0.0, 1.0);
+    for (entity, layer) in &layers {
+        let wind = layer.gust.f32();
+        let mut gain = layer.gain.f32() * (1.0 + wind * (gust.sqrt() - 1.0));
+        gain *= 1.0 + layer.rain.f32() * wet;
+        if layer.shore {
+            gain *= listener.shore.f32();
+        }
+        let mut channel = mix.of(entity);
+        if !layer.spatial {
+            gain *= 1.0 - 0.52 * roof;
+            channel.muffled(0.48 * roof);
+        }
+        channel
+            .volume(gain.clamp(0.0, 1.0))
+            .pitch(layer.pitch.f32() * (1.0 + wind * (gust - 1.0) * 0.1));
+    }
+}

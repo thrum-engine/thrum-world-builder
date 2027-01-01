@@ -99,9 +99,10 @@ export function renderStudy(canvas,lib,options={}){
   function draw(pose,seconds,{reset=false,wind=1,quality=1,all=false,profile=false}={}){
     const started=performance.now()
     const [x,y,z,yaw,pitch]=pose
-    const stamp=[x,y,z,yaw,pitch,u.day.value,quality,stand.removed.size,lib.version].join('/')
-    const moved=stamp!==lastPose||reset
+    const stamp=[x,y,z,yaw,pitch,eye.projectionMatrix.elements[5],u.day.value,quality,stand.removed.size,lib.version].join('/')
+    const moved=stamp!==lastPose||reset||stats.blending>0||stats.advancing
     lastPose=stamp
+    const elapsed=seconds-u.time.value
     u.time.value=seconds;u.wind.value=wind
     if(moved){
       eye.position.set(x,y,z)
@@ -128,7 +129,8 @@ export function renderStudy(canvas,lib,options={}){
       sun.position.copy(local.applyQuaternion(sun.quaternion)).addScaledVector(u.sun.value,85)
       sun.updateMatrixWorld()
       sunClip.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse)
-      stand.mirror(mirror);stats=stand.set(eye,sun,reset,quality)
+      const steps=elapsed>0?Math.max(1,Math.min(4,Math.round(elapsed*120))):2
+      stand.mirror(mirror);stats=stand.set(eye,sun,reset,quality,steps)
     }
     const measures={}
     const prepMs=performance.now()-started

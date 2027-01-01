@@ -12,6 +12,7 @@ import {checkWalkway} from './walkway-check.mjs'
 import {clamp,rounded} from './math.mjs'
 import {sha,save,stamp,fileHash,publish,tools,json} from './files.mjs'
 import {drawBlueprint} from './blueprint-draw.mjs'
+import {accessSurvey} from './dry-access.mjs'
 
 function detailWindow(bounds,views,window){
   const [l,t,r,b]=bounds
@@ -60,12 +61,16 @@ export function blueprint({world,spec,views,source,works,study},player,bounds){
   const detail=detailBounds(extent,cameras,world,bounds)
   const profiles=pathProfiles(world,data,player)
   const paths=profiles.map(p=>p.summary)
-  const dry=world.river.enabled===false
+  const dry=world.river.enabled===false,flood=spec.hydrologyReport
   let low=Infinity,high=-Infinity,wet=0
   for(let i=0;i<data.h.length;i++){
     const y=data.h[i]
     low=Math.min(low,y);high=Math.max(high,y)
-    if(!dry&&y<data.rows[Math.floor(i/data.nx)].stage)wet++
+    if(flood){
+      const {kind,mean}=flood.controls
+      const stage=mean+(kind==='river'?data.rows[Math.floor(i/data.nx)].stage:0)
+      if(y<stage&&data.fields.flood_threshold[i]<=stage+1e-6)wet++
+    }else if(!dry&&y<data.rows[Math.floor(i/data.nx)].stage)wet++
   }
   const features=[
     ...world.features??[],
@@ -114,7 +119,17 @@ export function blueprint({world,spec,views,source,works,study},player,bounds){
   const walkways=design.walkways.map(f=>checkWalkway(f,world,ground,player))
   const terraces=design.embeds.filter(f=>f.benches).map(f=>({id:f.id,
     tiers:measureTerraces(f,ground,ground(...f.center),world.grid)}))
+  const {erosionReport:storm,settlementReport:settlement}=spec
+  const erosion=storm&&{passes:storm.controls.passes,changed:storm.changed,sinks:storm.sinks,maxCut:storm.maxCut,
+    maxFill:storm.maxFill,netM3:storm.netM3,erodedM3:storm.erodedM3,depositedM3:storm.depositedM3,
+    exportedM3:storm.exportedM3,suspendedM3:storm.suspendedM3,slumpedM3:storm.slumpedM3,
+    abrasionM3:storm.abrasionM3,saltationM3:storm.saltationM3,roundoffM3:storm.roundoffM3,arms:storm.arms??[]}
   const summary={schema:1,id:spec.id,name:spec.name??spec.id,units:'metres',bounds:extent,detail,
+    ...(erosion?{erosion}:{}),...(settlement?{settlement}:{}),
+    ...(flood?{hydrology:{...flood.controls,locked:flood.locked,lowWetM2:flood.lowWetM2,meanWetM2:flood.meanWetM2,
+      highWetM2:flood.highWetM2,surgeWetM2:flood.surgeWetM2,isolatedM2:flood.isolatedM2,intertidalM2:flood.intertidalM2,
+      scourM3:flood.scourM3,accretionM3:flood.accretionM3,exportedM3:flood.exportedM3,
+      access:accessSurvey(data,world,profiles),...(flood.earthwork?{earthwork:flood.earthwork}:{})}}:{}),
     ...(pads.length?{pads}:{}),
     ...(terraces.length?{terraces}:{}),
     ...(walkways.length?{walkways}:{}),
@@ -122,7 +137,7 @@ export function blueprint({world,spec,views,source,works,study},player,bounds){
     earthwork:spec.grading?.earthwork??null,
     elevation:[rounded(low,3),rounded(high,3)],contourInterval:Math.max(1,Math.ceil((high-low)/25)),
     heights:sha(Buffer.from(data.h.buffer,data.h.byteOffset,data.h.byteLength)),
-    water:{enabled:!dry,submergedSampleFraction:rounded(wet/data.h.length,5),profiles:waterProfiles(world,data),
+    water:{enabled:!dry||!!flood,submergedSampleFraction:rounded(wet/data.h.length,5),profiles:waterProfiles(world,data),
       course:dry?[]:world.river.course.map(([z,x])=>[x,z])},
     player:{radius:player.radius,maxGrade:player.maxGrade??1,wadingDepth:player.wadingDepth},
     paths,features,choices,conflicts,...(lines.length?{lines}:{}),sightlines:cameras.map(v=>sightline(world,data,v))}
@@ -148,7 +163,13 @@ export async function publishChart(out,land,chart,options){
     return {key,files:Object.fromEntries(files.map(f=>[f,fileHash(join(folder,f))]))}
   })
   const perspective=views?json(join(dir,'blueprint.json')).perspective:null
+  const {erosion,hydrology,settlement}=summary
   return {id:summary.id,map:join(dir,'blueprint.png'),summary:join(dir,'blueprint.json'),schema:join(dir,'blueprint.schema.json'),
+    ...(erosion?{erosion}:{}),
+    ...(hydrology?{hydrology}:{}),
+    ...(settlement?{settlement:{streets:settlement.streets.map(({id,length,bends,maxGrade,minCrest,minDip,clear})=>
+      ({id,length,bends,maxGrade,minCrest,minDip,clear})),lots:settlement.lots.length,rejected:settlement.rejected.length,
+      components:settlement.graph.components,doors:Object.keys(settlement.graph.doors).length,issues:settlement.issues}}:{}),
     ...(perspective?{perspective:{...perspective,images:perspective.images.map(v=>({...v,file:join(dir,v.file)}))}}:{}),
     elevation:summary.elevation,earthwork:summary.earthwork,paths:summary.paths.map(({points,...p})=>p),features:summary.features.length,
     ...(summary.pads?{pads:summary.pads}:{}),

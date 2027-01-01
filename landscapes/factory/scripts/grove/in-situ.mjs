@@ -1,3 +1,5 @@
+import {traceLeafAtlas,traceBlades} from './blade-fit.mjs'
+export {traceLeafAtlas}
 import {trailEdge} from './layout.mjs'
 // Grow selected high-salience plants directly into the finished environment:
 // terrain relief, boulders, outcrops, fallen timber, buttress roots, soil depth,
@@ -35,51 +37,6 @@ function readBankRecord(bank,i){
     key:bank.readBigUInt64LE(i*28).toString(),
     x:n(0),y:n(1),z:n(2),scale:n(3),yaw:-n(4)*RAD
   }
-}
-
-// Trace the 4-panel salal.cutout.png atlas (2x2 of salal/flush/patina/notch)
-// directly from the already-compiled kit image so zero extra textures are needed.
-export async function traceLeafAtlas(file,cols=2){
-  const {data,info:{width,height,channels}}=await sharp(file).ensureAlpha().raw().toBuffer({resolveWithObject:true})
-  assert(channels===4&&width%cols===0&&height%cols===0,'Expected RGBA leaf atlas divisible by grid size')
-  const cellW=width/cols,cellH=height/cols,forms=[]
-  for(let index=0;index<cols*cols;index++){
-    const ox=(index%cols)*cellW,oy=Math.floor(index/cols)*cellH
-    const rows=[]
-    for(let j=cellH-1;j>=0;j--){
-      let l=cellW,r=-1
-      for(let i=0;i<cellW;i++)if(data[((oy+j)*width+ox+i)*4+3]>127){l=Math.min(i,l);r=i}
-      if(r>=0)rows.push({l,r,j,w:r-l+1})
-    }
-    if(rows.length<cellH*.4){
-      forms.push([0,.1,.3,.55,.8,.94,1].map(t=>{
-        const w=.26*Math.sin(Math.max(.04,t)*Math.PI)
-        return {t,v:(oy+cellH*(.92-.84*t))/height,samples:[
-          {u:(ox+cellW*(.5-w))/width,x:-w},
-          {u:(ox+cellW*.5)/width,x:0},
-          {u:(ox+cellW*(.5+w))/width,x:w}
-        ]}
-      }))
-      continue
-    }
-    const maxW=Math.max(...rows.map(p=>p.w))
-    const neck=Math.max(2,rows.findIndex(p=>p.w>maxW*.15))
-    const base=Math.max(0,neck-2),last=rows.length-1,span=Math.max(1,last-base)
-    forms.push([0,.081,.29,.54,.79,.94,1].map((t,i)=>{
-      const row=rows[Math.min(last,base+Math.floor(span*t))]
-      const centre=(row.l+row.r+1)*.5
-      const extra=i===0?maxW*.24:i===6?maxW*.05:maxW*.06
-      return {
-        t,
-        v:(oy+row.j+.5)/height,
-        samples:[row.l-extra,centre,row.r+1+extra].map(px=>({
-          u:clamp((ox+px)/width,ox/width+.002,(ox+cellW)/width-.002),
-          x:(px-centre)/span
-        }))
-      }
-    }))
-  }
-  return forms
 }
 
 export async function loadSwordSpan(file){
@@ -723,19 +680,27 @@ export function growInSituCreeper(site,env,leafForms,parts,alien=false){
 // its real light gap and surrounding stand: leans toward river/sky openings,
 // prunes/deflects boughs for crown shyness, and emits normal-mapped rigid wood!
 export function growInSituHeroTree(site,env,parts,leafForms=null){
-  const {x,z,scale:s,key,speciesId,variant}=site
+  const {x,z,scale:s,yaw=0,speciesId,variant}=site
+  const cy=Math.cos(yaw),sy=Math.sin(yaw)
   const y0=env.ground(x,z)-.04
   const light=env.lightAt(x,z)
   const lightMag=Math.hypot(light.x,light.z)
-  const lightAzimuth=lightMag>.02?Math.atan2(light.z,light.x):site.yaw
+  // Growth works in plant space. Project the gap back through the same
+  // yaw used to place the finished tree, and query soil and neighbours
+  // in world space even on turned, scaled stock.
+  const lightAzimuth=lightMag>.02?Math.atan2(light.z,light.x)-yaw:0
   const forms=leafForms??site.leafForms??null
   let pruned=0
   const treeEnv={
     lightAzimuth,
     leanBoost:lightMag>.04?1.65:1.15,
-    ...(forms?{leafForms:forms}:{}),
+    ...(Array.isArray(forms)?{leafForms:forms}:forms),
+    supportFloor(u,v){
+      return (env.ground(x+s*(u*cy-v*sy),z+s*(u*sy+v*cy))-y0)/s
+    },
     boughScale(lx,ly,lz,dx,dz,len){
-      const tipX=x+(lx+dx*len)*s,tipZ=z+(lz+dz*len)*s
+      const u=(lx+dx*len)*s,v=(lz+dz*len)*s
+      const tipX=x+u*cy-v*sy,tipZ=z+u*sy+v*cy
       const repel=env.trunkRepel(tipX,tipZ,.65)
       if(repel&&Math.hypot(tipX-x,tipZ-z)>1.2){
         pruned++
@@ -746,7 +711,6 @@ export function growInSituHeroTree(site,env,parts,leafForms=null){
     }
   }
   const model=growSpecies(speciesId,variant,0,treeEnv)
-  const cy=Math.cos(site.yaw),sy=Math.sin(site.yaw)
   let verts=0
   for(const surf of model.parts()){
     const dst=parts[surf.material]??=new Surface(surf.material)
@@ -766,29 +730,74 @@ export function growInSituHeroTree(site,env,parts,leafForms=null){
   return {species:speciesId,pruned,verts}
 }
 
-// Grow deadwood bracket fungi (polypore shelves) onto real 3D fallen timber
-// logs/stumps, and velvety cushion moss hummocks conforming to mossy wood & boulders.
-export function growInSituNurseFlora(site,env,parts){
+// For y' = y + bed(x,z), the inverse transpose subtracts the local bed
+// gradient times ny from the horizontal normal. Recover the gradient from
+// the same heights used for the drape, weighted by projected face area.
+// An edge spanning a drop off the host would stretch into a skirt of moss.
+function drape(surface,x,z,c,s,env) {
+  const {p,i:indices,count}=surface,bed=new Float64Array(count)
+  const slope=new Float64Array(3*count)
+  for(let i=0;i<count;i++){
+    const u=p[3*i],v=p[3*i+2]
+    bed[i]=env.surface(x+u*c-v*s,z+u*s+v*c)
+    if(!Number.isFinite(bed[i]))return
+  }
+  for(let k=0;k<indices.length;k+=3){
+    const a=indices[k],b=indices[k+1],d=indices[k+2]
+    const u=p[3*b]-p[3*a],v=p[3*b+2]-p[3*a+2]
+    const l=p[3*d]-p[3*a],r=p[3*d+2]-p[3*a+2]
+    const ax=u*c-v*s,az=u*s+v*c,bx=l*c-r*s,bz=l*s+r*c
+    const h=bed[b]-bed[a],j=bed[d]-bed[a]
+    if(Math.abs(h)>.012+2*Math.hypot(ax,az)||Math.abs(j)>.012+2*Math.hypot(bx,bz)||
+      Math.abs(h-j)>.012+2*Math.hypot(ax-bx,az-bz))return
+    const area=ax*bz-az*bx,sign=Math.sign(area)
+    const dx=(h*bz-j*az)*sign,dz=(ax*j-bx*h)*sign
+    for(let n=k;n<k+3;n++){
+      const index=3*indices[n]
+      slope[index]+=dx;slope[index+1]+=Math.abs(area);slope[index+2]+=dz
+    }
+  }
+  return {bed,slope}
+}
+
+function surfaceCost(surfaces){
+  let cost=0
+  for(const s of surfaces)cost+=s.count*32+s.i.length*4
+  return cost
+}
+
+// One prototype for each form in a stand. Only placement and draping
+// depend on the host. Never write through to the shared prototype.
+export function growInSituNurseFlora(site,env,parts,prototypes=new Map(),remaining=Infinity){
   const {x,z,kind,key}=site
   const r=random('insitu-nurse',key)
   const hit={},y0=env.surface(x,z,hit)
-  const nSurf=env.surfaceNormal(x,z)
-  const model=growSpecies(kind,r()<.5?0:1,0)
-  const sc=kind==='polypore'?r(.78,1.35):r(.72,1.28)
-  const yaw=kind==='polypore'?Math.atan2(nSurf.x,nSurf.z)+r(-.28,.28):r(0,TAU)
+  const mat=kind==='cushionmoss'
+  if(!Number.isFinite(y0)||hit.kind&&hit.kind!=='wood'&&!(mat&&hit.kind==='mineral'))return {kind,verts:0}
+  const variant=r()<.5?0:1,id=kind+'-'+variant
+  if(!prototypes.has(id))prototypes.set(id,growSpecies(kind,variant,0))
+  const model=prototypes.get(id)
+  const surfaces=model.parts()
+  if(surfaceCost(surfaces)>remaining)return {kind,verts:0,budget:true}
+  const sc=mat?r(.72,1.28):r(.78,1.35)
+  const nSurf=mat?null:env.surfaceNormal(x,z)
+  // The shelf grows towards local +Z, which rotates to (-sin, cos).
+  const yaw=mat?r(0,TAU):Math.atan2(-nSurf.x,nSurf.z)+r(-.28,.28)
   const cy=Math.cos(yaw),sy=Math.sin(yaw)
+  const drapes=mat?surfaces.map(surf=>drape(surf,x,z,cy*sc,sy*sc,env)):null
+  if(drapes?.some(fit=>!fit))return {kind,verts:0}
   let verts=0
-  for(const surf of model.parts()){
+  for(const [j,surf] of surfaces.entries()){
     const dst=parts[surf.material]??=new Surface(surf.material)
-    const base=dst.count
+    const base=dst.count,fit=drapes?.[j]
     for(let i=0;i<surf.count;i++){
-      const px=surf.p[3*i]*sc,py=surf.p[3*i+1]*sc,pz=surf.p[3*i+2]*sc
-      const wx=x+px*cy-pz*sy,wz=z+px*sy+pz*cy
-      // Cushion moss drapes over the actual 3D log/boulder surface underneath!
-      const wy=kind==='cushionmoss'?env.surface(wx,wz)+py:y0+py
-      const nx=surf.n[3*i],ny=surf.n[3*i+1],nz=surf.n[3*i+2]
-      dst.p.push(wx,wy,wz)
-      dst.n.push(nx*cy-nz*sy,ny,nx*sy+nz*cy)
+      const k=3*i,px=surf.p[k]*sc,py=surf.p[k+1]*sc,pz=surf.p[k+2]*sc
+      const nx=surf.n[k],ny=surf.n[k+1],nz=surf.n[k+2]
+      const f=fit&&fit.slope[k+1]>1e-12?ny/fit.slope[k+1]:0
+      const u=nx*cy-nz*sy-(f?fit.slope[k]*f:0),v=nx*sy+nz*cy-(f?fit.slope[k+2]*f:0)
+      const length=f?Math.hypot(u,ny,v):1
+      dst.p.push(x+px*cy-pz*sy,(fit?fit.bed[i]:y0)+py,z+px*sy+pz*cy)
+      dst.n.push(u/length,ny/length,v/length)
       dst.uv.push(surf.uv[2*i],surf.uv[2*i+1])
       for(let c=0;c<4;c++)dst.c.push(surf.c[4*i+c])
       for(let c=0;c<4;c++)dst.wind.push(surf.wind[4*i+c])
@@ -1057,7 +1066,7 @@ export async function growInSitu({source,dir,floor,draws,ground,openings,limits,
 
   // Candidate deadwood polypore & cushion moss sites on 3D logs, stumps, roots & boulders
   const nurseCandidates=[]
-  if(hasPolypore||hasCushionMoss){
+  if(maxNurse>0&&cfg.nurseShare!==0&&(hasPolypore||hasCushionMoss)){
     const step=2.1
     for(let gx=Math.floor(limits[0]/step);gx*step<limits[2];gx++){
       for(let gz=Math.floor(limits[1]/step);gz*step<limits[3];gz++){
@@ -1118,8 +1127,7 @@ export async function growInSitu({source,dir,floor,draws,ground,openings,limits,
   const promoted=new Set()
   const buckets=new Map()
   function addParts(modelParts,classLimit=byteLimit,classUsed={bytes:0}){
-    let cost=0
-    for(const s of Object.values(modelParts))cost+=s.count*32+s.i.length*4
+    const cost=surfaceCost(Object.values(modelParts))
     if(usedBytes+cost>byteLimit||classUsed.bytes+cost>classLimit)return false
     usedBytes+=cost
     classUsed.bytes+=cost
@@ -1150,7 +1158,7 @@ export async function growInSitu({source,dir,floor,draws,ground,openings,limits,
       const grid=primary.traceGrid??2
       const cacheKey=`${primary.file}:${grid}`
       if(!heroLeafForms.has(cacheKey)){
-        heroLeafForms.set(cacheKey,await traceLeafAtlas(join(root,primary.file),grid))
+        heroLeafForms.set(cacheKey,await traceBlades(join(root,primary.file),grid))
       }
       treeForms=heroLeafForms.get(cacheKey)
     }
@@ -1162,11 +1170,14 @@ export async function growInSitu({source,dir,floor,draws,ground,openings,limits,
     report.trees.pruned+=res.pruned
   }
 
+  const prototypes=new Map()
   const nurseUsed={bytes:0},nurseLimit=Math.floor(byteLimit*shareNurse)
   for(const site of nurseCandidates.slice(0,maxNurse)){
+    const remaining=Math.min(byteLimit-usedBytes,nurseLimit-nurseUsed.bytes)
+    if(remaining<=0)break
     const parts={}
-    const res=growInSituNurseFlora(site,env,parts)
-    if(!addParts(parts,nurseLimit,nurseUsed))continue
+    const res=growInSituNurseFlora(site,env,parts,prototypes,remaining)
+    if(!res.verts||!addParts(parts,nurseLimit,nurseUsed))continue
     report.nurse.grown++
     report.nurse[res.kind]++
   }

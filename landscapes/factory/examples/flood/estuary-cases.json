@@ -1,0 +1,12 @@
+{
+  "schema":1,
+  "points":{"slip-toe":[14,11],"jetty":[4,-3.5],"seep":[-24,-18]},
+  "berths":{"skiff":{"at":[2.4,-3.5],"draft":0.20,"margin":0.18},"creek":{"at":[7.4,-3.5],"draft":0.20,"margin":0.18}},
+  "cases":[
+    {"id":"dry","name":"Dry season at low tide","estuary":{"sea":-0.50,"flow":2}},
+    {"id":"wet","name":"Rain at low tide","estuary":{"sea":-0.50,"catchment":{"areaKm2":32,"rainMm":45,"hours":12,"runoff":0.55,"baseM3s":2}}},
+    {"id":"high","name":"Dry season at high tide","estuary":{"sea":0.62,"flow":2}},
+    {"id":"storm","name":"Rain and storm surge","estuary":{"sea":1.55,"catchment":{"areaKm2":32,"rainMm":45,"hours":12,"runoff":0.55,"baseM3s":2}}},
+    {"id":"constriction","name":"Low tide under extreme runoff","estuary":{"sea":-0.50,"flow":45}}
+  ]
+}

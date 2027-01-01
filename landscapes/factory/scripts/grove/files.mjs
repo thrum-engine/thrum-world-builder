@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {readFileSync,writeFileSync,mkdirSync,existsSync,renameSync,rmSync,mkdtempSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdirSync,existsSync,renameSync,rmSync,mkdtempSync,statSync} from 'node:fs'
 import {join,dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
@@ -47,13 +47,33 @@ export function reviewedSources(dir,lock){
   return files
 }
 export function sourceIndex(include){
+  return checkSources(include,fileHash)
+}
+function checkSources(include,digest){
   const files=reviewedSources(sources,json(join(repo,'assets.lock.json')))
   if(include)for(const id of include)assert(files[id],'Source missing '+id)
   for(const [name,item] of Object.entries(files)){
     if(include&&!include.includes(name)){delete files[name];continue}
-    assert.equal(fileHash(join(sources,item.file)),item.sha256,'Source changed '+name)
+    assert.equal(digest(join(sources,item.file)),item.sha256,'Source changed '+name)
   }
   return files
+}
+
+// One catalogue can visit the same large ingredient through a world,
+// several families and their kit fingerprints. Share only the digest for
+// the duration of that operation. Keep checking the lock, rights, selected
+// sources and each finished payload. Never retain a decoded source image.
+export function inputChecks(){
+  const seen=new Map()
+  function digest(file){
+    const {dev,ino,size,mtimeNs,ctimeNs}=statSync(file,{bigint:true})
+    const hit=seen.get(file)
+    if(hit&&hit.dev===dev&&hit.ino===ino&&hit.size===size&&hit.mtimeNs===mtimeNs&&hit.ctimeNs===ctimeNs)return hit.value
+    const value=fileHash(file)
+    seen.set(file,{dev,ino,size,mtimeNs,ctimeNs,value})
+    return value
+  }
+  return {digest,sources:include=>checkSources(include,digest)}
 }
 export function verify(dir){
   const report=json(join(dir,'product.json'))

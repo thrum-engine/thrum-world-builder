@@ -14,10 +14,10 @@ export function detect(root){
   if(existsSync(join(root,'project.godot')))found.push('godot')
   const cargo=join(root,'Cargo.toml')
   if(existsSync(cargo)){
-    // Read declarations only. Both a packaged SDK game and an outside
-    // consumer of the engine workspace may bring their own player.
+    // A public SDK dependency identifies a Thrum game. Engine-internal
+    // crates can belong to tools or render tests.
     const deps=readFileSync(cargo,'utf8').replace(/#.*/g,'')
-    if(/(?:^\s*["']?thrum-(?:engine|app)["']?\s*(?:\.(?:workspace|path|version)\s*)?=|\bpackage\s*=\s*["']thrum-(?:engine|app)["']|^\s*\[[^\]\n]*dependencies\.(?:thrum-engine|thrum-app)\])/m.test(deps))found.push('thrum')
+    if(/(?:^\s*["']?thrum-engine["']?\s*(?:\.(?:workspace|path|version)\s*)?=|\bpackage\s*=\s*["']thrum-engine["']|^\s*\[[^\]\n]*dependencies\.(?:thrum-engine|thrum-app)\])/m.test(deps))found.push('thrum')
   }
   return found
 }

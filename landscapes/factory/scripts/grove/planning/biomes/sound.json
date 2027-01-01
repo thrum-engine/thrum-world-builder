@@ -1,0 +1,13 @@
+{
+  "id":"sound",
+  "label":"Salt-weathered harbour, alder terraces and exposed granite",
+  "climate":{"sun":240,"moisture":-0.085,"cover":0.68},
+  "canopy":null,
+  "understory":{"alder":[0,1],"cedar":[1],"salmonberry":[0],"tuft":[3,6],"rock":[0,2,7]},
+  "density":{"alder":0.38,"cedar":0.30,"salmonberry":0.29,"tuft":0.64,"rock":0.74},
+  "layers":{
+    "duff":{"source":"tread","gain":0.87,"depth":0.72,"roughness":0.89,"tint":[1.07,0.98,0.92]},
+    "gravel":{"source":"shingle","gain":0.91,"depth":0.95,"roughness":0.82},
+    "gneiss":{"source":"cleft","gain":1.09,"depth":0.88,"tint":[1.22,1.04,0.89]}
+  }
+}

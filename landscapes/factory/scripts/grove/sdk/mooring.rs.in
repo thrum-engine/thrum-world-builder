@@ -1,0 +1,31 @@
+// All children of a moored kit share its pivot and phase. Rig fittings and
+// light sources stay on their sockets while the hull follows the tide.
+#[derive(Component)]
+struct Moored {
+    centre: Vec3,
+    arm: Vec3,
+    phase: Num,
+    orientation: Rot3,
+}
+
+fn moored(
+    level: Level3d,
+    weather: Res<Weather>,
+    mut craft: Query<(&Moored, &mut Transform3d)>,
+    tick: Tick,
+) {
+    let Some(height) = level.sea_level() else {
+        return;
+    };
+    let waves = (weather.wind_now().length() / 14).clamp(0, 1);
+    let time = tick.in_scene().num();
+    for (pivot, at) in &mut craft {
+        let phase = Angle::turns(pivot.phase + time * 0.21);
+        let lean = Angle::degrees(waves * phase.cos() * 1.8);
+        let pitch = Angle::degrees(waves * phase.sin() * 0.69);
+        let sway = Rot3::about(Vec3::Z, lean) * Rot3::about(Vec3::X, pitch);
+        let lift = height - pivot.centre.y + waves * phase.sin() * 0.05;
+        at.position = pivot.centre + Vec3::UP * lift + sway.rotate(pivot.arm);
+        at.rotation = sway * pivot.orientation;
+    }
+}

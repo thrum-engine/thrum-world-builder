@@ -1,23 +1,12 @@
-// Reusable AAA 3D botanical organ sculptors and photographic study processors.
-// Works across any biome (temperate, boreal, alpine, arid, tropical, wetland,
-// savanna, chaparral, volcanic):
-//   - extractBotanicalSheet(): turns a flat-lit 2x2 studio / Nano Banana leaf
-//     photograph on white into a clean alpha-matted, edge-bled 1024^2 cutout.png
-//   - prepareBarkStudy(): turns a flat-lit seamless bark photograph into high-
-//     contrast PBR albedo + multi-scale tangent normal + ORM maps
-//   - sculptFlower(): real 3D cupped petals + reflexed calyx sepals + receptacle
-//     + 3D stamen crown (zero X-crossed billboard cards!)
-//   - sculptAggregateBerry(): real 3D Fibonacci cluster of individual glossy
-//     drupelets + 5-sepal calyx cap + 3D pedicel
-//   - sculptCompoundLeaf(): trifoliate or pinnate compound leaves built from
-//     7-row traced photographic blades (broadleaf.mjs) + real 3D petioles
+// Photographic chart preparation and attached botanical organs. Geometry
+// uses metres. Callers supply the material region and parent wind tuple.
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import sharp from 'sharp'
 import {bleed,rawImage,gameTiles} from './materials.mjs'
 import {sources as mitSources} from './files.mjs'
 import {leaf} from './broadleaf.mjs'
-import {clamp,mix,ramp,point,plus,scale,blend,noise,UP,TAU} from './math.mjs'
+import {clamp,mix,ramp,point,plus,polar,scale,blend,noise,UP,TAU} from './math.mjs'
 
 const byte=v=>clamp(Math.round(v),0,255)
 
@@ -144,7 +133,7 @@ export async function prepareBarkStudy(rawFile,outDir,name,{size=1024,normalSize
 // Zero synthetic Math.sin airbrushed leaves: every pixel carries real photographic
 // cuticle grain, micro-venation, fungal spots, and edge imperfections.
 export async function composePhotographicLeafSheet(outFile,{
-  cellSize=384,
+  cellSize=384,finish,
   sourceNames=['salal','flush','patina','notch'],
   toothFreq=14,
   toothDepth=.055,
@@ -197,7 +186,7 @@ export async function composePhotographicLeafSheet(outFile,{
         // Carve crisp irregular teeth along the actual outer rim of the photographed leaf
         const nx=Math.abs(dx)/Math.max(.02,.34*Math.sin(Math.pow(clamp(t,.02,.98),.72)*Math.PI)*scaleX)
         // Subtle pleated rugose venation shading characteristic of Rubus / salmonberry leaves
-        const veinSlope=t-nx*.34
+        const veinSlope=t-nx*(.244+.09*Math.sin(t*7+idx))+.017*n1
         const pleat=pleatDepth*Math.sin(veinSlope*toothFreq*Math.PI)*ramp(.08,.30,nx)*(1-ramp(.82,1.0,nx))*ramp(.08,.22,t)
         const shade=clamp(1+pleat,.74,1.22)
         const d0=(y*cellSize+x)*4
@@ -212,20 +201,21 @@ export async function composePhotographicLeafSheet(outFile,{
       bled.copy(out,((oy+y)*W+ox)*4,y*cellSize*4,(y+1)*cellSize*4)
     }
   }
+  if(finish)await finish(out,cellSize)
   await rawImage(out,W,4).png().toFile(outFile)
   return {file:outFile,width:W,height:W}
 }
 
 // Helper: orthonormal frame around an axis
-function axisFrame(axis){
+export function axisFrame(axis){
   const a=axis.clone().normalize()
-  let u=point().crossVectors(a,Math.abs(a.y)>.92?point(1,0,0):UP).normalize()
+  const u=point().crossVectors(a,Math.abs(a.y)>.92?point(1,0,0):UP).normalize()
   const v=point().crossVectors(a,u).normalize()
   return {a,u,v}
 }
 
 // Helper: closed 3D solid ovoid / drupelet (zero open seams, smooth outward normals)
-function emitOvoid(surf,center,axis,rSide,rLong,segs,rings,uvRect,color,wind){
+export function emitOvoid(surf,center,axis,rSide,rLong,segs,rings,uvRect,color,wind){
   const {a,u,v}=axisFrame(axis)
   const [u0,v0,u1,v1]=uvRect
   const topPt=plus(center,a,rLong),botPt=plus(center,a,-rLong)
@@ -258,7 +248,7 @@ function emitOvoid(surf,center,axis,rSide,rLong,segs,rings,uvRect,color,wind){
 }
 
 // Helper: slender tapered 3D filament stalk connecting receptacle to anther (zero floating dots!)
-function emitFilament(surf,from,to,r0,r1,uvRect,color,wind){
+export function emitFilament(surf,from,to,r0,r1,uvRect,color,wind){
   const axis=to.clone().sub(from)
   if(axis.lengthSq()<1e-10)return
   const {u,v}=axisFrame(axis)
@@ -286,14 +276,14 @@ export function sculptFlower(surf,origin,axisDir,cfg={}){
   const {
     petalCount=5,radius=.028,cupDepth=.012,petalCurl=.28,
     petalColor=[1,1,1],clawColor=[.72,.62,.70],tipColor=[1.08,1.04,1.06],
-    sepalColor=[1,1,1],stamenColor=[1,1,1],
+    sepalColor=[1,1,1],stamenColor=[1,1,1],filamentUv=cfg.stamenUv,stamens=10,
     petalUv=[.02,.02,.98,.98],sepalUv=null,stamenUv=null,
     uvRect=[.02,.02,.98,.98],wind=[0,0,0,0],lod=0,phase=0
   }=cfg
   const pUv=petalUv??uvRect,sUv=sepalUv??uvRect,stUv=stamenUv??uvRect
   const {a:up,u:right,v:fwd}=axisFrame(axisDir)
-  const petalRows=lod===0?4:lod===1?2:1
-  const petalCols=lod===0?4:2
+  const petalRows=lod===0?8:lod===1?2:1
+  const petalCols=lod===0?8:2
   const cupCenter=plus(origin,up,radius*.09)
 
   // 1. Solid 3D green calyx receptacle cup at flower base
@@ -335,20 +325,24 @@ export function sculptFlower(surf,origin,axisDir,cfg={}){
   //    smooth non-folding tip rounding so opposing & inverted counts are 0!
   const petalBase=plus(cupCenter,up,radius*.09)
   for(let p=0;p<petalCount;p++){
-    const az=phase+p*(TAU/petalCount)
+    const az=phase+p*(TAU/petalCount)+.073*Math.sin(phase+p*1.67)
     const radDir=right.clone().multiplyScalar(Math.cos(az)).addScaledVector(fwd,Math.sin(az)).normalize()
     const side=point().crossVectors(up,radDir).normalize()
-    const overlapTilt=.06
-    const pLen=radius*1.06,pWid=radius*.92
-    const anchor=plus(petalBase,radDir,radius*.05).addScaledVector(up,p*.0003)
+    const skew=Math.sin(p*4.12+phase),tilt=Math.cos(phase*2+p*2.7)
+    const pLen=radius*(.984+.083*tilt),pWid=radius*(.642+.087*skew)
+    const anchor=plus(petalBase,radDir,radius*.076)
+    // Each petal opens from a narrow claw. Raised veins gather into
+    // two folds either side of the midrib. Twist the distal lip.
     const posAt=(t,sx)=>{
-      const widthEnv=Math.max(.22,Math.pow(Math.sin(Math.pow(t,.74)*Math.PI),.56)*(t>.60?1.04:1))
-      const hw=pWid*.5*widthEnv
-      const outDist=pLen*(.08+Math.pow(t,.88)*.92)
-      const bowlY=cupDepth*Math.sin(Math.pow(t,.74)*Math.PI*.72)-petalCurl*cupDepth*Math.pow(t,2.6)*.55
-      const cupLift=pWid*.08*sx*sx*Math.sin(t*Math.PI)
-      const ruffle=t>.62?.015*radius*Math.sin(sx*Math.PI*2+p*1.7)*ramp(.62,1,t):0
-      return plus(anchor,radDir,outDist).addScaledVector(side,sx*hw).addScaledVector(up,bowlY+cupLift+sx*overlapTilt*hw+ruffle)
+      const fan=Math.sin(t*Math.PI)
+      const hw=pWid*.5*(.105+.881*Math.pow(Math.max(0,fan),.785))
+      const outDist=pLen*(.021+.97*t)
+      const bowlY=cupDepth*(.74*Math.sin(t*2.65)+(tilt*.46-petalCurl)*t*t)
+      const fold=(lod?.006:.041)*Math.cos(sx*Math.PI*2.06+skew*t+.52*Math.sin(6*t+p))
+      const lip=(lod?.024:.068)*Math.sin(phase+p+sx*1.94)*t*t*(1.34-t)
+      const relief=radius*((sx*sx*.098-fold)*fan+lip+.104*skew*sx*t*(1.28-t))
+      return plus(anchor,radDir,outDist).addScaledVector(side,sx*hw+skew*.11*pLen*t*t)
+        .addScaledVector(up,bowlY+relief)
     }
     for(let j=0;j<=petalRows;j++){
       const t=j/petalRows
@@ -360,7 +354,7 @@ export function sculptFlower(surf,origin,axisDir,cfg={}){
         const ds=posAt(t,Math.min(1,sx+.04)).sub(posAt(t,Math.max(-1,sx-.04)))
         const n=point().crossVectors(dt,ds).normalize()
         if(n.dot(up)<.25)n.addScaledVector(up,.5).normalize()
-        const sh=.82+.24*t-.06*sx*sx
+        const sh=.9+.126*t-.039*sx*sx-.122*Math.cos(2.6*Math.PI*sx+skew*t)+.039*Math.sin(16*t+4*p+19*sx)
         surf.vertex(q,n,mix(pUv[0],pUv[2],u),mix(pUv[3],pUv[1],t),scale(baseCol,sh),wind)
         if(i&&j){
           const b=surf.count-1
@@ -370,36 +364,44 @@ export function sculptFlower(surf,origin,axisDir,cfg={}){
     }
   }
 
-  // 4. 3D golden-amber stamen crown: central pistil dome + REAL connected filaments & anthers!
-  const corePos=plus(petalBase,up,radius*.11)
-  emitOvoid(surf,corePos,up,radius*.16,radius*.14,lod===0?6:4,3,stUv,scale(stamenColor,.92),wind)
+  const corePos=plus(petalBase,up,radius*.123)
+  const filament=filamentUv??stUv
+  emitOvoid(surf,corePos,up,radius*.225,radius*.17,lod===0?9:5,3,filament,[.77,.84,.42],wind)
   if(lod===0){
-    const stamens=10
+    // A small tuft of pistils stands above the pale ring of filaments.
+    for(let k=0;k<23;k++){
+      const angle=k*2.39996323+phase
+      const r=radius*.139*Math.sqrt((k+.42)/23)
+      const off=plus(corePos,right,r*Math.cos(angle)).addScaledVector(fwd,r*Math.sin(angle))
+      const head=plus(off,up,radius*(.134+.014*Math.cos(angle*5.2)))
+      emitOvoid(surf,head,up,radius*.026,radius*.119,4,2,filament,[.56,.63,.21],wind)
+    }
+    // Offset two whorls to keep the fine pollen tips legible.
     for(let k=0;k<stamens;k++){
-      const a=phase+k*(TAU/stamens)
-      const ring=(k%2)?.62:.42
-      const fBase=plus(corePos,right,Math.cos(a)*radius*.12).addScaledVector(fwd,Math.sin(a)*radius*.12)
-      const fDir=right.clone().multiplyScalar(Math.cos(a)*ring).addScaledVector(fwd,Math.sin(a)*ring).addScaledVector(up,.90).normalize()
-      const tip=plus(fBase,fDir,radius*(k%2?.28:.22))
-      emitFilament(surf,fBase,tip,radius*.022,radius*.016,stUv,scale(stamenColor,.95),wind)
-      emitOvoid(surf,tip,fDir,radius*.048,radius*.056,4,2,stUv,scale(stamenColor,1.14),wind)
+      const a=phase+k*TAU/stamens+.012*Math.sin(13.71*k+phase)
+      const ring=(k%2)?.234:.182
+      const rad=right.clone().multiplyScalar(Math.cos(a)).addScaledVector(fwd,Math.sin(a))
+      const root=plus(corePos,rad,radius*.142).addScaledVector(up,-radius*.07)
+      const reach=ring+.024*Math.sin(phase+2.35*k)
+      const rise=radius*((k%2?.206:.188)+.036*Math.sin(a*5+k*1.8))
+      const tip=plus(corePos,rad,radius*reach).addScaledVector(up,rise)
+      const fDir=tip.clone().sub(root).normalize()
+      emitFilament(surf,root,tip,radius*.012,radius*.0081,filament,stamenColor,wind)
+      emitOvoid(surf,tip,fDir,radius*.019,radius*.023,3,2,stUv,scale(stamenColor,.95-.24*Math.sin(k*1.39)),wind)
     }
   }
 }
 
-// Sculpt a genuine AAA 3D aggregate drupelet berry (salmonberry, raspberry, blackberry):
-//   - 5 reflexed 3D green calyx sepals hugging the berry crown
-//   - 12–16 individual plump glossy 3D ovoid drupelets packed in a Fibonacci cone!
 export function sculptAggregateBerry(surf,origin,hangDir,cfg={}){
   const {
-    radius=.013,length=.022,drupelets=14,
+    radius=.013,length=.022,drupelets=14,styleUv=null,
     baseColor=[1,1,1],tipColor=[.92,.82,.78],sepalColor=[1,1,1],
     berryUv=[.02,.02,.98,.98],sepalUv=null,
     uvRect=[.02,.02,.98,.98],wind=[0,0,0,0],lod=0,phase=0
   }=cfg
   const bUv=berryUv??uvRect,sUv=sepalUv??uvRect
   const {a:down,u:right,v:fwd}=axisFrame(hangDir)
-  const count=lod===0?drupelets:lod===1?Math.max(5,Math.round(drupelets*.5)):5
+  const count=lod===0?drupelets:lod===1?Math.min(11,Math.max(5,Math.round(drupelets*.5))):5
   const dSegs=lod===0?6:4,dRings=lod===0?4:2
 
   // 1. 3D green calyx cap gripping the berry crown
@@ -409,12 +411,12 @@ export function sculptAggregateBerry(surf,origin,hangDir,cfg={}){
       const az=phase+s*(TAU/5)
       const radDir=right.clone().multiplyScalar(Math.cos(az)).addScaledVector(fwd,Math.sin(az)).normalize()
       const side=point().crossVectors(down,radDir).normalize()
-      const sLen=radius*1.05,sWid=radius*.38
+      const sLen=radius*.97,sWid=radius*.47
       const basePt=plus(origin,radDir,radius*.30)
       for(let j=0;j<=2;j++){
         const t=j/2,hw=sWid*.5*(1-.84*t)
-        const cen=plus(basePt,radDir,sLen*t).addScaledVector(down,-sLen*.22*t+.001*t)
-        const n=down.clone().negate().addScaledVector(radDir,.48).normalize()
+        const cen=plus(basePt,radDir,sLen*t).addScaledVector(down,sLen*(.16*t-.67*t*t+.13*Math.sin(az)*t))
+        const n=down.clone().negate().addScaledVector(radDir,-.82*t).normalize()
         for(let i=0;i<=1;i++){
           const sx=(i-.5)*2
           surf.vertex(plus(cen,side,sx*hw),n,mix(sUv[0],sUv[2],i),mix(sUv[3],sUv[1],t),scale(sepalColor,.86+.20*t),wind)
@@ -425,19 +427,28 @@ export function sculptAggregateBerry(surf,origin,hangDir,cfg={}){
   }
 
   // 2. Dark glossy inner berry core so crevices between drupelets read with rich depth!
-  emitOvoid(surf,plus(origin,down,length*.46),down,radius*.60,length*.44,5,3,bUv,scale(baseColor,.48),wind)
+  emitOvoid(surf,plus(origin,down,length*.47),down,radius*.65,length*.448,7,4,bUv,scale(baseColor,.48),wind)
 
   // 3. Individual 3D Fibonacci-packed plump glossy drupelets!
-  const drR=radius*(lod===0?.37:.45)
+  // Many tightly nested drupes mature around a common tapered centre.
+  // The dried styles persist after the fleshy lobes have expanded.
+  const dense=count>=36
   for(let k=0;k<count;k++){
     const u=(k+.5)/count
-    const ang=phase+k*2.39996
-    const ringR=radius*.68*Math.sin(Math.pow(u,.76)*Math.PI*.86+.24)
-    const along=length*(.14+.82*u)
-    const radVec=right.clone().multiplyScalar(Math.cos(ang)).addScaledVector(fwd,Math.sin(ang)).normalize()
-    const pos=plus(origin,down,along).addScaledVector(radVec,ringR)
-    const col=blend(baseColor,tipColor,clamp(u*.70+(k%3)*.14))
-    emitOvoid(surf,pos,radVec,drR,drR*1.06,dSegs,dRings,bUv,col,wind)
+    const ang=phase+k*2.39996323+.068*Math.sin(k*3.1)
+    const ringR=radius*(dense?.84:.68)*(1-.32*u)*Math.sqrt(4*u*(1-u))
+    const along=length*(.105+.79*u)
+    const drR=radius*(dense?.298:lod?.53:.406)*(1.06-.18*u+.054*Math.sin(k*4.68))
+    const radial=right.clone().multiplyScalar(Math.cos(ang)).addScaledVector(fwd,Math.sin(ang))
+    const pos=plus(origin,down,along).addScaledVector(radial,ringR)
+    const axis=plus(radial,down,(u-.32)*1.32).normalize()
+    const col=blend(baseColor,tipColor,clamp(u*.44+(k%5)*.084))
+    emitOvoid(surf,pos,axis,drR,drR*1.06,dSegs,dRings,bUv,col,wind)
+    if(dense&&styleUv){
+      const hair=drR*(1.51+.26*Math.sin(k*3.88+phase))
+      const end=plus(pos,axis,hair).addScaledVector(down,.35*drR)
+      emitFilament(surf,plus(pos,axis,.56*drR),end,.066*drR,.024*drR,styleUv,[.82,.48,.29],wind)
+    }
   }
 }
 
@@ -477,5 +488,82 @@ export function sculptTrifoliateLeaf({wood,leaves,forms,origin,dir,across,face,s
     const lSlot=pickSlot()
     leaf(leaves,activeForms[lSlot],lod===0?latBase:hub,latDir.multiplyScalar(latLen),latAcross,latFace,
       scale(color,r(.84,1.10)),wind,r(-.28,-.04),r(.08,.24),r(-.25,.25))
+  }
+}
+
+// Flower and fruit stalks share the same cambium as the foliage. A
+// species may substitute an inflorescence with its own branching.
+const petalUv=[.258,.508,.368,.742],ruby=[.258,.88,.368,.992],gold=[.382,.758,.492,.868]
+const cream=[.34,.17,.41,.36]
+const stamenUv=gold,sepalUv=[.382,.882,.492,.992]
+export function bramble({focus,sp,form,model,wood,helpers,lod,shoots,highest,inspect}){
+  if(!lod&&form.prickles)for(const {path,radii,stem,key,lateral,young} of shoots){
+    if(lateral)continue
+    const draw=form.stream('prickles',key)
+    for(let i=2;i<=Math.min(path.length-2,6);i++){
+      const origin=path[i]
+      if(origin.y<.03||draw()>.51)continue
+      const angle=draw(0,TAU)
+      const length=draw(.0031,.0062)*(young?.77:1)
+      const tip=plus(origin,polar(angle),radii[i]+length)
+      tip.y-=length*draw(.35,.91)
+      helpers.barkTube(wood,[origin,tip],[length*.47,0],5,sp.barkStrip??3,
+        {pointed:true,color:[.83,.48,.29],wind:()=>stem[i]})
+    }
+  }
+  if(lod===2||!sp.accentMat||!form.blossom&&!form.berry)return
+  const accents=model.part(sp.accentMat)
+  const {stream,blossom,berry}=form
+  // Only permanent shoots and blades should set the sway period. Leave
+  // the leader vegetative and set the crop on a lateral with room for
+  // its upright flower (pedicel and petals) or drooping fruit.
+  const crown=Math.max(highest,...shoots.map(t=>t.path.at(-1).y))
+  const candidates=shoots.filter(t=>t.lateral)
+    .sort((a,b)=>b.path.at(-1).lengthSq()-a.path.at(-1).lengthSq())
+  let blooms=0,fruit=0
+  for(const [index,shoot] of candidates.entries()){
+    const k=shoot.path.length-2,p=shoot.path[k],wind=shoot.stem[k]
+    const r=stream('crop',shoot.key)
+    const flower=blossom>0&&(!blooms||r()<.43*blossom&&(!berry||fruit))
+    if(!flower&&!(berry>0&&(!fruit||r()<.46*berry)))continue
+    if(p.y+(flower?.051:.018)>crown)continue
+    const out=p.clone().sub(shoot.path[0]).setY(0).normalize()
+    const mid=plus(p,out,.039).addScaledVector(UP,flower?.023:.012)
+    const top=plus(p,out,.069).addScaledVector(UP,flower?.018:-.024)
+    const axis=plus(out,UP,flower?r(-.41,.11):-2.85).normalize()
+    const tip=plus(top,axis,.004)
+    const bend=mid.clone().lerp(top,.52).addScaledVector(UP,.005)
+    helpers.barkTube(wood,lod?[p,mid,top]:[p,mid,bend,top,tip],
+      lod?[.0013,.00088,.00085]:[.0013,.00088,.00076,.00085,.001],lod?3:5,sp.barkStrip??3,
+      {color:[.46,.63,.24],wind:()=>wind,cap:true})
+    if(lod&&!flower){
+      const size=r(.016,.020)
+      emitOvoid(accents,plus(top,axis,size*.44),axis,size*.46,size*.54,6,4,
+        form.ruby?ruby:gold,form.ruby?[1,1,1]:[1,.9,.51],wind)
+      fruit++
+    }else if(flower){
+      const size=r(.019,.024)
+      sculptFlower(accents,top,axis,{radius:size,cupDepth:size*.36,petalCurl:.26,petalUv,stamenUv,sepalUv,filamentUv:cream,stamens:64,
+        wind,lod:blooms?1:lod,phase:r(0,TAU)})
+      if(!lod&&blooms<2){
+        const away=out.clone().applyAxisAngle(UP,1.4)
+        const elbow=plus(mid,away,.014).addScaledVector(UP,.009)
+        const bud=plus(elbow,away,.009).addScaledVector(UP,-.004)
+        const neck=plus(mid,away,.009).addScaledVector(UP,.008)
+        helpers.barkTube(wood,[mid,neck,elbow,bud],[.00071,.00066,.00061,.00052],4,sp.barkStrip??3,
+          {color:[.69,.75,.32],wind:()=>wind})
+        const head=plus(away,UP,-1.34).normalize()
+        emitOvoid(accents,bud,head,.0041,.0049,6,4,sepalUv,[.96,1,.76],wind)
+        emitOvoid(accents,plus(bud,head,.004),head,.0038,.0068,6,4,petalUv,[.91,.73,.77],wind)
+      }
+      if(!blooms++)inspect.push(focus('3d-blossom',plus(top,axis,size*.3),plus(out,UP,.12),.071))
+    }else{
+      const length=r(.016,.020)
+      sculptAggregateBerry(accents,top,axis,{length,radius:length*.45,drupelets:55,styleUv:cream,
+        berryUv:form.ruby?ruby:gold,baseColor:form.ruby?[1,1,1]:[1,.9,.51],
+        tipColor:form.ruby?[.94,.76,.82]:[1,.46,.36],sepalUv,wind,lod:fruit<1?lod:1,phase:r(0,TAU)})
+      if(!fruit++)inspect.push(focus('3d-berry',plus(top,axis,length*.49),plus(out,UP,-.21),.056))
+    }
+    if(index>=12&&(!blossom||blooms)&&(!berry||fruit))break
   }
 }

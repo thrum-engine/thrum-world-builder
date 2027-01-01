@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import {clamp} from './math.mjs'
 import {bedding,chartBeds} from './fracture.mjs'
 import {daylight} from './daylight.mjs'
-import {referenceFor} from './foliage-detail.mjs'
 const rad=Math.PI/180
 function opening(shot,i,n,returnToStart){
   const [x,y,z]=shot.eye,[a,b,c]=shot.at
@@ -18,11 +17,10 @@ function opening(shot,i,n,returnToStart){
 export function shooting(probe,scene,mode,options={},flags={},landmarks=[]){
   const {world}=scene
   const a=structuredClone(probe)
-  const replay=referenceFor(process.env.THRUM_ROOT)
-  if(replay)a.foliageReplay=replay
+  const replay=a.foliageReplay
   if(a.crowns){
     const blend=options.crownBlend??(replay ? .15:0)
-    assert(!blend||replay,'Crown blending requires a Thrum checkout with radial foliage')
+    assert(!blend||replay,'Crown blending requires a radial foliage recording')
     a.crowns.blend=blend
   }
   if(options.lightSetting)a.lightSetting=options.lightSetting

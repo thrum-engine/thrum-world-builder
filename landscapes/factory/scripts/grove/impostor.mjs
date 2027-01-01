@@ -226,3 +226,32 @@ export function prepareCrowns(data){
   return data
 }
 
+// Bake an isolated view for crossed cards, far scenery or a texture array. Use the
+// same cutout integration and normals as a full crown, preserving its aspect ratio.
+export async function crownTile(model,folder,{side=256,view=0,superSample=2}={}){
+  assert(Number.isInteger(side)&&side>=32&&side<=512&&(side&(side-1))===0,'Expected a power-of-two side from 32 to 512')
+  assert(Number.isInteger(view)&&view>=0&&view<8,'Horizontal view must be in [0,7]')
+  assert(Number.isInteger(superSample)&&superSample>=1&&superSample<=3,'Use 1–3 samples per axis')
+  const bounds=[[Infinity,Infinity,Infinity],[-Infinity,-Infinity,-Infinity]]
+  const images=new Map()
+  for(const {attributes:{POSITION:p},material} of model.parts){
+    for(let i=0;i<p.length;i++){
+      const j=i%3
+      bounds[0][j]=Math.min(p[i],bounds[0][j])
+      bounds[1][j]=Math.max(p[i],bounds[1][j])
+    }
+    const base=describe(material).base
+    if(base&&!images.has(base)){
+      const tex=await sharp(join(folder,base)).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+      assert.equal(tex.info.channels,4)
+      images.set(base,tex)
+    }
+  }
+  assert(bounds[1][1]>bounds[0][1],'A crown must have height')
+  const pivot=bounds[0].map((x,i)=>(x+bounds[1][i])*.5)
+  const pigment=Buffer.alloc(side*side*4),shape=Buffer.alloc(pigment.length,128)
+  const descriptor=project(model,pivot,directions().views[view],[0,0,side,side],images,
+    {pigment,shape,width:side},superSample,bounds)
+  assert(descriptor.area>0,'This view has no visible surface')
+  return {pigment:bleed(pigment,side,3),shape,descriptor,pivot}
+}

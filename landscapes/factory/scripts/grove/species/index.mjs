@@ -14,11 +14,15 @@ import * as trillium from './trillium.mjs'
 import * as foamflower from './foamflower.mjs'
 import * as polypore from './polypore.mjs'
 import * as cushionmoss from './cushionmoss.mjs'
+import * as mangrove from './mangrove.mjs'
+import * as palmetto from './palmetto.mjs'
+import * as sawgrass from './sawgrass.mjs'
+import * as leatherfern from './leatherfern.mjs'
 
 export const SPECIES_MODULES=[
   cedar,alder,hemlock,
   salmonberry,huckleberry,dogwood,
   ladyfern,deerfern,
   bleedingheart,trillium,foamflower,
-  polypore,cushionmoss
+  polypore,cushionmoss,mangrove,palmetto,sawgrass,leatherfern
 ]

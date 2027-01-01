@@ -54,6 +54,7 @@ function budgetIssue({kind,id,actual,limit,cell,largest}){
 }
 export function checkIssues(stats){
   const result=(stats.paths??[]).flatMap(p=>p.issues.map(routeIssue))
+  result.push(...stats.settlement?.issues??[])
   for(const pad of stats.pads??[])if(pad.maxError>.001)result.push(issue('PAD_LEVEL','features/'+pad.id,
     pad.maxError,.001,'Check the pad elevation and any displacement over the graded footprint.',{unit:'m'}))
   for(const p of stats.waterProfiles??[])if(!p.wet)result.push(issue('WATER_DRY','features/'+p.id,

@@ -148,6 +148,12 @@ A successful `blueprint` can still contain `issues` or `conflicts`. Use these to
 
 A world and a single-family build share the same compiler, sources and review. Fix the recipe, generator or locked input where the defect starts. Build at the game's scale. Keep the chosen range of variants, world seed and deliberate edits alongside the brief. The runtime can replace every occurrence through the registry. Hand changes to the generated meshes or placement pages disappear on rebuild.
 
+Run `node tools/grove.mjs asset alder` to export one plant family. Open `family.json` in the printed `family` folder. Each species level lists the self-contained GLB size in `glbBytes`, the geometry size in `bytes` and Thrum's estimated distant image payload in `cost.viewBytes`. Count that payload once per distinct model. The GLB keeps the embedded textures at their source texel density and trims unused atlas strips when safe. Preserve the normalized `_WIND` bytes when importing it. Motion comes from the game at runtime.
+
+Add `--motion` to a standalone species build to inspect the exported GLBs in wind. Open the printed `motion` page in a local WebGL 2 browser. Keep its `models` folder beside it. Pause and scrub the cycle, change the wind and switch source levels without moving the camera. Choose **Auto** on a compatible species and zoom out to check the handover from middle to far. Zoom back in to reverse it. Use the Surface menu to check the painted weights at a root or a joint. This optional review stores its own copies under `review/`. Only the GLBs go into the game.
+
+For playback in Blender or a standard glTF animation viewer, try `node tools/grove.mjs asset ladyfern --wind-loop 12`. The printed `loop.dir` contains separate animated GLBs in a fixed 12 m/s wind. See the [wind loop notes](../../../docs/plant-performance.md#export-a-portable-wind-loop) for the controls, file cost and limitations. Use the original `family` files for live weather and body contact.
+
 `asset` prints a `shared` folder. `build` prints a `production` path and a family cache summary. A world assembles verified family products, shares maps and regenerates shared distant views where needed. Recipe, module, source and variant identities govern reuse. A change to a shared module can rebuild several families. Cached drawings and topology are reused only when the relevant levels and materials agree. Population has a separate cache. Changes in root support, size, spacing or reach can require new positions even when a name survives.
 
 Tree and shrub sky exposure uses the opacity mask of each spray and leaf. Cropping empty space or changing a quad diagonal can reduce rendering work without reducing the shade on the plants below. The estimate uses the resting mesh and a metre-scale grid. Direct sunlight and moving shadows belong to the renderer.
@@ -492,6 +498,206 @@ Set `transects` to this object. Give one or more sections in increasing Z. Each 
 - `warp` shifts contours sideways over a wavelength of `scale` metres. `grain` adds vertical variation. A spur follows `[x,z]` points. Give a signed rise to lift or carve the ground and a crest fraction for a level top. Bed spacing uses metres. Strike runs from +X toward +Z in degrees. Positive dip lowers the bed to the right of that direction.
 
 The generator applies local edits, optional strata and shoals, then the open layout. Check route grade, water and moved soil in the survey and again on the final ground.
+
+## Survey a watershed before planting
+
+Put `erosion` in the **world recipe** next to `terrain`. It operates on the original generated terrain, on `transects` with optional dipping `beds`, or on an imported little-endian float32 DEM with explicit `surface.detail: true`. The unmodified source stays on disk. A locked import still supports read-only field queries. The first call compiles a dependency-free CPU worker with stable `rustc` on PATH, cached under the local factory's `tmp/erosion`.
+
+```json
+{
+  "erosion": {
+    "passes": 3, "rain": 1.2, "repose": 34, "coast": 0.25,
+    "floodplain": { "width": 33, "relief": 0.32, "braids": 3, "depth": 0.63 }
+  }
+}
+```
+
+Use the game's actual world ID in these commands.
+
+```sh
+node tools/grove.mjs describe schema erosion
+node tools/grove.mjs terrain delta
+node tools/grove.mjs blueprint delta
+node tools/grove.mjs field delta --survey
+node tools/grove.mjs why delta 2 17 --survey
+node tools/grove.mjs seek delta 2 17 42 '{"shore":[0.12,1.1],"slope":[0,0.12],"wetness":[0.45,1],"spacing":6,"limit":5}' --survey
+```
+
+- Start with a river and spline course. `floodplain.width` measures outward from the bank. Hummocks use `relief`, side arms use `armWidth` and `depth` in metres. The solver tries the opposite bank to avoid dry routes, held trees, pads and edits. Inspect `erosion.arms[].minDepth` along the complete joins after grading. Reduce the arm count or change the river when an arm is dry.
+- For a trough add `"glacier":{"width":80,"depth":12}` before routing runoff. For a dry scarp omit coastal and floodplain controls, then try `"erosion":{"passes":6,"rain":0.2,"repose":30,"wind":2,"bearing":65}`. The bearing is clockwise from north. `rain`, `wind`, `coast` and `erodibility` scale transport per pass. The angle of repose is in degrees.
+- D8 follows the steepest descent, accumulating contributing area in square metres. Level cells retain flow. Rain drives stream-power scour and downstream deposition. Abrasion concentrates at the waterline, and slope failure transfers material above the repose angle. `survey.json` records eroded, deposited, exported and suspended volumes, slope and wind transfers, numerical discrepancy in m³, and SHA-256 hashes before and after each stage. The storm budget excludes preparatory carving, bank events and subsequent site grading.
+- `heights.f32` carries exact elevations. `terrain.height.png` and seven `*.map.png` fields are 16-bit greyscale. Read `fields.json` for units, origin, range, encoding, resolution and hashes. For a sample `s` and bounds `[lo,hi]` compute `lo + inverse((s / 65535) * transfer(hi - lo))`. The pairs are identity, square root/square, and log1p/expm1. Rows run from north to south with X fastest. `fields.png` shows the eight measured plates. Slope is rise/run, insolation is incidence at a 45° source at `climate.sun`, and wetness and exposure are normalized suitability estimates.
+- `--survey` takes the current recipe before tree and prop placement. `why` interpolates the actual triangle. `shore` is elevation above local stage in metres, negative under water. `seek` accepts a JSON file or inline closed ranges and searches metre samples, nearest first. Recheck the delivered ground and collisions after population.
+
+To isolate the worker's cost in the source checkout, run these from `landscapes/`. The timing separates erosion and final field sampling and excludes transport, terrain synthesis, PNG encoding and disk publication. Grove accepts up to 2048 one-metre intervals per side.
+
+```sh
+mkdir -p tmp/erosion
+rustc --edition 2021 -C opt-level=3 -C codegen-units=1 factory/scripts/grove/erosion/main.rs -o tmp/erosion/bench
+tmp/erosion/bench --bench 2048 3
+tmp/erosion/bench --bench-water 2048 3
+```
+
+## Survey tides, surges and floodplains
+
+Put `hydrology` next to `terrain` in the world recipe. Begin with the existing heights and `events: 0` to see which entrances, roads and marshes are exposed. Enable bank events, look at the new shore, then choose which features belong above the flood. A locked imported DEM is surveyed without modification. Enable `surface.detail` to change it.
+
+```json
+{
+  "hydrology": {
+    "kind": "coast",
+    "low": -0.5, "mean": 0, "high": 0.62, "surge": 1.55,
+    "period": 240, "freeboard": 0.38, "events": 3, "strength": 1
+  }
+}
+```
+
+Coastal levels are absolute Y in metres. Only cells with a path to the perimeter flood. The ordinary tide follows unequal half-sines above and below mean. A river uses the local channel profile as its datum. Try `{"kind":"river","low":-0.2,"mean":0,"high":0.75,"surge":2.25,"period":900}` for a flash flood. The channel centreline feeds each row, and the rising limb occupies 6% of the period, followed by 16% returning to mean and 78% draining to low water. `period` is in seconds. The usual cycle excludes exceptional surge.
+
+The worker finds the lowest saddle connecting each sample to the source along the terrain's six mesh edges. Every event rechecks access. Ordinary high-water events precede one exceptional surge. Moving shallows cut the bank toe, carry coarse material downslope and deposit suspended fines toward flooded margins. Rock resistance and protected layout features limit transport. Exported sediment and numerical error appear separately in `survey.json`. This is a reduced model for constructing terrain and habitats. A full fluid simulation would also resolve local momentum, waves and hydraulic structures.
+
+To lift a pad and its landward approach, add `"raise":{"pads":["shelter"],"paths":["access"],"to":"surge"}` inside `hydrology`. Use existing layout IDs. The target is high water or surge plus freeboard. Fords and elevated boardwalks retain their underlying channels. A named path gets a continuous supporting berm through junctions. For a building that should flood beneath the floor, use a pile foundation in the SDK design instead. `blueprint.json` lists the worst high and surge depths, worst point and required lift in `hydrology.access`. Pads are sampled across the footprint, paths and decks on the centreline. The plan shades the connected extents and the path profile shows nearby stage heights with dashed lines.
+
+| Survey field | Units and meaning |
+|---|---|
+| `wet_fraction` | Fraction of an ordinary cycle connected to the water |
+| `connected` | 1 when surge reaches this cell, 0 otherwise |
+| `high_water`, `surge_water` | Absolute surface Y in metres, including the river gradient |
+| `flood_threshold` | Minimum absolute stage for a connected path to this cell |
+| `drift` | Relative stranding potential from 0 to 1 along both high-water edges |
+| `scour`, `accretion` | Cumulative metres removed and deposited during bank events before grading |
+
+Use the threshold to exclude low hollows behind levees. Water depths in the atlas preview show connected water only. The exported `high_water.map.png` and `surge_water.map.png` retain the absolute water heights. Areas are sample estimates with half weight along edges and quarter weight in corners. `waterHistory(data, world, x, z)` in `hydrology.mjs` accepts a survey or a landscape source and adds mean, high and surge depth in metres. The submerged portion of each triangle is connected if any submerged corner can reach a source. The height hashes follow weathering, bank history, shoals, engineered fill and final grade in that order.
+
+```sh
+node tools/grove.mjs describe schema hydrology
+node tools/grove.mjs field estuary --survey
+node tools/grove.mjs why estuary 9 -3 --survey
+node tools/grove.mjs seek estuary 9 -3 45 '{"drift":[0.6,1],"connected":[1,1],"spacing":5}' --survey
+node tools/grove.mjs blueprint estuary
+```
+
+### Keep the surveyed river and its skyline in the SDK
+
+The public SDK compiler reads `hydrology.kind` directly. A river uses `Water::channel` over the delivered heights. A coast uses `Water::tidal`. Give the scene one surveyed water source. For each river station the compiler samples local X and Z and retains the absolute Y at gauge zero. It checks every delivered row and keeps enough stations to follow a bend within one tenth of a cell. On a slope, high water is an offset above each section's own datum. The current runs downstream and weakens on the flooded margins.
+
+To keep a finite world from ending in sight, set `horizon` on its entry in `world/production.json`. This is optional.
+
+```json
+{
+  "schema": 1,
+  "worlds": {
+    "gorge": {
+      "horizon": { "distance":174, "relief":38, "forest":1 },
+      "marks": [{ "id":"start", "at":[23,-20] }]
+    }
+  }
+}
+```
+
+The distant ground shares every height on the survey boundary. It coarsens into ridges, maintains an open shelf under low tide on wet coastlines, and draws tree crowns from the local stock. A short reach of the sloping water continues into the hills. The playable surface, roads, navigation, actor positions and collisions all end at their original coordinates.
+
+`distance` ranges from 24 to 480 m. `relief` scales the outer hills from 0 to 240 m. `forest` multiplies observed tree density from 0 to 4, with up to 1,600 crowns. An optional `colour` sets the linear RGB reflectance using three values between 0 and 1. Check the SDK receipt's `terrain.horizon` for the actual species, byte count and geometry cost. See [Bitterroot Gorge](../../examples/flood/README.md) for a complete offline survey and SDK walk.
+
+### Plant a patch from a species kit
+
+List patches in `worlds.<id>.patches` in `world/production.json`. A patch can use a published species such as `ladyfern` directly. Give the patch a stable name, bounds in metres and a spacing. Put trees first so later patches with `habitat: true` see their shade. Use `gust` for clearance around reserved areas and `bendAway: true` for flexible growth that parts as bodies pass.
+
+Omit `lod` or set it to `"auto"` for a species patch. Thrum uses the middle mesh and, where available and useful, the far mesh. It chooses for each plant by its size in the picture. Wind, ground contact and the distant views stay with the original. A number pins one source mesh, for example `"lod": 0` for a specimen close to the camera. Recompile existing worlds with an SDK that supports `Plants::distant` to use automatic selection.
+
+See [Planting and measuring a stand](../../../docs/plant-performance.md) for a complete recipe, contact rules, scene budgets, wind tests and how to read the cost of distant views.
+
+## Compare floods on one site
+
+`flood WORLD CASES.json` compares two to eight physical scenarios without grading the author's files or importing a population. It also accepts inline JSON. The first case sets the baseline for all height differences. Every independent case starts with the game's terrain and can override `erosion`, `terrain.river` (width, depth, fall or course), `terrain.transects` or `hydrology`. A case with `after` inherits that earlier case's natural bed, sediment, rock and water controls. It can change the water stages and event count. Set `events` explicitly to specify how many more events to run. Use zero to compare engineering on an unchanged flood history. Road grading, shoals, pads and embankments are applied after the events.
+
+Try a sloping river and two successive flood seasons from the landscapes checkout. See `factory/examples/flood/README.md` for the installed-runtime commands and the Lowwater coastal example.
+
+```sh
+export THRUM_OFFLINE=1
+DEMO=factory/examples/flood
+node factory/scripts/grove/cli.mjs --game "$DEMO" flood gorge "$DEMO/river-cases.json" --out tmp/runs/gorge
+```
+
+In an existing game, use this pattern for a seasonal survey, flash flood and an independent channel alternative.
+
+```json
+{
+  "schema": 1,
+  "cases": [
+    {"id":"existing","hydrology":{"kind":"river","events":0}},
+    {"id":"spring","after":"existing","hydrology":{"events":3}},
+    {"id":"flash","after":"spring","hydrology":{"events":1,"surge":3.35,"strength":1.9}},
+    {"id":"shallow","terrain":{"river":{"depth":0.76}},"hydrology":{"kind":"river","events":3}}
+  ],
+  "points":{"shelter":[18,-7]},
+  "berths":{"landing":{"at":[5,7],"draft":0.45,"margin":0.14}}
+}
+```
+
+The comparison map separates total terrain change from net movement of natural banks. Per-case maps show the four connected extents, scour, deposition, ordinary wet fraction and the strongest debris lines. The report preserves both the last event group and the full `cumulative` sediment budget. Each `sites` entry uses an existing local ID or an additional named probe and records its position, height change, thresholds and depths. `dryFailures` excludes deliberate fords. `blocked` includes every path and pad exceeding the player's wading limit. `stranded` flags point depths below a berth's draft plus margin. Use the vehicle route probe for hull and propeller clearance along a passage.
+
+`baseline.f32` and every case's `raw` files share the registered grid in `report.json`. Values are little-endian float32 in metres with X fastest, Z increasing and the 00–11 diagonal. Add `delta` to the baseline height. A positive change raises the land. For a dependent case `step` measures height change from its immediate parent. `scour` and `accretion` are cumulative before grading. `threshold` is the minimum absolute water elevation needed for connection.
+
+## Compare discharge and tide on the same banks
+
+Add an optional `estuary` to one or more `flood` cases. Run the [portable gorge study](../../examples/flood/README.md#compare-a-seasonal-river-mouth) for a complete example. Use a single north–south channel flowing towards +Z with banks on both sides. Use independent cases to change season while holding the bed and works fixed. `after` continues to advance the natural bed when events are requested.
+
+```json
+{
+  "schema":1,
+  "cases":[
+    {"id":"dry","estuary":{"sea":-0.5,"flow":2}},
+    {"id":"rain","estuary":{"sea":-0.5,"roughness":0.04,"catchment":{"areaKm2":32,"rainMm":45,"hours":12,"runoff":0.55,"baseM3s":2}}}
+  ]
+}
+```
+
+The outlet `sea` is absolute Y in metres, even for a sloping river. Supply `flow` in m³/s or a catchment. Rainfall in mm × area in km² × 1,000 × runoff fraction gives the volume in m³. Divide it evenly over the stated hours and add the optional base flow. The upper bound is 5,000 m³/s.
+
+The study integrates upstream from the greater of sea level and an approximate critical outlet depth. Parallel strips of a wide channel use Manning friction with default roughness 0.04. A connected flood fill over the same terrain triangles determines wet cells. Only through channels carry current. The maximum downstream velocity is 2.5 m/s, reduced in shallow water. `limited` means the tightest cross section carries less than requested. The velocity field uses that reduced discharge at all sections and the stage estimate retains the requested forcing. `openRows` counts clipped side boundaries. Extend the survey if either bank is incomplete. Use the result for scenario comparisons. It omits flood timing, waves, reversing tides, salinity and channel migration.
+
+Open `estuaryMap` for the seasonal sheets. The original `map` covers the historical stages. The full report preserves `cases[].estuary.profile` with bed Y, water Y, reference at the lower of this sea and the authored low outlet, and distance upstream. `backwaterM` gives the farthest wet centreline station with at least 2 cm of rise at equal inflow. The case's `raw` layers on the shared grid contain `depth` and `backwater` in metres and `flowX` and `flowZ` in m/s, all zero on dry land. Inspect named `sites`, `recommendations`, point berth clearances and dry-route failures before changing the terrain. Decks and hulls need their own probes.
+
+## Walk above a flooded site
+
+The ground below an elevated approach can be underwater. After `sdk` delivers the game, ask `drywalk` about the finished route. Use `points` with X/Z pairs or named scene anchors. Choose the water `stage`, minimum dry `freeboard` and optional actor IDs with centreline separation in metres.
+
+```sh
+node tools/grove.mjs describe schema drywalk
+node tools/grove.mjs drywalk lowwater '{"schema":1,"id":"lodging","stage":"surge","freeboard":0.1,"points":["start",[13.52,11],[13.52,-4.55],[14,-5.7],"ferry-door0"],"avoid":{"landward":1}}'
+```
+
+This checks the delivered terrain triangles, individual deck treads, dry margin, wading limit, steps, guards and obstacle envelopes. It samples every centimetre at the route centre and at the player's two lateral offsets. The dry target defaults to zero at surge. An optional patrol clearance applies for every sampled position along the actor's route. Door access follows the published deck-to-door joins. The side profile follows the centreline. Its worst values include both offsets. Failures still write JSON and PNG evidence, with status 1. Run `sdk` after changing the game before relying on a check. Use a game playtest to check moving bodies, input response and door interaction.
+
+The companion `machines/README.md` covers procedural watercraft, road vehicles and jointed props, their named attachments, fixed-step route maps and mechanism sweeps.
+
+## Grade streets and divide a block
+
+Add a `settlement` to the **world recipe**. Existing paths, plazas and authored footprints stay in the terrain or layout. Ask `describe schema settlement` for the controls.
+
+```json
+{
+  "settlement": {
+    "streets": [
+      {
+        "id": "quay", "points": [[-15,45],[-19,7],[-12,-37]], "width": 5.8, "speed": 6,
+        "lots": {
+          "side": "right", "frontage": 11, "depth": 13, "setback": 4.2,
+          "footprint": [6.4,5.6], "porch": 1.2, "kit": ["shop","house"], "omit": ["quay/R02"]
+        }
+      },
+      { "id": "lane", "kind": "footpath", "points": [[-19,7],[20,12]], "width": 2.4 }
+    ]
+  }
+}
+```
+
+1. Choose dry road endpoints. A two-point mountain road can add switchbacks to hold a rise/run of at most 1/8. Extra points give direct control over the route. Vehicle speed is in m/s. Driveway limits are measured along both wheel tracks, with minimum crest and dip radii of `speed²/10` and `speed²/17` metres. The final detail pass preserves tread elevation and adds material wear. Inspect `settlement.issues` on the blueprint and rerun `check` for the delivered triangles.
+2. A frontage can be a single specification or a list of uniquely named ranges with `from` and `to` in metres along the street. Right and left follow the listed points. Width variation comes from the seed. Grading protects the porch, checks cut and fill against `maxCut`, skips conflicts without renumbering, and trims overlapping gardens along the gap between houses. `rejected` identifies water, occupied pads, corners, road conflicts and omitted addresses.
+3. Read `settlement.lots` from `blueprint.json` or `survey.json`. Use `[center[0], elevation, center[1]]` for the floor origin. The local front faces +Z. Apply `-yaw * Math.PI / 180` for a right-handed Y-axis rotation. `entry` and `approach` give the door centre and kerb in XZ. A 1.2 m corridor meets the pad. The game resolves optional kit IDs and owns the building style and interior.
+4. `settlement.graph.nodes` contains XYZ positions, and `edges` gives bidirectional links by integer `from` and `to`, width and plan length. `doors[address]` and `plazas[id]` locate the entrances. Check connected components before planning a patrol. Paths crossing underneath an elevated deck stay separate. This graph precedes furnishing, so recheck clearance with the game's obstacles.
+5. To fit stairs or span a stream, add `"deck":{"asset":"tread.glb","tread":0.26,"support":{"asset":"pile.glb","spacing":2,"inset":0.2}}` to a footpath without lots. Use actual game-local board and pile files. Grove fits a level span or flights against complete board footprints, respecting game grade and step height at both landings. A failed fit reports the first offending position. Supply a bend, a shorter tread or different landings and inspect the `walkways` section. The stream bed stays untouched.
 
 ## Block out paths and features
 

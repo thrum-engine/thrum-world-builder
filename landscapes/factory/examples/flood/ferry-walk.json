@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "ferry-refuge",
+  "points": [
+    "start",
+    [
+      13.52,
+      11
+    ],
+    [
+      13.52,
+      -4.55
+    ],
+    [
+      14,
+      -5.7
+    ],
+    "ferry-door0"
+  ],
+  "stage": "surge",
+  "freeboard": 0.1,
+  "avoid": {
+    "landward": 1
+  }
+}

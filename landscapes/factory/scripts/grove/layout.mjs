@@ -10,6 +10,7 @@ import {dresser} from './dresser.mjs'
 import {walkway} from './walkway.mjs'
 import {deckSurface} from '../world/deck.mjs'
 import {obstacleIndex,touches,trailConflict} from './line-clearance.mjs'
+import {fitApproach} from './approach.mjs'
 
 const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0
 export const hasLayout=w=>!!(w.paths?.length||w.features?.length)
@@ -224,6 +225,7 @@ export function compileLayout(world){
   }
   const lines=sites.filter(f=>f.kind==='line')
   const lineHit=lines.length||walkways.length?obstacleIndex([...lines,...walkways]):null
+  const deckHit=walkways.length?obstacleIndex(walkways):null
   for(const f of walkways)for(const edge of f.bodies){
     const conflict=lineHit(edge)
     assert(!conflict,f.id+' overlaps '+conflict+'. Leave room for the deck or adjust the offset.')
@@ -327,7 +329,7 @@ export function compileLayout(world){
         {x:s.x,z:s.z,endX:s.x+s.dx,endZ:s.z+s.dz,radius:p.width/2}),f.id+' terraces cross '+p.id)
     }
   }
-  return {routes,surfaceRoutes,sites,water,embeds,footprints,lines,walkways,lineHit,grades,nearest,windows,cover,reserved,blocker}
+  return {routes,surfaceRoutes,sites,water,embeds,footprints,lines,walkways,lineHit,deckHit,grades,nearest,windows,cover,reserved,blocker}
 }
 
 // Pedestrians favour the centre. On a cart road the wheel tracks compact
@@ -362,7 +364,7 @@ export function trailEdge(world,row,x,z,local=false){
   return world.paths?.length?Math.min(legacy,layoutFor(world).nearest(x,z,local)?.edge??Infinity):legacy
 }
 
-export function gradeLayout(world,data){
+export function gradeLayout(world,data,profiles,minima){
   const {surfaceRoutes:routes,sites,water}=layoutFor(world)
   const {grid:{origin:[ax,az],width,length}}=world
   const {nx,h,rows}=data,graded=h.slice()
@@ -407,34 +409,71 @@ export function gradeLayout(world,data){
     if(f.benches)measureTerraces(f,(u,v)=>sample(base,world,u,v),f.y,world.grid)
   }
   if(!routes.length)return graded
-  const blend=new Map()
-  for(const path of routes){
+  let blend=new Map()
+  function apply(){
+    // At a junction a ford may follow the water. Its taper must not
+    // pull an elevated evacuation route back below its design level.
+    for(const [k,b] of blend)graded[k]=Math.max(minima?.get(k)??-Infinity,mix(graded[k],b.sum/b.weight,b.influence))
+    blend=new Map()
+  }
+  function contribute(k,y,w){
+    const b=blend.get(k)??{sum:0,weight:0,influence:0}
+    b.sum+=y*w*w;b.weight+=w*w;b.influence=Math.max(b.influence,w)
+    blend.set(k,b)
+  }
+  // Fit the vehicle corridors first. A footpath approaching the kerb
+  // samples the new elevation but may not move the vehicle surface.
+  const vehicle=p=>profiles?.has(p.id)&&p.kind==='road'
+  const road=new Map(),vehicles=new Map()
+  function gradePath(path){
     const half=path.width/2,r=half+path.shoulder
+    const approach=profiles&&!profiles.has(path.id)&&path.kind==='footpath'&&path.crossing!=='ford'
+    const fit=approach?fitApproach(world,base,path,occupied,road):profiles?.get(path.id)
+    const nearest=fit?new Map():null
+    let start=0
     for(const s of path.segments){
       // A level every four metres follows switchbacks without tracing every
       // bump in the relief. The nearest point on a segment owns its crossfall.
       const n=Math.ceil(s.length/4),levels=[]
-      for(let i=0;i<=n;i++)levels.push(sample(base,world,s.x+s.dx*i/n,s.z+s.dz*i/n))
+      if(!fit)for(let i=0;i<=n;i++)levels.push(sample(base,world,s.x+s.dx*i/n,s.z+s.dz*i/n))
       visit(s.x+Math.min(s.dx,0)-r,s.z+Math.min(s.dz,0)-r,
         s.x+Math.max(s.dx,0)+r,s.z+Math.max(s.dz,0)+r,(k,x,z,row)=>{
           const u=projection(s,x,z),d=distance(s,x,z,u)
           if(d>=r||occupied.has(k))return
           let w=1-ramp(half,r,d)
+          if(road.has(k))w*=1-(approach?Number(road.get(k)===1):road.get(k))
           if(world.river.enabled!==false){
             const dy=graded[k]-row.stage
             if(d<=half&&dy<=0&&path.crossing!=='ford')throw failure(path.id+' enters water at '+x+','+z+'; mark a ford or reroute',
               issue('PATH_WATER','paths/'+path.id,-dy,0,
                 'Reroute onto land or mark a shallow ford and check the player wading limit.',{at:[x,z],unit:'m'}))
-            w*=ramp(0,.52,dy)
+            w*=fit?ramp(0,.18,dy):ramp(0,.52,dy)
           }
           if(!w)return
-          const j=Math.min(n-1,Math.floor(u*n)),y=mix(levels[j],levels[j+1],u*n-j)
-          const b=blend.get(k)??{sum:0,weight:0,influence:0}
-          b.sum+=y*w*w;b.weight+=w*w;b.influence=Math.max(b.influence,w)
-          blend.set(k,b)
+          if(fit){
+            // A station belongs to one span at a bend. Averaging the
+            // two endpoints makes a false crest on each side of a turn.
+            if(!nearest.has(k)||nearest.get(k).d>d)nearest.set(k,{d,y:fit.level(start+u*s.length),w})
+          }else{
+            const j=Math.min(n-1,Math.floor(u*n))
+            contribute(k,mix(levels[j],levels[j+1],u*n-j),w)
+          }
         })
+      start+=s.length
+    }
+    if(fit)for(const [k,b] of nearest){
+      if(!vehicle(path))contribute(k,b.y,b.w)
+      else if(!vehicles.has(k)||b.d<vehicles.get(k).d)vehicles.set(k,b)
     }
   }
-  for(const [k,b] of blend)graded[k]=mix(graded[k],b.sum/b.weight,b.influence)
+  if(profiles){
+    for(const path of routes)if(vehicle(path))gradePath(path)
+    // At shared ends the nearer span owns the tread. A second road's
+    // rounded end cap must not flatten the first road's last metres.
+    for(const [k,{y,w}] of vehicles){contribute(k,y,w);road.set(k,w)}
+    apply()
+  }
+  for(const path of routes)if(!vehicle(path))gradePath(path)
+  apply()
   return graded
 }

@@ -1,9 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,readdirSync,renameSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {publish,sha,verify} from './files.mjs'
+import {inputChecks,publish,sha,sourceIndex,verify} from './files.mjs'
+
+test('one build reuses verified inputs but notices replacements, removals and changed source selections',t=>{
+  const root=mkdtempSync(join(tmpdir(),'grove-input-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const checks=inputChecks(),path=join(root,'tile'),other=join(root,'next')
+  writeFileSync(path,'seed')
+  assert.equal(checks.digest(path),sha('seed'))
+  assert.equal(checks.digest(path),sha('seed'))
+  writeFileSync(other,'tree')
+  renameSync(other,path)
+  assert.equal(checks.digest(path),sha('tree'))
+  writeFileSync(path,'a different size')
+  assert.equal(checks.digest(path),sha('a different size'))
+  rmSync(path)
+  assert.throws(()=>checks.digest(path),{code:'ENOENT'})
+  assert.deepEqual(checks.sources(['bark','moss']),sourceIndex(['bark','moss']))
+  assert.deepEqual(checks.sources(['moss']),sourceIndex(['moss']))
+  assert.throws(()=>checks.sources(['missing-plant-input']),/Source missing/)
+})
 
 test('two compilers can publish the same bytes and disagreeing publishers fail closed',async t=>{
   const root=mkdtempSync(join(tmpdir(),'publish-'))

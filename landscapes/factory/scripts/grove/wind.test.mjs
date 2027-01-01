@@ -174,3 +174,17 @@ test('river control removes just the two gains and rejects a different sky or wi
   assert.throws(()=>groups(quiet,run,'ripples'))
 })
 
+
+test('motion mask protects seams, clipped edges and all four cells of a UV corner',()=>{
+  const uv=[0,0, 1,1, .5,.5, .496,.496, .496,.504, .504,.496, .504,.504, 1,1, .1,.9]
+  const weights=[[0,0],[205,19],[0,0],[99,128],[52,27],[0,15],[42,0],[23,239],[255,255]]
+  const run=uv=>field([{name:'tuft',type:'tuft',a:{
+    TEXCOORD_0:uv,_WIND:Uint8Array.from(weights.flatMap(([b,t])=>[b,t,0,0]))
+  }}])
+  const {bytes,report}=run(uv)
+  assert.deepEqual(report,{vertices:9,anchors:2,moving:3,suppressed:4,peak:[255,255]})
+  for(const i of [0,2,3,4,5,6])assert.deepEqual(sample(bytes,uv,i),[0,0])
+  for(const i of [1,7])assert.deepEqual(sample(bytes,uv,i),[23,19])
+  assert.deepEqual(sample(bytes,uv,8),[255,255])
+  assert.throws(()=>run([NaN,.5]),/tuft/)
+})

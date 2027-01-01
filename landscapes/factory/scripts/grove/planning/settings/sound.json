@@ -1,0 +1,31 @@
+{
+  "soils": {
+    "base": "grass",
+    "layers": [
+      {
+        "soil": "sand",
+        "map": "wetland",
+        "repeats": 2.2
+      },
+      {
+        "soil": "rock",
+        "steep": [
+          27,
+          38
+        ]
+      },
+      {
+        "soil": "quaystone",
+        "map": "paving",
+        "repeats": 2.8
+      },
+      {
+        "soil": "gravel",
+        "map": "road",
+        "repeats": 2.4
+      }
+    ]
+  },
+  "sound": "harbour",
+  "town": "ferry-port"
+}

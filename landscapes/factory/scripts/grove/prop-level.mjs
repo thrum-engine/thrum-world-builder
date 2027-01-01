@@ -7,6 +7,10 @@ import {attachPoints,punctual} from './prop-light.mjs'
 
 const vec='KHR_mesh_quantization'
 export function propLevel(src,bin,lod,image){
+  return levelDocument(src,bin,lod).binary(image)
+}
+
+export function levelDocument(src,bin,lod){
   const {name,scene,lights=[]}=lod
   assert.equal(src.buffers.length,1)
   assert.equal(src.buffers[0].byteLength,bin.length)
@@ -21,8 +25,8 @@ export function propLevel(src,bin,lod,image){
   const mesh=src.meshes[root.mesh]
   assert.equal(mesh.name,name)
   const doc=new Document({wind:false})
-  doc.g.extensionsRequired=[vec]
-  doc.g.extensionsUsed=[vec]
+  if(src.extensionsRequired?.includes(vec))doc.g.extensionsRequired=[vec]
+  if(src.extensionsUsed?.includes(vec))doc.g.extensionsUsed=[vec]
   const materials=new Map()
   function material(slot){
     if(materials.has(slot))return materials.get(slot)
@@ -31,11 +35,12 @@ export function propLevel(src,bin,lod,image){
       if(!ref)continue
       const {source,sampler}=src.textures[ref.index]
       const uri=src.images[source].uri
-      assert(sampler===undefined&&/^textures\/[\w.-]+\.png$/.test(uri),'Unexpected prop texture')
+      assert(sampler===undefined&&/^textures\/[\w.-]+\.(?:png|jpe?g)$/.test(uri),'Unexpected prop texture')
       ref.index=doc.texture(uri).index
     }
     for(const key of Object.keys(m.extensions??{})){
       assert.equal(key,'KHR_materials_emissive_strength')
+      doc.g.extensionsUsed??=[]
       if(!doc.g.extensionsUsed.includes(key))doc.g.extensionsUsed.push(key)
     }
     const index=doc.g.materials.push(m)-1
@@ -54,7 +59,7 @@ export function propLevel(src,bin,lod,image){
   const primitives=mesh.primitives.map(p=>({material:material(p.material),indices:access(p.indices),
     attributes:Object.fromEntries(Object.entries(p.attributes).map(([field,i])=>[field,access(i)]))}))
   assert.equal(doc.size,lod.bytes,'Incorrect mesh size for '+name)
-  doc.meshes.set(name,doc.g.meshes.push({name,primitives})-1)
+  doc.meshes.set(name,doc.g.meshes.push({name,primitives,...(mesh.extras?.species?{extras:mesh.extras}:{})})-1)
   doc.place(name)
   const sources=(root.children??[]).map(child=>{
     const node=src.nodes[child]
@@ -66,5 +71,5 @@ export function propLevel(src,bin,lod,image){
   })
   assert.deepEqual(sources,lights,'Point lights disagree with the published level')
   attachPoints(doc,sources)
-  return doc.binary(image)
+  return doc
 }

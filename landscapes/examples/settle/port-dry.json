@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "dry_at": "surge",
+  "check": ["salt-pier-end","bollard","signals","terminal","far-signal","signals-line-child","terminal-line-child","lark","dove","mercy"],
+  "surfaces": [{"id":"berth","deck":"salt-pier"}],
+  "lanes": [{"points":[[-47.48,11.8],[-31,11.8]],"width_m":1.2}],
+  "items": [
+    {"id":"salt-case","kit":"wharf","member":"crate","on":"berth","at":[-34.45,10.9],"row":{"count":3,"step_m":[0.68,0]}},
+    {"id":"dry-stores","kit":"wharf","member":"crate","on":"salt-case-1","at":[0,0],"yaw":-2},
+    {"id":"tarred-line","kit":"wharf","member":"rope","on":"salt-case-2","at":[0,0],"search_m":0.036}
+  ]
+}

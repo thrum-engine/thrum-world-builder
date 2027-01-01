@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "worlds": {
+    "quay": {
+      "props": [
+        {
+          "id": "market",
+          "kit": "wharf",
+          "member": "stall",
+          "at": [-3, 2, 4],
+          "row": {"count": 3, "step": [3, 0, 0], "members": ["stall", "stall-sailcloth", "stall-tea"]},
+          "attach": {"lamp": {"member": "lantern"}}
+        },
+        {
+          "id": "west",
+          "kit": "harbour-rig",
+          "member": "signal",
+          "at": [-3, 2, 7],
+          "attach": {"line": {"member": "festoon"}}
+        },
+        {
+          "id": "east",
+          "kit": "harbour-rig",
+          "member": "signal",
+          "at": {"anchor": "west-line-child-end", "offset": [0, -4.408, 0]}
+        },
+        {
+          "id": "lark",
+          "kit": "harbour-rig",
+          "member": "schooner",
+          "at": [0, 0, -12],
+          "attach": {
+            "lamp": {"kit": "wharf", "member": "lantern"},
+            "port-fender-aft": {"kit": "wharf", "member": "fender"},
+            "port-fender-bow": {"kit": "wharf", "member": "fender"},
+            "cargo-port": {"kit": "wharf", "member": "crate", "solid": false}
+          }
+        }
+      ]
+    }
+  }
+}

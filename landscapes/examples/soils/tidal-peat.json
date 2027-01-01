@@ -1,0 +1,13 @@
+{
+  "id": "tidal-peat",
+  "label": "Tidal peat with bivalve shells and fallen leaves",
+  "biome": "wetland",
+  "profile": "silt",
+  "seed": 41380,
+  "repeat_m": 2.5,
+  "tint": [0.96, 1.01, 1.03],
+  "damp": 0.82,
+  "leaves_m2": 14,
+  "shells_m2": 25,
+  "reeds_m2": 20
+}

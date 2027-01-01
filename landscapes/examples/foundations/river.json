@@ -1,0 +1,12 @@
+{
+  "hydrology": {
+    "kind": "river",
+    "low": -0.2,
+    "mean": 0.0,
+    "high": 0.8,
+    "surge": 1.9,
+    "freeboard": 0.5
+  },
+  "datum_m": 4.3,
+  "bed_m": [3.3, 4.0]
+}

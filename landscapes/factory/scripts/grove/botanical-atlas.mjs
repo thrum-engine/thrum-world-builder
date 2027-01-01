@@ -5,7 +5,8 @@
 // compact 1024^2 textures (~4.5 MiB ASTC4x4/BC7 on Metal).
 import {join} from 'node:path'
 import sharp from 'sharp'
-import {sources} from './files.mjs'
+import {readFile,writeFile} from 'node:fs/promises'
+import {sources,sha} from './files.mjs'
 import {clamp,ramp,mix,noise,random,TAU} from './math.mjs'
 import {bleed,rawImage} from './materials.mjs'
 
@@ -16,8 +17,8 @@ const fbm=(x,y,seed,oct=4)=>{
   return s
 }
 
-async function loadTile(name,size=512){
-  const {data,info:{width,height,channels}}=await sharp(join(sources,name+'.png'))
+async function loadTile(buffer,size=512){
+  const {data,info:{width,height,channels}}=await sharp(buffer)
     .resize(size,size,{fit:'cover'}).removeAlpha().raw().toBuffer({resolveWithObject:true})
   const sample=(u,v)=>{
     const x=Math.floor(((u%1)+1)%1*width),y=Math.floor(((v%1)+1)%1*height)
@@ -467,9 +468,30 @@ function paintCushionMossSlot(buf,W,slot,moss){
   }
 }
 
-export async function compileLeafAtlas(dir){
+// A publication run may use the same maps in dozens of distinct kits.
+// Compare the original images, and retain just one set
+// of encoded bytes per shared sheet in this process. Every output receives
+// independent files. Never trust a previous directory or cache game code.
+function sharedAtlas(file,inputs,paint){
+  let previous
+  return async dir=>{
+    const samples=await Promise.all(inputs.map(name=>readFile(join(sources,name+'.png'))))
+    const key=samples.map(sha).join('-')
+    if(previous?.key!==key){
+      // Share work in flight, too. A failed paint can be retried and an
+      // older request cannot replace a newer snapshot of the sources.
+      const files=Promise.all(samples.map(buffer=>loadTile(buffer))).then(paint)
+      previous={key,files}
+      files.catch(()=>{if(previous?.files===files)previous=undefined})
+    }
+    const files=await previous.files
+    await Promise.all(Object.entries(files).map(([name,bytes])=>writeFile(join(dir,name),bytes)))
+    return {file,width:1024,height:1024}
+  }
+}
+
+export const compileLeafAtlas=sharedAtlas('pnw-leaves.cutout.png',['moss'],async ([grain])=>{
   const W=1024,buf=Buffer.alloc(W*W*4)
-  const grain=await loadTile('moss',512)
   paintLeafSlot(buf,W,0,{seed:11,baseRgb:[68,118,40],tipRgb:[108,152,54],veinRgb:[148,174,86],
     petioleRgb:[124,88,52],widthScale:.38,serrateFreq:14,serrateAmp:.042,doubleTooth:true,veinPairs:11,speckle:.16},grain)
   paintLeafSlot(buf,W,1,{seed:23,baseRgb:[64,114,38],tipRgb:[106,146,48],veinRgb:[142,166,78],
@@ -483,13 +505,11 @@ export async function compileLeafAtlas(dir){
   paintFernSlot(buf,W,7,{doubly:false,pairs:28,baseRgb:[42,88,36],tipRgb:[70,118,48],rachisRgb:[62,90,42],width:.36,seed:73})
 
   const bled=bleed(buf,W,10)
-  await rawImage(bled,W,4).png().toFile(join(dir,'pnw-leaves.cutout.png'))
-  return {file:'pnw-leaves.cutout.png',width:W,height:W}
-}
+  return {'pnw-leaves.cutout.png':await rawImage(bled,W,4).png().toBuffer()}
+})
 
-export async function compileForbAtlas(dir){
+export const compileForbAtlas=sharedAtlas('pnw-forbs.cutout.png',['moss','bark'],async ([moss,bark])=>{
   const W=1024,buf=Buffer.alloc(W*W*4)
-  const [moss,bark]=await Promise.all([loadTile('moss',512),loadTile('bark',512)])
   paintLeafSlot(buf,W,0,{seed:101,baseRgb:[48,98,38],tipRgb:[78,128,48],veinRgb:[116,152,76],
     petioleRgb:[74,104,48],widthScale:.42,petioleEnd:.92,serrateAmp:0,veinPairs:4,arcuate:true,speckle:.08,
     lobeFn:(t)=>.42*Math.sin(Math.pow(t,.82)*Math.PI)*(1+.22*(1-Math.abs(t-.42)*2))},moss)
@@ -503,16 +523,13 @@ export async function compileForbAtlas(dir){
   paintCushionMossSlot(buf,W,7,moss)
 
   const bled=bleed(buf,W,10)
-  await rawImage(bled,W,4).png().toFile(join(dir,'pnw-forbs.cutout.png'))
-  return {file:'pnw-forbs.cutout.png',width:W,height:W}
-}
+  return {'pnw-forbs.cutout.png':await rawImage(bled,W,4).png().toBuffer()}
+})
 
-// Photogrammetry-backed 2048x1024 4-strip bark PBR atlas (512x1024 per strip!
-// 2x sharper horizontal bark grain on large trunks):
+// Four 256 x 1024 strips. Mirror around a trunk and repeat vertically.
 // 0=Western redcedar fibrous, 1=Red alder silver-lichen, 2=Western hemlock furrowed, 3=Young woody cane
-export async function compileBarkAtlas(dir){
+export const compileBarkAtlas=sharedAtlas('pnw-bark.jpg',['bark','drift','moss'],async ([bark,drift,moss])=>{
   const W=1024,H=1024,stripW=W/4
-  const [bark,drift,moss]=await Promise.all([loadTile('bark',512),loadTile('drift',512),loadTile('moss',512)])
   const rgb=Buffer.alloc(W*H*3),height=new Float32Array(W*H),rough=new Float32Array(W*H)
 
   for(let y=0;y<H;y++){
@@ -523,39 +540,70 @@ export async function compileBarkAtlas(dir){
       let r=128,g=110,b=92,h=.5,rg=.86
 
       if(strip===0){
-        // Western redcedar: crisp fibrous vertically-aligned cinnamon ridges
-        const [dr,dg,db]=drift.sample(u*2.0,v*1.0)
-        const [br,bg,bb]=bark.sample(u*1.5,v*1.0)
-        const fLum=(dr*.3+dg*.58+db*.12)/255,bLum=(br*.3+bg*.58+bb*.12)/255
-        const mixH=clamp(fLum*.58+bLum*.42)
-        r=mix(48,148,mixH)*.98;g=mix(30,94,mixH)*.95;b=mix(22,68,mixH)*.92
-        const crest=ramp(.68,.92,fLum)
-        r=mix(r,156,crest*.3);g=mix(g,148,crest*.3);b=mix(b,136,crest*.3)
-        h=mixH;rg=.90
+        // Long, pale weathered ribbons lift from a warmer inner bark.
+        // Break their width and colour independently. Both axes of the
+        // fibre field meet at the vertical seam, including its slope.
+        const veil=(n,m,s)=>mix(noise(u*n,v*m,s),noise(u*n,(v-1)*m,s),ramp(0,1,v))
+        const lift=veil(17,4.7,91),wound=veil(37,13,277)
+        const q=u+.013*Math.sin(2*TAU*v+u*12)+.006*Math.cos(TAU*v-u*17)+.038*lift+.014*wound
+        const [dr,dg,db]=drift.sample(q*1.36,v)
+        const [br,bg,bb]=bark.sample(q*1.78,v)
+        const fibre=(.3*dr+.58*dg+.12*db-169)/104
+        const base=(.3*br+.58*bg+.12*bb-99)/119
+        const phase=TAU*(q*11.7+.19*Math.sin(q*43)+.13*fibre+.075*base+.68*veil(11,8,7))
+        const edge=.5+.5*Math.cos(phase)
+        const lip=ramp(.67,.99,edge)*ramp(.3,.72,lift)
+        const dark=ramp(.35,.03,edge)*ramp(-.43,.2,-base)*ramp(.15,.55,wound)
+        const exposed=ramp(.27,.73,.6*lift+.4*wound+.24*base+.37*fibre+.13*edge)
+        const grain=48*fibre+43*base-49*dark+12*lip+11*(lift-.5)
+        r=clamp(104+grain,21,216)
+        g=clamp(67+24*exposed+grain,12,204)
+        b=clamp(51+30*exposed+.94*grain,9,192)
+        h=.46+.33*fibre+.23*base+.12*lip-.27*dark;rg=.89
       }else if(strip===1){
-        // Red alder: smooth pale silver-grey wood + moss lichen patches + lenticels
-        const [dr,dg,db]=drift.sample(u*1.2,v*1.4)
-        const [mr,mg,mb]=moss.sample(u*1.4,v*2.8)
-        const base=(dr*.3+dg*.58+db*.12)/255
-        const lichen=ramp(.54,.76,fbm(u*7,Math.sin(v*TAU)*1.8+v*4,419,3))
-        r=mix(132,196,base);g=mix(136,198,base);b=mix(128,188,base)
-        r=mix(r,mr*.92+28,lichen*.46);g=mix(g,mg*.98+34,lichen*.46);b=mix(b,mb*.88+26,lichen*.46)
-        h=.52+.22*base+.12*lichen;rg=.81
+        // Thin epidermis over a warm cambium. Keep the white edges and the
+        // olive centres of the lichen on the same relief as the cork.
+        const pale=(x,y,n)=>mix(noise(u*x,v*y,n),noise(u*x,(v-1)*y,n),ramp(.82,1,v))
+        const warp=pale(9,24,269)-.5
+        const [dr,dg,db]=drift.sample(u+.04*warp,2*v)
+        const [br,bg,bb]=bark.sample(u*1.1+.024*warp,4*v)
+        const [mr,mg,mb]=moss.sample(u,3*v)
+        const fibre=(.3*dr+.58*dg+.12*db-169)/104
+        const plate=(.3*br+.58*bg+.12*bb-99)/119
+        const pores=(.3*mr+.58*mg+.12*mb-106)/100
+        const fleck=pale(88,276,51)-.5
+        const islands=.54*pale(5.4,16,289)+.32*pale(17,58,991)+.14*pale(39,180,411)
+          +.078*plate-.047*pores+.13*fleck
+        const crust=ramp(.57,.646,islands),mottle=ramp(.327,.166,islands)
+        const stain=ramp(.235,.101,islands)
+        const lip=1-ramp(.008,.04,Math.abs(islands-.589))
+        const grain=19*fibre+32*plate+16*pores+34*fleck+27*warp
+        const value=164+grain+29*crust+24*lip-48*mottle-39*stain
+        r=value+3*fibre+4*warp
+        g=value+2+4*crust+8*mottle
+        b=value-9+5*crust-26*mottle-23*warp
+        h=.51+.068*fibre+.096*plate+.027*pores+.19*crust-.12*mottle+.04*fleck+.09*lip
+        rg=.78+.12*crust+.05*stain
       }else if(strip===2){
-        // Western hemlock: deep purplish-brown scaly conifer bark
-        const [br,bg,bb]=bark.sample(u*1.8,v*1.6)
-        const [b2r,b2g,b2b]=bark.sample(u*3.2+.37,v*2.8+.19)
-        const lum=((br*.3+bg*.58+bb*.12)*.68+(b2r*.3+b2g*.58+b2b*.12)*.32)/255
-        r=mix(34,116,lum);g=mix(26,82,lum);b=mix(26,72,lum)
-        h=lum;rg=.89
+        // Hemlock fissures break into smaller scales than Douglas-fir.
+        // Preserve the photographed cracks through the lower mips.
+        const [br,bg,bb]=bark.sample(u*1.27+.18,2*v+.13)
+        const [fr,fg,fb]=bark.sample(u*2.35,4*v)
+        const plate=(.31*br+.58*bg+.11*bb-99)/104
+        const flaky=(.31*fr+.58*fg+.11*fb-99)/108
+        const shade=21*plate+22*flaky
+        r=clamp(br*.89+shade,19,209)
+        g=clamp(bg*.85+shade,13,195)
+        b=clamp(bb*.91+.92*shade,12,189)
+        h=.47+.39*plate+.15*flaky;rg=.91
       }else{
-        // Strip 3: gnarled peeling papery woody cane bark (high-contrast real bark+drift
-        // cracks, shredded golden-brown inner fibres & peeling flakes — never flat plastic!)
-        const [dr,dg,db]=drift.sample(u*2.4,v*1.8)
+        // Peeling canes. Meet the same flakes across the vertical repeat.
+        const layer=(x,y,n,oct)=>mix(fbm(u*x,v*y,n,oct),fbm(u*x,(v-1)*y,n,oct),ramp(.82,1,v))
+        const [dr,dg,db]=drift.sample(u*2.4,v*2)
         const [br,bg,bb]=bark.sample(u*2.2,v*2.0)
         const dLum=(dr*.3+dg*.58+db*.12)/255,bLum=(br*.3+bg*.58+bb*.12)/255
-        const peel=ramp(.42,.74,fbm(u*14,v*7,701,3))
-        const crack=ramp(.62,.86,1-bLum)*ramp(.38,.72,fbm(u*26,v*9,809,2))
+        const peel=ramp(.42,.74,layer(14,7,701,3))
+        const crack=ramp(.62,.86,1-bLum)*ramp(.38,.72,layer(26,9,809,2))
         const val=clamp(mix(88,242,dLum*.52+bLum*.48)+peel*36-crack*118,22,255)
         r=val*1.04;g=val*.95;b=val*.84
         h=clamp(dLum*.45+bLum*.55+.18*peel-.35*crack)
@@ -566,21 +614,44 @@ export async function compileBarkAtlas(dir){
     }
   }
 
-  // Stamp crisp organic horizontal alder lenticels onto Strip 1
+  // Corky pores split and lengthen across the grain. A few rows join to
+  // form old discontinuous scars. Break up both the raised lip and cleft.
   const rl=random('alder-lenticels',91)
-  for(let k=0;k<240;k++){
-    const lx=Math.floor(rl(0,stripW)),ly=Math.floor(rl(0,H))
-    const w=rl(7,24),th=rl(1.1,2.4)
-    for(let dx=-Math.ceil(w);dx<=w;dx++)for(let dy=-Math.ceil(th*2);dy<=th*2;dy++){
-      const d=(dx/w)**2+(dy/th)**2
-      if(d>1)continue
-      const px=stripW+((lx+dx)%stripW+stripW)%stripW
-      const py=((ly+dy)%H+H)%H
-      const idx=py*W+px,f=(1-d)*.72
-      rgb[idx*3]=byte(mix(rgb[idx*3],54,f))
-      rgb[idx*3+1]=byte(mix(rgb[idx*3+1],50,f))
-      rgb[idx*3+2]=byte(mix(rgb[idx*3+2],46,f))
-      height[idx]=clamp(height[idx]-.24*f)
+  for(let k=0;k<730;k++){
+    const x=rl(0,stripW),y=rl(0,H),slope=rl(-.16,.16)
+    const w=rl()<.18?rl(6,17):rl(1.3,6.8),th=rl(.68,1.8)
+    const deep=rl(.34,.97),wave=rl(.2,.82)
+    for(let i=-Math.floor(w);i<=w;i++){
+      const cy=y+i*slope+wave*Math.sin(i*.61)+rl(-.45,.45)
+      const width=th*rl(.63,1.31)*Math.sqrt(1-(i/w)**2)
+      const dry=rl(.39,1)
+      for(let j=Math.floor(cy-2*th);j<=cy+2*th;j++){
+        const d=Math.abs(j-cy)
+        const fissure=clamp(width+.44-d)*deep*dry
+        const light=clamp(width*.94)*clamp(1.33-Math.abs(j-cy+1.06*width))*dry
+        const px=stripW+(Math.floor(x)+i+stripW)%stripW,py=(j+H)%H,idx=py*W+px
+        for(let l=0;l<3;l++)rgb[idx*3+l]=byte(mix(rgb[idx*3+l]+61*light,27-l*4,fissure))
+        height[idx]=clamp(height[idx]+.18*light-.37*fissure)
+      }
+    }
+  }
+
+  // A curled lip reveals the brown layer beneath when a wider row tears.
+  for(let k=0;k<32;k++){
+    const x=rl(7,stripW-7),y=rl(0,H)
+    const w=rl(4,17),th=rl(2.4,6.6),bend=rl(-.25,.25)
+    for(let i=-Math.floor(w);i<=w;i++){
+      const bowl=Math.sqrt(1-(i/w)**2)
+      const cy=y+i*bend+th*(.33*Math.sin(i*.47)+.4*bowl)
+      const depth=rl(.31,1.14)*bowl*th
+      for(let j=Math.floor(cy-th);j<=cy+th*1.7;j++){
+        const d=j-cy
+        const tear=clamp(depth-Math.abs(d-.33*depth))*rl(.56,1)
+        const peel=clamp(1.69-Math.abs(d-1.42*depth))*bowl
+        const px=stripW+(Math.floor(x)+i+stripW)%stripW,py=(j+H)%H,idx=py*W+px
+        for(let l=0;l<3;l++)rgb[idx*3+l]=byte(mix(rgb[idx*3+l]+57*peel,50-l*11,tear))
+        height[idx]=clamp(height[idx]+.32*peel-.4*tear)
+      }
     }
   }
 
@@ -604,16 +675,20 @@ export async function compileBarkAtlas(dir){
   }
 
   const normal=Buffer.alloc(W*H*3),orm=Buffer.alloc(W*H*3)
-  const read=(x,y)=>{
-    const strip=Math.floor(clamp(x,0,W-1)/stripW)
-    const lx=((x%stripW)+stripW)%stripW,ly=((y%H)+H)%H
-    return height[ly*W+strip*stripW+lx]
+  // Mirror the trunk horizontally and tile vertically. A relief sample
+  // near a strip edge must not pick up a ridge from the next species.
+  const read=(x,y,offset=0)=>{
+    const lo=x-x%stripW,v=(y+H)%H
+    let u=x-lo+offset
+    if(u<0)u=-1-u
+    if(u>=stripW)u=2*stripW-u-1
+    return height[v*W+lo+u]
   }
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const idx=y*W+x,i=idx*3
     let dx=0,dy=0,occ=0
     for(const step of [1,2,4]){
-      const a=read(x-step,y),b=read(x+step,y),c=read(x,y-step),d=read(x,y+step)
+      const a=read(x,y,-step),b=read(x,y,step),c=read(x,y-step),d=read(x,y+step)
       dx+=(a-b)*1.45/Math.sqrt(step);dy+=(c-d)*1.45/Math.sqrt(step)
       occ+=Math.max(0,(a+b+c+d)*.25-height[idx])
     }
@@ -625,13 +700,13 @@ export async function compileBarkAtlas(dir){
   }
 
   const rawRect=(b,w,h)=>sharp(b,{raw:{width:w,height:h,channels:3}})
-  await rawRect(rgb,W,H).jpeg({quality:92,chromaSubsampling:'4:4:4'}).toFile(join(dir,'pnw-bark.jpg'))
-  // Keep crisp 1024x1024 albedo (256x1024 per species strip) with 1024x512 normal & 512x256 ORM
-  // so full 21-species worlds stay strictly inside the 64 MiB Mac Metal ASTC4x4 budget!
-  await rawRect(normal,W,H).resize(1024,512).jpeg({quality:94,chromaSubsampling:'4:4:4'}).toFile(join(dir,'pnw-bark.normal.jpg'))
-  await rawRect(orm,W,H).resize(512,256).jpeg({quality:88,chromaSubsampling:'4:4:4'}).toFile(join(dir,'pnw-bark.orm.jpg'))
-  return {file:'pnw-bark.jpg',width:W,height:H}
-}
+  // The relief and material maps use progressively smaller resolutions.
+  return {
+    'pnw-bark.jpg':await rawRect(rgb,W,H).jpeg({quality:92,chromaSubsampling:'4:4:4'}).toBuffer(),
+    'pnw-bark.normal.jpg':await rawRect(normal,W,H).resize(1024,512).jpeg({quality:94,chromaSubsampling:'4:4:4'}).toBuffer(),
+    'pnw-bark.orm.jpg':await rawRect(orm,W,H).resize(512,256).jpeg({quality:88,chromaSubsampling:'4:4:4'}).toBuffer()
+  }
+})
 
 export async function compilePnwAtlases(dir,needed=['pnw-leaves','pnw-forbs','pnw-bark']){
   const {ATLAS_GROUPS}=await import('./species-registry.mjs')

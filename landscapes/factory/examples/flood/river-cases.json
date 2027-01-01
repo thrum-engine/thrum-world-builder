@@ -1,0 +1,11 @@
+{
+  "schema":1,
+  "points":{"upstream":[-4,-68],"downstream":[-12,65],"refuge":[40,50]},
+  "berths":{"landing":{"at":[5,7],"draft":0.45,"margin":0.14}},
+  "cases":[
+    {"id":"survey","name":"Weathered valley","hydrology":{"events":0}},
+    {"id":"freshet","name":"Spring floods","after":"survey","hydrology":{"events":3}},
+    {"id":"flash","name":"Flash flood","after":"freshet","hydrology":{"events":1,"surge":3.35,"strength":1.9}},
+    {"id":"raised","name":"Raised refuge","after":"flash","hydrology":{"events":0,"raise":{"to":"surge","pads":["store"],"paths":["haul-road"]}}}
+  ]
+}

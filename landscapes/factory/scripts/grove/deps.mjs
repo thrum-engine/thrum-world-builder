@@ -3,8 +3,11 @@
 import {join} from 'node:path'
 import {tools,json,sha} from './files.mjs'
 import assert from 'node:assert/strict'
-export function dependencies(lock=json(join(tools,'../../package-lock.json'))){
+export function dependencies(lock=json(join(tools,'../../package-lock.json')),{generator=false}={}){
   const wanted=['gltf-validator','meshoptimizer','sharp','three']
+  // Recipe validation is in the installed authoring tools, never in the
+  // dependency fingerprint for a mesh or texture.
+  if (!generator) wanted.push('ajv')
   const all=lock.packages
   const dependencies=Object.fromEntries(wanted.map(name=>[name,all['node_modules/'+name].version]))
   const name='grove-production',selected=new Map()
@@ -28,4 +31,4 @@ export function dependencies(lock=json(join(tools,'../../package-lock.json'))){
   for(const key of [...selected.keys()].sort())packages[key]=selected.get(key)
   return {manifest,lock:{name,lockfileVersion:3,requires:true,packages}}
 }
-export const dependencyHash=sha(JSON.stringify(dependencies().lock))
+export const dependencyHash=sha(JSON.stringify(dependencies(undefined,{generator:true}).lock))

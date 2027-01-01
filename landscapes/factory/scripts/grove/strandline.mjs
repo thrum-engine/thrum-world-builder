@@ -25,7 +25,8 @@ function pieces(segment,seed,side,strength,habitat){
   if(h.dy<.003||h.dy>.355||h.slope>.54||h.shore>9)return
   const trap=1-ramp(.25,1.66,nearest(x,z))
   const pocket=ramp(.31,.77,.71*noise(x*.182,z*.191,seed+720)+.29*noise(x*.84,z*.91,seed+422))
-  const rate=strength*(side?.79:.73)*(.11+.99*pocket+.41*trap)*(1-ramp(.18,.48,h.slope))
+  const supply=h.stranding==null?1:.24+1.68*h.stranding
+  const rate=strength*supply*(side?.79:.73)*(.11+.99*pocket+.41*trap)*(1-ramp(.18,.48,h.slope))
   if(r()>rate*len)return
   const heading=Math.atan2(q[1]-p[1],q[0]-p[0])
   const fall=heading+(r()<.5?Math.PI:0)
@@ -49,7 +50,7 @@ function pieces(segment,seed,side,strength,habitat){
     const footprint=(stick?.227:.066)*s
     if(!allowed(u,w,footprint)||f()>density(u,w)||nearest(u,w)<footprint)continue
     const k=bank(u,w)
-    if(k.dy<.002||Math.abs(k.dy-h.dy)>.082||k.slope>(stick?.34:.53))continue
+    if(k.shore===Infinity||k.dy<.002||Math.abs(k.dy-h.dy)>.082||k.slope>(stick?.34:.53))continue
     const jitter=main?.29:stick?.87:1.75
     const axis=fall+f(-jitter,jitter)+(n%2?Math.PI:0)
     if(stick){
@@ -62,7 +63,7 @@ function pieces(segment,seed,side,strength,habitat){
   }
 }
 
-export function strandline({strength,seed,level,bank,nearest,density,allowed,put,litter},bounds){
+export function strandline({strength,seed,level,bank,nearest,density,allowed,put,litter,bands},bounds){
   assert(Number.isFinite(strength)&&strength>=0&&strength<=3,'ground.wrack must be between 0 and 3')
   if(!strength||!litter?.length)return
   const leaves=litter.filter(k=>[2,9,10,11].includes(k)),wood=litter.filter(k=>[1,3,4].includes(k))
@@ -72,10 +73,10 @@ export function strandline({strength,seed,level,bank,nearest,density,allowed,put
   const env={bank,nearest,density,allowed:inside,put,leaves,wood,duff}
   const left=Math.floor(l)-2,right=Math.ceil(r)+2
   function line(z){
-    const row=level(z),cells=[]
+    const low=(bands?.[0].level??level)(z),high=bands?.[1].level(z),cells=[]
     for(let x=left;x<=right;x++){
-      const d=row(x)
-      cells.push({x,z,d})
+      const d=low(x)
+      cells.push({x,z,levels:[d,high?high(x):d]})
     }
     return cells
   }
@@ -85,14 +86,15 @@ export function strandline({strength,seed,level,bank,nearest,density,allowed,put
     for(let i=left;i<right;i++){
       const k=i-left
       const nodes=[top[k],top[k+1],bottom[k],bottom[k+1]]
-      if(nodes.every(p=>p.d>.32)||nodes.every(p=>p.d<.012))continue
       for(const side of [0,1]){
-        const [a,c,d,e]=nodes.map(({x,z,d})=>({x,z,
-          d:d-(side?.126:.032)-(side?.119:.039)*noise(x*.138,z*.124,seed+68+side)}))
+        if(nodes.every(p=>p.levels[side]>.32)||nodes.every(p=>p.levels[side]<.012))continue
+        const local=bands?{...env,bank:bands[side].bank}:env
+        const [a,c,d,e]=nodes.map(({x,z,levels})=>({x,z,
+          d:levels[side]-(side?.126:.032)-(side?.119:.039)*noise(x*.138,z*.124,seed+68+side)}))
         for(const [triangle,span] of [crossing(a,c,e),crossing(a,e,d)].entries()){
           if(!span)continue
           const [p,q,len]=span
-          pieces({key:'strand/'+side+'/'+i+'/'+j+'/'+triangle,p,q,len},seed,side,strength,env)
+          pieces({key:'strand/'+side+'/'+i+'/'+j+'/'+triangle,p,q,len},seed,side,strength,local)
         }
       }
     }

@@ -16,6 +16,8 @@ For complete examples, [Sundial Canyon](../examples/starters/canyon) combines a 
 
 ## 1. Add a new botanical species
 
+Read [Planting and measuring a stand](plant-performance.md) for the placement, support, wind and texture contracts. Test each form with `verify-species.mjs <id> --performance --all-variants --out tmp/evidence/<id>`. Compare the measured mesh size with the palette estimate and check both detail transitions in motion.
+
 For a game-owned species, follow [Grow a game-local species](../factory/scripts/grove/README.md#grow-a-game-local-species). [The loader](../factory/scripts/grove/game-species.mjs) imports only requested modules into a registry scoped to the current asynchronous build. Run `node factory/scripts/grove/verify-species.mjs <id> --game <game-root> --out <review-dir>` for a local model. Keep the source in the game. A template can share stock art and geometry. Game-owned images need their own provenance before any public release.
 
 [Understory contact shading](../factory/scripts/grove/plant-contact.mjs) uses the exported LOD 0 triangles and alpha masks. It samples 24 sky directions once per form and bakes the result into existing Thrum and portable ground textures. Keep buried roots below local Y zero. Check the lowest branches under bright side light. [The regression tests](../factory/scripts/grove/plant-contact.test.mjs) cover transparent holes, overlapping foliage, placement transforms and terrain tile seams.
@@ -44,6 +46,52 @@ Every species owns one self-contained module under `factory/scripts/grove/specie
    node factory/scripts/grove/publish-asset.mjs <id> --out ../thrum-assets
    ```
    This validates glTF, topology, bearing, wood collars, and continuity, optimizes lossless PNG-9 textures, writes `assets/<biome>/<id>/` (`<id>.gltf`, `<id>.bin`, `textures/`, `manifest.json`, `preview.png`), and rebuilds `../thrum-assets/index.json`. `catalog.mjs` automatically uses `../thrum-assets` (or `THRUM_ASSETS`) as a verified pre-built cache and falls back to procedural generation whenever `thrum-assets` is absent or stale.
+
+### A family from one mangrove template
+
+Choose `mangrove` in the biome’s `understory` for the stock pioneer, fringe and canopy trees. All three share the same 512 px cutout and the existing wood material. For a windward bank, a game-local species can keep a pioneer and grow two different fringe trees. Run from `world-builder/landscapes` with the local MIT sources present.
+
+```sh
+export THRUM_OFFLINE=1
+mkdir -p tmp/runs
+run=$(mktemp -d "$PWD/tmp/runs/saltbank.XXXXXX")
+mkdir -p "$run/game/world/species"
+cat > "$run/game/world/species/saltbank.mjs" <<'EOF'
+export const spec={
+  id:'saltbank',template:'mangrove',label:'Windward red mangroves',
+  family:{seed:'outer-cay',leafLength:.14,tidemark:.22},
+  variants:[0,1,2],estMeshKiB:7400,
+  forms:[
+    {role:'pioneer',seed:18,sweep:0,radius:.087,reach:1.46},
+    {role:'fringe',seed:25,lean:.16,span:1.74,radius:.164,reach:2.37},
+    {role:'fringe',seed:84,lean:.29,span:2.08,radius:.164,reach:2.37}
+  ]
+}
+EOF
+node factory/scripts/grove/verify-species.mjs saltbank --game "$run/game" \
+  --out "$run/study" --all-variants
+node factory/scripts/grove/cli.mjs craft species saltbank --game "$run/game" \
+  --out "$run/private-craft"
+node --test factory/scripts/grove/mangrove.test.mjs
+```
+
+Open the three `saltbank-v*.png` sheets and `saltbank-report.json` in the study directory. Check the high view for isolated crown tips, the root fork for sharp joins and the shoot for a continuous blade base. The report covers all nine meshes. To use the result, place that same species file in the game and add `"saltbank":[0,1,2]` to the biome’s `understory`. The local craft report stays private. A shared release of this custom species needs its own rights record under `world/rights/species/`. To stage only the approved stock species in a scratch library, run `node factory/scripts/grove/publish-asset.mjs species mangrove --out "$run/library"`.
+
+| Control | Interpretation |
+| --- | --- |
+| `role` | `pioneer`, `fringe` or `canopy` supplies the architectural defaults. |
+| `seed` | A string or integer on the family or member. A member seed preserves identity when slots are reordered. The detail level never affects the seed. |
+| `height`, `radius`, `reach`, `span` | Metres for nominal stature, trunk, crown reach and prop-root reach. Set `radius` and `reach` explicitly when replacing the forms array so the placement catalogue sees each role’s dimensions. Actual extents vary by growth and lean. |
+| `roots`, `branches`, `lean` | Count of primary knees, count of boughs and lateral displacement as a fraction of height. Secondary roots and branch braces grow from those supports. |
+| `sweep` | Optional local heading in degrees from +X towards +Z. In-situ light direction takes precedence. Instancing can rotate the whole specimen. |
+| `leafLength`, `density` | Typical blade length in metres and a multiplier for the number of shoot fans. Terminal leaves carry individual curved blades. Folded sprays reuse a fourth atlas cell to fill the inner crown. At very close range some leaves in a spray share a surface. |
+| `tidemark` | Height of the persistent bark stain above the local planting point in metres. Choose it from site history. It stays fixed as the water moves. |
+
+`leafLength`, `density`, `sweep` and `tidemark` can apply to the family or to one form. Use the same slot seed when comparing a change in growth. Keep the three material atlas entries for mature, flush and aged leaves together with their shoot cell. Their cuticles use existing MIT salal studies reprofiled for this exercise. They are approximations of mangrove foliage.
+
+The public SDK selects one level for each member. For this template, reserve the combined near mesh bytes in `estMeshKiB` and check the full nine-model bundle separately if loading all levels into an authoring tool. The example uses 6,821 KiB for the three near meshes. Recheck the report after changing density, branch count or number of members.
+
+For a bespoke bank, `growSpecies('mangrove', 1, 0, {supportFloor:(x,z)=>.08*x-.03*z})` fits every foot against a local height function in metres. The stock instanced route uses the stored `supports` under the trunk and prop roots for seating. All tiers keep those same bearings. The tests reopen the exported buffers and check the wind bytes, the opacity under each leaf attachment, tier drift and the buried toes. Dynamic terrain adaptation and water levels belong to the receiving world.
 
 ---
 

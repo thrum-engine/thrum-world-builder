@@ -50,16 +50,31 @@ export class Document{
     this.g.bufferViews.push(view)
     return this.g.bufferViews.length-1
   }
+  // A level extracted from a kit still references the shared input bin.
+  // Edit only tightly packed float coordinates, in a private copy.
+  localUV(index){
+    const a=this.g.accessors[index],v=this.g.bufferViews[a.bufferView]
+    if(a.type!=='VEC2'||a.componentType!==5126||a.byteOffset||a.normalized||
+      a.min||a.max||v.byteStride||v.byteLength!==a.count*8)return null
+    const slot=a.bufferView*2,data=this.chunks[slot]
+    assert.equal(data.byteLength,v.byteLength)
+    const copy=new Float32Array(2*a.count)
+    this.chunks[slot]=Buffer.from(copy.buffer)
+    this.chunks[slot].set(data)
+    return copy
+  }
   attribute(name,a){
     const d=name==='_WIND'&&a instanceof Float32Array?2:dim[name],count=a.length/d
     assert(count>0&&Number.isInteger(count)&&ctype[a.constructor.name],name)
     const acc={bufferView:this.bytes(a,name==='indices'?34963:34962),componentType:ctype[a.constructor.name],
       count,type:d===1?'SCALAR':'VEC'+d}
     if(a instanceof Uint8Array)acc.normalized=true
-    if(a instanceof Float32Array)assert(a.every(Number.isFinite),'Non-finite '+name)
     if(name==='POSITION'){
       const box=new Box3().setFromArray(a)
       acc.min=box.min.toArray();acc.max=box.max.toArray()
+      assert(acc.min.every(Number.isFinite)&&acc.max.every(Number.isFinite),'Non-finite '+name)
+    }else if(a instanceof Float32Array){
+      for(let i=0;i<a.length;i++)if(!Number.isFinite(a[i]))assert.fail('Non-finite '+name)
     }
     return this.g.accessors.push(acc)-1
   }
@@ -106,9 +121,13 @@ export class Document{
         assert.equal(data.length/(name==='_WIND'&&data instanceof Float32Array?2:dim[name]),count,name)
         prim.attributes[name]=this.attribute(name,data)
       }
+      // Reuse the accessor extrema, including for packed documents
+      // which override attribute() to quantise the tangent frame.
+      const position=this.g.accessors[prim.attributes.POSITION]
+      box.expandByPoint(new Vector3().fromArray(position.min))
+      box.expandByPoint(new Vector3().fromArray(position.max))
       assert.equal(indices.length%3,0)
-      assert(indices.every(i=>i<count))
-      box.union(new Box3().setFromArray(attributes.POSITION))
+      for(let i=0;i<indices.length;i++)if(!(indices[i]<count))assert.fail('Invalid index in '+model.name)
       primitives.push(prim);tri+=indices.length/3
       stats.push({material,vertices:count,triangles:indices.length/3,...(layout?{layout}:{})})
     }

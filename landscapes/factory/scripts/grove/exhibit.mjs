@@ -4,7 +4,6 @@
 import {join,resolve,basename} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {mkdirSync,writeFileSync,readFileSync,copyFileSync,constants,readdirSync,existsSync,unlinkSync} from 'node:fs'
-import {fileURLToPath} from 'node:url'
 import {publishProjection} from './projection-store.mjs'
 import {canopyId,crownAtlas} from './impostor.mjs'
 import {surround} from './surround.mjs'
@@ -497,7 +496,7 @@ export async function projection(products,delivery,dest,settings={}){
     const textureCount=readdirSync(now).length-meshCount
     const expected=meshCount+textureCount*3
     const args={dir,expected,textureCount,meshCount}
-    const publication=cook(args,resolve(process.env.THRUM_COOK),!!settings.final,join(dest,'..'))
+    const publication=cook(args,resolve(process.env.THRUM_COOK),!!settings.final)
     textures.payload=publication.profiles.ASTC4x4.payload
     textures.total=textures.payload+textures.cover
     requireValue(textures.total<=textures.limit,'Expanded study exceeds the receiving game texture budget','BUDGET_TEXTURE',
@@ -515,10 +514,3 @@ export async function projection(products,delivery,dest,settings={}){
     return {source:delivery.descriptor,openings:gaps?{encoding:gaps.encoding,...gaps.stats}:undefined,publication,settings:{far,bounds,limits,textureMiB},textures,fine,stones,stats,triangles,water,motion,tiles:surface.tiles,receipts}
   })
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const [base,id,out]=process.argv.slice(2)
-  const record=json(join(base,'thrum',id+'.json'))
-  const {dir,publication,triangles,stats}=await projection(join(base,'products'),record,resolve(out))
-  console.log(JSON.stringify({dir,generation:publication.generation,entries:publication.entries,triangles,draws:stats.mats,pieces:stats.pieces,roots:stats.contacts}))
-}
-

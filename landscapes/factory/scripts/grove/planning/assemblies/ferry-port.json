@@ -1,0 +1,43 @@
+{
+  "house": "ferryhouse",
+  "furnishings": {
+    "ferryhouse": "ferry-shelter"
+  },
+  "boards": "timber",
+  "post": {
+    "kit": "wharf",
+    "member": "mooring",
+    "attach": {
+      "fender": {
+        "member": "fender"
+      }
+    }
+  },
+  "keeper": "boatman",
+  "patrol": "warden",
+  "wader": "egret",
+  "flier": "heron",
+  "buildings": [
+    "quayside",
+    "quayside",
+    "ferryhouse"
+  ],
+  "market": "quay-market",
+  "cargo": [
+    {
+      "kit": "wharf",
+      "member": "rope",
+      "yaw": -11
+    },
+    {
+      "kit": "sound-jar",
+      "member": "body",
+      "yaw": 14
+    }
+  ],
+  "boat": "skiff",
+  "runningLight": {
+    "kit": "wharf",
+    "member": "lantern"
+  }
+}

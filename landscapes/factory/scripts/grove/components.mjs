@@ -4,11 +4,11 @@
 import {join} from 'node:path'
 import {copyFileSync,constants,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
-import {json,tools} from './files.mjs'
+import {json,sha,tools} from './files.mjs'
 import {library} from './read.mjs'
 import {describe} from './gltf.mjs'
 import {vista} from './atlas.mjs'
-import {SPECIES} from './species-registry.mjs'
+import {ATLAS_GROUPS,SPECIES} from './species-registry.mjs'
 
 const common=['catalog','components','recipe','layers','texture-period','files','foot','balance',
   'basis','geometry-finish','production','outline','normal-field','topology','crossings','read','gltf','mesh','math',
@@ -23,7 +23,21 @@ const recipes={
   flower:['flowers','curve','flower-disc','specimen-sheet','tier-choice'],
   litter:['wood','cone','buttress','petiole','maple','shoot-junction','willow','leaf-space','leaf-fit','posture','blade-reduce','blade-transfer']
 }
-const speciesBase=['species-registry','registry-scope','species/index','botanical-atlas','archetypes']
+// Pin the registration the generator actually consumes, including the atlas
+// compiler and growth function. Adding an unrelated import to species/index
+// must not evict other plants. Module, helper and source files are separately
+// pinned by catalogFiles and sourceIndex, covering closure data as well.
+export function speciesRegistration(id){
+  const species=SPECIES[id]
+  assert(species?.id===id,'Missing species registration '+id)
+  const groups=(species.atlas??[]).map(name=>{
+    assert(Object.hasOwn(ATLAS_GROUPS,name),'Missing atlas group '+name)
+    return [name,ATLAS_GROUPS[name]]
+  })
+  return sha(JSON.stringify({species,groups},(_,v)=>typeof v==='function'?Function.prototype.toString.call(v):v))
+}
+
+const speciesBase=['species-registry','registry-scope','botanical-atlas','blade-fit','archetypes','shoot-junction','leaf-space']
 export function catalogFiles(kinds){
   const files=new Set(common)
   for(const kind of kinds){
@@ -34,6 +48,10 @@ export function catalogFiles(kinds){
       for(const file of recipes[kind])files.add(file)
     }else if(Object.hasOwn(SPECIES,kind)){
       for(const file of speciesBase)files.add(file)
+      for(const file of SPECIES[kind].generators??[]){
+        assert(/^[a-z][a-z0-9-]+$/.test(file),'Invalid generator dependency '+file)
+        files.add(file)
+      }
       const local=SPECIES[kind].gameModule
       if(local){
         files.add('game-species')

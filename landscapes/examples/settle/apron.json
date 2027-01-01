@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "dry_at": "surge",
+  "surfaces": [{"id":"apron","ground":true}],
+  "items": [
+    {"id":"line-drum","kit":"wharf","member":"keg","on":"apron","at":[-32.45,8.52],"yaw":3,"search_m":0.4},
+    {"id":"apron-line","kit":"wharf","member":"rope","on":"apron","at":[-32.21,9.3],"yaw":29,"search_m":0.45}
+  ]
+}

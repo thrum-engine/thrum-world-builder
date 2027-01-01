@@ -3,6 +3,7 @@ import {clamp,mix} from './math.mjs'
 import {layoutFor} from './layout.mjs'
 import {wallBodies} from './foundation.mjs'
 import {deckCorners,deckPoint} from '../world/deck.mjs'
+import {triangleStage} from './water-surface.mjs'
 
 const ink='#193733',paper='#f6f3e8',quiet='#4c665f',orange='#f4a445',red='#bc3d29',teal='#076b70'
 const xml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -23,20 +24,25 @@ function frame(bounds,left,top,width,height){
 // Evaluate the same two triangles as the engine at each pixel. Contour
 // softness is in screen pixels, independent of elevation range and zoom.
 export function relief({data,summary},f,interval){
-  const {h:height,nx,nz,rows}=data,{bounds:[ax,az],elevation:[lo,hi],water}=summary
+  const {h:height,nx,nz,rows}=data,{bounds:[ax,az],elevation:[lo,hi],water,hydrology}=summary
+  const crest=data.fields?.flood_threshold
   const {w,h,bounds:[l,t,r,b],scale}=f
   const buf=Buffer.alloc(w*h*3)
   for(let j=0,k=0;j<h;j++){
     const z=t-az+(j+.5)*(b-t)/h,iz=clamp(Math.floor(z),0,nz-2),v=z-iz
-    const stage=mix(rows[iz].stage,rows[iz+1].stage,v)
+    const channel=mix(rows[iz].stage,rows[iz+1].stage,v)
+    const base=hydrology?.kind==='river'?channel:0
+    const stage=hydrology?base+hydrology.mean:channel
     for(let i=0;i<w;i++){
       const x=l-ax+(i+.5)*(r-l)/w,ix=clamp(Math.floor(x),0,nx-2),u=x-ix
       const p=iz*nx+ix,y0=height[p],qx=height[p+1],qz=height[p+nx],end=height[p+nx+1]
       const dx=u>v?qx-y0:end-qz,dz=u>v?end-qx:qz-y0
       const y=y0+dx*u+dz*v
-      if(water.enabled&&y<stage){
+      const drop=hydrology?.kind==='river'?rows[iz].stage-rows[iz+1].stage:0
+      const sill=hydrology?triangleStage(crest,p,nx,u>=v,y,drop,v):y
+      if(water.enabled&&y<stage&&sill<=stage+1e-6){
         const depth=clamp((stage-y)/2.8)**.58
-        buf[k++]=mix(145,27,depth);buf[k++]=mix(202,109,depth);buf[k++]=mix(190,123,depth)
+        buf[k++]=mix(hydrology?85:145,27,depth);buf[k++]=mix(hydrology?168:202,109,depth);buf[k++]=mix(hydrology?192:190,123,depth)
         continue
       }
       const band=clamp((y-lo)/Math.max(1,hi-lo))**.61
@@ -44,7 +50,13 @@ export function relief({data,summary},f,interval){
       const n=Math.round(y/interval),dist=Math.abs(y-n*interval)*scale/Math.max(.00001,slope)
       const line=slope<.003?0:clamp((n%5===0?1.48:1.04)-dist)*(n%5===0?.37:.25)
       const light=(.58+.47*clamp((.88+.56*dx+.46*dz)/Math.sqrt(1+slope*slope),0,1.22))*(1-line)
-      const bank=water.enabled?clamp((.86-y+stage)*1.45):0
+      if(hydrology&&sill<=base+hydrology.surge+1e-6){
+        const high=sill<=base+hydrology.high+1e-6
+        const d=Math.min(1.07,light)
+        buf[k++]=(high?144:222)*d;buf[k++]=(high?197:162)*d;buf[k++]=(high?158:118)*d
+        continue
+      }
+      const bank=water.enabled&&!hydrology?clamp((.86-y+stage)*1.45):0
       buf[k++]=clamp(mix(mix(139,246,band),230,bank)*light,0,255)
       buf[k++]=clamp(mix(mix(171,224,band),215,bank)*light,0,255)
       buf[k++]=clamp(mix(mix(139,184,band),171,bank)*light,0,255)
@@ -132,10 +144,13 @@ export function detailFrame(bounds,marks){
 function detailMarks(chart){
   const s=chart.summary
   const marks=s.sightlines.map(v=>({point:v.from,name:v.name,kind:'view'}))
+  const lots=new Set(s.settlement?.lots.map(f=>f.id))
   for(const p of s.paths)if(p.kind!=='trail')
     marks.unshift({point:p.points[Math.floor(p.points.length/2)],name:p.id,kind:p.kind})
   for(const f of s.features){
-    const point=f.kind==='line'?s.lines.find(line=>line.id===f.id).posts[0].center:
+    if(lots.has(f.id)||f.kind==='route')continue
+    if(f.kind==='pad'&&s.features.some(b=>b.kind==='building'&&b.center.every((v,i)=>v===f.center[i])))continue
+    const point=f.kind==='deck'?f.points.at(-1):f.kind==='line'?s.lines.find(line=>line.id===f.id).posts[0].center:
       f.kind==='walkway'?layoutFor(chart.world).walkways.find(q=>q.id===f.id).points[0]:
         f.center??f.points[f.kind==='zone'?Math.floor(f.points.length/2):0]
     const kind=f.kind==='line'?(f.wall?'wall':f.rail?'rail':'posts'):f.kind==='embed'?'structure':f.kind
@@ -166,6 +181,7 @@ export async function drawBlueprint(chart,file){
     svg+=`<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`
   }
   const zones=s.features.filter(f=>f.kind==='zone')
+  const lots=new Map(s.settlement?.lots.map(f=>[f.id,f]))
   if(zones.length)svg+='<defs><pattern id="zone" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 12L12 0M11 13L13 11" stroke="#52592b" stroke-width="1.3"/></pattern></defs>'
   const title=(x,y,s)=>label(x,y,s,15,teal,700,'start',2)
   title(56,44,'01   /   TERRAIN')
@@ -200,6 +216,9 @@ export async function drawBlueprint(chart,file){
       }
     }
     if(track)poly(project(track.rows.map(q=>[q.x,q.z])),ink,track.width*scale)
+    for(const lot of lots.values()){
+      svg+='<path d="'+project(lot.polygon)+'Z" stroke="'+ink+'" stroke-width="1" fill="'+paper+'" fill-opacity=".51"/>'
+    }
     for(const {samples,summary:p} of profiles)
       poly(project(samples.map(q=>[q.x,q.z])),'#6b4c29',Math.max(2.4,p.width*scale)+1.9)
     for(const {samples,summary:p} of profiles){
@@ -210,7 +229,28 @@ export async function drawBlueprint(chart,file){
         line(X(samples[j-1].x),Y(samples[j-1].z),X(samples[j].x),Y(samples[j].z),red,width)
     }
     for(const feat of s.features){
-      if(feat.kind==='zone')continue
+      if(feat.kind==='zone'||feat.kind==='route')continue
+      if(feat.kind==='building'){
+        const [x,y]=[X(feat.center[0]),Y(feat.center[1])]
+        const [w,h]=feat.size.map(v=>v*scale)
+        rect(x-w/2,y-h/2,w,h,teal,ink,'stroke-width="1.5" transform="rotate('+(-feat.yaw)+' '+x+' '+y+')"')
+        continue
+      }
+      if(feat.kind==='deck'){
+        const d=project(feat.points),w=Math.max(2.4,feat.width*scale)
+        poly(d,ink,w+1.9,'style="stroke-linecap:butt"')
+        poly(d,'#d79862',w,'style="stroke-linecap:butt"')
+        continue
+      }
+      if(lots.has(feat.id)){
+        const {center,entry,approach,yaw,size,address}=lots.get(feat.id)
+        const [x,y]=[X(center[0]),Y(center[1])],[a,b]=size.map(v=>v*scale)
+        poly(project([entry,approach]),paper,Math.max(1.7,1.2*scale))
+        rect(x-a/2,y-b/2,a,b,teal,ink,'stroke-width="1.1" transform="rotate('+yaw+' '+x+' '+y+')"')
+        circle(X(entry[0]),Y(entry[1]),Math.max(1.8,.62*scale),orange,ink)
+        if(Math.min(a,b)>30)label(x,y+4,address.split('/')[1],12,paper,600,'middle')
+        continue
+      }
       const style='stroke-width="2" fill-opacity=".29" stroke-dasharray="6 3"'
       if(feat.kind==='walkway'){
         const {runs,guards}=layoutFor(chart.world).walkways.find(f=>f.id===feat.id)
@@ -296,6 +336,11 @@ export async function drawBlueprint(chart,file){
         rect(x-a/2,y-b/2,a,b,paper,ink,style+' transform="rotate('+(feat.yaw??0)+' '+x+' '+y+')"')
       }else circle(x,y,Math.max(3,scale*(feat.radius??0)),paper,ink,style)
     }
+    for(const feat of s.features)if(feat.kind==='route'){
+      const point=feat.points[0]
+      poly(project(feat.points),paper,2.4,'stroke-dasharray="4 5"')
+      circle(X(point[0]),Y(point[1]),4,teal,paper)
+    }
     const unit=steps(48/scale),bar=unit*scale
     const margin=f.margin??[]
     for(const v of s.sightlines){
@@ -331,6 +376,8 @@ export async function drawBlueprint(chart,file){
       circle(X(x),Y(z),5.5,red,paper,'stroke-width="2"')
     }
     for(const {at:[x,z]} of s.conflicts)circle(X(x),Y(z),10,'none',red,'stroke-width="3"')
+    for(const {at:[x,z]} of s.settlement?.issues??[])circle(X(x),Y(z),10,'none',red,'stroke-width="3"')
+    for(const {at:[x,z],wet} of s.erosion?.arms??[])if(!wet)circle(X(x),Y(z),10,'none',red,'stroke-width="3"')
     if(!index){
       const [a,b,c,d]=s.detail
       rect(X(a),Y(b),X(c)-X(a),Y(d)-Y(b),'none',ink,'stroke-width="4"')
@@ -361,20 +408,41 @@ export async function drawBlueprint(chart,file){
       for(let x=Math.ceil(x0/grid)*grid;x<x1;x+=grid)label(X(x),top+h+22,x,13,quiet,400,'middle')
     }
   }
-  const key=[['Water','#247e8c'],['Path',orange],['Over limit',red],['Sightline',ink],['Held tree','#b23956'],['Feature','#92ad89']]
+  const key=[['Water','#247e8c'],['Path',orange],['Over limit',red],['Sightline',ink],lots.size?['Lot',teal]:['Held tree','#b23956'],['Feature','#92ad89']]
   if(zones.length)key.push(['Zone','url(#zone)'])
   for(const [i,[name,color]] of key.entries()){
     const x=770+i*(zones.length?108:124)
     rect(x,710,15,15,color,name==='Zone'?'#565f35':'none');label(x+22,723,name,zones.length?15:16)
   }
-  line(770,753,1510,753,'#9dac9a')
-  const profile=chartProfile(profiles)
+  if(s.hydrology){
+    const {highWetM2,surgeWetM2,isolatedM2}=s.hydrology
+    rect(770,733,15,15,'#90c59e')
+    label(792,746,'High water  '+Math.round(highWetM2)+' m²',15)
+    rect(1002,733,15,15,'#dea276')
+    label(1024,746,'Surge  '+Math.round(surgeWetM2)+' m²',15)
+    label(1510,746,'Sheltered  '+Math.round(isolatedM2)+' m²',15,quiet,400,'end')
+  }
+  line(770,s.hydrology?759:753,1510,s.hydrology?759:753,'#9dac9a')
+  const driving=profiles.filter(p=>p.summary.kind==='road')
+  const profile=chartProfile(s.settlement&&driving.length&&!profiles.some(p=>p.summary.issues.length)?driving:profiles)
   if(profile){
     const {summary:p,samples}=profile
     title(770,790,'03   /   PATH PROFILE')
     label(1510,790,short(p.id,32)+'    ·    '+p.length+' m',18,ink,600,'end')
     let low=Infinity,high=-Infinity
     for(const {y} of samples){low=Math.min(low,y);high=Math.max(high,y)}
+    const crests=[]
+    if(s.hydrology){
+      for(const [stage,color] of [['high','#247e8c'],['surge','#9d512d']]){
+        const water=s.hydrology,river=chart.world.river
+        const points=samples.map(q=>[q.s,water[stage]+(water.kind==='river'?(river.datum??0)-river.fall*q.z:0)])
+        // Include nearby hydraulic levels without flattening a hill road
+        // whose entire profile is already well above the water.
+        if(points.every(([,y])=>y<low-1.6))continue
+        for(const [,y] of points){low=Math.min(low,y);high=Math.max(high,y)}
+        crests.push({color,points})
+      }
+    }
     const X=d=>fmt(844+d/p.length*654),Y=y=>fmt(945-(y-low)/Math.max(.01,high-low)*98)
     const d='M'+samples.map(q=>X(q.s)+' '+Y(q.y)).join('L')
     svg+='<path d="'+d+'L1498 952L844 952Z" fill="#d1dfcd"/>'
@@ -385,23 +453,40 @@ export async function drawBlueprint(chart,file){
     }
     label(831,853,fmt(high)+' m',14,quiet,400,'end')
     if(high-low>.01)label(831,949,fmt(low)+' m',14,quiet,400,'end')
+    for(const {points,color} of crests){
+      const stroke='M'+points.map(([s,y])=>X(s)+' '+Y(y)).join('L')
+      poly(stroke,color,1.8,'stroke-dasharray="6,5"')
+    }
     poly(d,teal,2.6)
     for(let j=1;j<samples.length;j++)if(samples[j].blocked)
       line(X(samples[j-1].s),Y(samples[j-1].y),X(samples[j].s),Y(samples[j].y),red,4)
     label(770,822,`Rise ${p.ascent} m     /     Descent ${p.descent} m     /     Peak grade ${fmt(100*p.maxGrade)}%     /     Limit ${fmt(100*p.gradeLimit)}%`,17)
+  }else if(s.erosion){
+    const e=s.erosion
+    title(770,790,'03   /   SEDIMENT BUDGET')
+    label(1510,790,e.passes+' passes',18,ink,600,'end')
+    for(const [i,[name,v]] of [['Eroded',e.erodedM3],['Deposited',e.depositedM3],['Suspended',e.suspendedM3],['Exported',e.exportedM3]].entries()){
+      const y=837+i*39
+      label(770,y,name,17)
+      rect(916,y-15,457*v/Math.max(.001,e.erodedM3),16,i?teal:orange)
+      label(1510,y,fmt(v)+' m³',17,ink,600,'end')
+    }
   }else{
     title(770,790,'03   /   OPEN GROUND')
     label(770,844,'No walking paths in this survey.',23)
   }
-  const issues=[...s.conflicts,...s.paths.flatMap(p=>p.issues)]
+  const issues=[...s.conflicts,...s.paths.flatMap(p=>p.issues),...s.settlement?.issues??[],
+    ...(s.erosion?.arms??[]).filter(a=>!a.wet).map(a=>({suggestion:'Side channel dry at ['+a.at.map(fmt).join(', ')+']. Shift the channel or pad.'}))]
   line(770,1000,1510,1000,'#9dac9a')
   const count=(n,unit)=>n+' '+unit+(n===1?'':'s')
-  label(770,1034,[count(s.paths.length,'path'),count(s.features.length,'feature'),count(s.sightlines.length,'sightline'),
+  label(770,1034,[count(s.paths.length,'path'),lots.size?count(lots.size,'lot'):count(s.features.length,'feature'),count(s.sightlines.length,'sightline'),
     count(issues.length,'warning')].join('     /     '),18,issues.length?red:ink,600)
   const first=issues[0]
   label(770,1066,first?.suggestion?short(first.suggestion,84):
     first?short(first.path,22)+'   /   '+first.code+' at ['+first.at.join(', ')+']    ·    '+fmt(first.actual)+' measured, '+first.limit+' limit':
+    s.hydrology?`Floods     /     Scour ${fmt(s.hydrology.scourM3)} m³     /     Deposited ${fmt(s.hydrology.accretionM3)} m³     /     Exported ${fmt(s.hydrology.exportedM3)} m³`:
     s.earthwork?`Survey edit     /     ${fmt(s.earthwork.areaM2)} m²     /     Cut ${fmt(s.earthwork.cutM3)} m³     /     Fill ${fmt(s.earthwork.fillM3)} m³`:
+    s.erosion?`Storm     /     Slump ${fmt(s.erosion.slumpedM3)} m³     /     Drift ${fmt(s.erosion.saltationM3)} m³     /     Surf ${fmt(s.erosion.abrasionM3)} m³`:
       'Survey heights only. Verify contacts and movement after population.',16,quiet)
   layers.push({input:Buffer.from(svg+'</svg>'),left:0,top:0})
   await sharp({create:{width:W,height:H,channels:3,background:paper}})

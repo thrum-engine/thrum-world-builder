@@ -1,0 +1,31 @@
+{
+  "tread": 0.32,
+  "thickness": 0.0865,
+  "boardGap": 0.006,
+  "boards": [
+    "trail-board",
+    "trail-board-dark",
+    "trail-board-pale",
+    "trail-board"
+  ],
+  "support": {
+    "kit": "trail-pile",
+    "spacing": 2.04,
+    "inset": 0.23,
+    "braces": true
+  },
+  "guard": {
+    "side": "right",
+    "kit": "trail-post",
+    "inset": 0.18,
+    "radius": 0.124,
+    "rail": {
+      "kit": "trail-rail",
+      "heights": [
+        0.55,
+        0.97
+      ]
+    },
+    "scale": 0.84
+  }
+}

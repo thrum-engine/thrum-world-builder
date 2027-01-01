@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import sharp from 'sharp'
 import {Model} from '../mesh.mjs'
+import {bladeReach,filament} from '../leaf-axis.mjs'
 import {bleed,rawImage} from '../materials.mjs'
 import {sources as mitSources} from '../files.mjs'
 import {clamp,mix,ramp,point,plus,scale,blend,noise,random,UP,TAU,still} from '../math.mjs'
@@ -223,7 +224,7 @@ export const atlasGroups={
 
 export const spec={
   id:'foamflower',label:'Three-leaf foamflower',scientific:'Tiarella trifoliata',biome:'temperate',
-  archetype:'forb',layer:'ground',variants:[0,1],
+  archetype:'forb',layer:'ground',generators:['leaf-axis'],variants:[0,1],
   atlas:['foamflower-leaves','pnw-forbs','pnw-bark'],
   foliageMat:'foamflower',accentMat:'pnwforbs',woodMat:'pnwbark',
   barkStrip:3,leafSlot:0,flowerSlot:4,
@@ -235,7 +236,7 @@ export const spec={
     {style:'foamflower',height:.31,spread:.25,leaves:13,spikes:3},
     {style:'foamflower',height:.40,spread:.31,leaves:17,spikes:4}
   ],
-  estMeshKiB:380
+  estMeshKiB:620,libraryMeshKiB:900
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +310,7 @@ function emitStamenFilament(surf,from,to,r0,r1,uvRect,color,wind){
 //   - Clean monotonic LOD 0 -> LOD 1 -> LOD 2 simplification (zero X-cards at any LOD!)
 function sculptStarryFloret(surf,origin,axisDir,cfg={}){
   const {
-    radius=.0105,wind=still,lod=0,phase=0,
+    radius=.0105,wind=still,lod=0,detail=false,phase=0,
     petalTint=[1.08,1.06,1.00],clawTint=[.96,.95,.86],
     calyxTint=[.88,1.06,.78],stamenTint=[1.08,.96,.68]
   }=cfg
@@ -317,6 +318,24 @@ function sculptStarryFloret(surf,origin,axisDir,cfg={}){
   // Embed calyx base slightly into pedicel tip so zero floating gap can appear
   const cupBase=plus(origin,up,-radius*.10)
   const throat=plus(origin,up,radius*.20)
+
+  if(lod){
+    // Retain every star at its own node. With subpixel stamens a single
+    // folded ray carries each petal and its warm central colour.
+    const [u0,v0,u1,v1]=CREAM_PETAL_UV
+    const base=surf.vertex(origin,up,mix(u0,u1,.5),v1,clawTint,wind)
+    for(let i=0;i<5;i++){
+      const a=phase+i*TAU/5
+      const dir=plus(right.clone().multiplyScalar(Math.cos(a)),fwd,Math.sin(a))
+      const side=point().crossVectors(up,dir)
+      const edge=plus(throat,dir,radius*.98).addScaledVector(up,radius*.13)
+      const n=plus(up,dir,-.22).normalize()
+      const j=surf.vertex(plus(edge,side,-.17*radius),n,u0,v0,petalTint,wind)
+      surf.vertex(plus(edge,side,.17*radius),n,u1,v0,petalTint,wind)
+      surf.i.push(base,j,j+1)
+    }
+    return
+  }
 
   // 1. Small 3D bell-shaped calyx receptacle cup
   emitSmallOvoid(surf,plus(cupBase,up,radius*.14),up,radius*.19,radius*.18,lod===0?4:3,2,SEPAL_UV,calyxTint,wind)
@@ -339,25 +358,15 @@ function sculptStarryFloret(surf,origin,axisDir,cfg={}){
   }
 
   // 3. Five luminous, slender, gracefully arching starry 3D cream-white petals!
-  const pLen=radius*(lod===2?1.28:lod===1?1.16:1.08)
-  const pWid=radius*(lod===2?.48:lod===1?.38:.34)
+  const pLen=radius*1.08
+  const pWid=radius*.29
   for(let p=0;p<5;p++){
     const az=phase+p*(TAU/5)
     const radDir=right.clone().multiplyScalar(Math.cos(az)).addScaledVector(fwd,Math.sin(az)).normalize()
     const side=point().crossVectors(up,radDir).normalize()
     const anchor=plus(throat,radDir,radius*.06).addScaledVector(up,p*.00006)
 
-    if(lod===2){
-      const tip=plus(anchor,radDir,pLen).addScaledVector(up,pLen*.12)
-      const n=up.clone().multiplyScalar(.92).addScaledVector(radDir,.38).normalize()
-      const a0=surf.vertex(plus(anchor,side,-pWid*.5),n,CREAM_PETAL_UV[0],CREAM_PETAL_UV[3],clawTint,wind)
-      const a1=surf.vertex(plus(anchor,side,pWid*.5),n,CREAM_PETAL_UV[2],CREAM_PETAL_UV[3],clawTint,wind)
-      const a2=surf.vertex(tip,n,mix(CREAM_PETAL_UV[0],CREAM_PETAL_UV[2],.5),CREAM_PETAL_UV[1],petalTint,wind)
-      surf.i.push(a0,a2,a1)
-      continue
-    }
-
-    const rows=1
+    const rows=detail?3:2
     const cols=1
     const posAt=(t,sx)=>{
       const env=t>=.999?0:Math.max(.20,Math.sin(Math.pow(t,.70)*Math.PI))
@@ -401,8 +410,8 @@ function sculptStarryFloret(surf,origin,axisDir,cfg={}){
   // 4. Exserted delicate 3D stamens + tiny golden-cream anthers (feathery foamflower sparkle!)
   const corePos=plus(throat,up,radius*.07)
   emitSmallOvoid(surf,corePos,up,radius*.12,radius*.10,lod===0?4:3,2,STAMEN_UV,scale(stamenTint,.94),wind)
-  if(lod===0){
-    const stamenCount=4
+  if(detail){
+    const stamenCount=10
     for(let k=0;k<stamenCount;k++){
       const a=phase+k*(TAU/stamenCount)+.31
       const spread=k%2?.56:.34
@@ -415,13 +424,6 @@ function sculptStarryFloret(surf,origin,axisDir,cfg={}){
       emitStamenFilament(surf,fBase,tip,radius*.032,radius*.022,CREAM_PETAL_UV,scale(petalTint,1.02),wind)
       emitSmallOvoid(surf,tip,fDir,radius*.060,radius*.070,3,2,STAMEN_UV,scale(stamenTint,1.14),wind)
     }
-  }else if(lod===1){
-    for(let k=0;k<3;k++){
-      const a=phase+k*(TAU/3)
-      const fDir=right.clone().multiplyScalar(Math.cos(a)*.42).addScaledVector(fwd,Math.sin(a)*.42).addScaledVector(up,.92).normalize()
-      const tip=plus(corePos,fDir,radius*.64)
-      emitStamenFilament(surf,corePos,tip,radius*.040,radius*.030,STAMEN_UV,stamenTint,wind)
-    }
   }
 }
 
@@ -431,7 +433,7 @@ function sculptStarryFloret(surf,origin,axisDir,cfg={}){
 // so the 3D petiole visibly flows straight into the radiating palmate veins with ZERO gap!
 function emitFoamflowerBlade(surf,cellIdx,origin,dir,across,face,length,width,tint,windFn,cfg={}){
   const {curl=-.18,cup=.10,lobeDroop=.10,twist=0,lod=0,flip=1}=cfg
-  const rows=lod===0?5:lod===1?3:2
+  const rows=lod===0?4:lod===1?3:2
   const cols=lod===0?4:lod===1?2:1
   const ox=(cellIdx%2)*.5,oy=Math.floor(cellIdx/2)*.5
   const uMin=ox+.01,uMax=ox+.49
@@ -464,7 +466,7 @@ function emitFoamflowerBlade(surf,cellIdx,origin,dir,across,face,length,width,ti
       const sh=(.84+.22*t)*(1-.05*sx*sx)
       const uCoord=mix(uMin,uMax,uFrac)
       const vCoord=mix(vBase,vTip,t)
-      surf.vertex(q,n,uCoord,vCoord,scale(tint,sh),windFn(t,sx))
+      surf.vertex(q,n,uCoord,vCoord,scale(tint,sh),q.y<=.001?still:windFn(clamp((t-hubT)/(1-hubT)),sx))
       if(i&&j){
         const b=surf.count-1
         const stride=cols+1
@@ -529,7 +531,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   // 2. Lush, overlapping layered basal rosette of photographic 3-lobed leaves on smoothly
   //    curved 3D herbaceous petioles (hugging low to the duff with zero floating leaf gaps!).
-  const totalLeaves=lod===0?form.leaves:lod===1?Math.max(8,Math.round(form.leaves*.68)):Math.max(5,Math.round(form.leaves*.46))
+  const totalLeaves=form.leaves
   const outerCount=Math.ceil(totalLeaves*.45)
   const midCount=Math.ceil(totalLeaves*.35)
   const innerCount=Math.max(2,totalLeaves-outerCount-midCount)
@@ -543,13 +545,14 @@ export function grow(species,variant,lod=0,env=null,helpers){
   ]
 
   for(const tier of tiers){
-    const azOff=r(0,TAU)
+    const azOff=random(species.id,variant,tier.name)(0,TAU)
     for(let k=0;k<tier.count;k++){
+      const r=random(species.id,variant,tier.name,k)
       const az=azOff+k*(TAU/tier.count)+r(-.22,.22)
       const phase=r(.05,.95)
       const petReach=r(tier.petMin,tier.petMax)
       const bladeY=r(tier.yMin,tier.yMax)
-      const bladeLen=r(tier.lenMin,tier.lenMax)*(lod===2?1.24:lod===1?1.08:1)
+      const bladeLen=bladeReach(env,az,r(tier.lenMin,tier.lenMax))
       const bladeWid=bladeLen*r(.96,1.08)
 
       // Smoothly arched 3D petiole rising from inside the grounded rhizome crown (y <= 0 -> still)
@@ -569,7 +572,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
         bladeY*.76+.008,
         Math.sin(az)*petReach*.46-Math.cos(az)*r(-.006,.006)
       )
-      const petSegs=lod===0?6:lod===1?3:2
+      const petSegs=lod===0?4:lod===1?3:2
       const petPts=[]
       for(let i=0;i<=petSegs;i++){
         const t=i/petSegs,mt=1-t
@@ -579,8 +582,8 @@ export function grow(species,variant,lod=0,env=null,helpers){
           mt*mt*rootPt.z+2*mt*t*ctrl.z+t*t*midribSeat.z
         ))
       }
-      const petSides=lod===0?5:lod===1?4:3
-      const petW=(t)=>t===0?still:windTuple(wProf,clamp(bladeY/H*t),.22*t,0,phase)
+      const petSides=lod===0?4:3
+      const petW=(t,p)=>!t||p.y<=.001?still:windTuple(wProf,clamp(bladeY/H*t),.24*t,0,phase)
       emitCurvedStalk(wood,petPts,.0021,.0013,petSides,strip,
         t=>blend(petioleBase,petioleGreen,ramp(.15,.72,t)),petW,barkTube)
 
@@ -609,12 +612,13 @@ export function grow(species,variant,lod=0,env=null,helpers){
 
   // 3. Slender upright fresh-green 3D flower stalks (scapes) + tiny cauline leaves +
   //    airy frothy panicles/racemes of real 3D starry cream-white florets!
-  const spikeCount=lod===0?form.spikes:lod===1?Math.max(2,Math.round(form.spikes*.72)):Math.max(2,Math.round(form.spikes*.5))
-  const scapeSegs=lod===0?10:lod===1?6:4
+  const spikeCount=form.spikes
+  const scapeSegs=lod===0?8:lod===1?6:4
   const scapeSides=lod===0?5:lod===1?4:3
   let sampleFloretCam=null
 
   for(let s=0;s<spikeCount;s++){
+    const r=random(species.id,variant,'spire',s)
     const az=s*(TAU/spikeCount)+r(-.35,.35)+.42
     const phase=r(.05,.95)
     const hScale=s===0?1.04:mix(.94,.66,s/Math.max(1,spikeCount-1))*r(.92,1.06)
@@ -649,7 +653,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
 
     // 1-2 tiny reduced cauline stem leaves on lower third of each flower stalk
-    if(lod<2){
+    {
       const caulineCount=s<2?2:1
       for(let cl=0;cl<caulineCount;cl++){
         const u=cl===0?r(.22,.29):r(.31,.38)
@@ -670,35 +674,38 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
 
     // Airy, frothy panicle/raceme of luminous 3D starry cream-white florets!
-    const nodes=lod===0?15:lod===1?10:6
+    const nodes=15
     const azStart=r(0,TAU)
     for(let n=0;n<nodes;n++){
+      const r=random(species.id,variant,'floret',s,n)
       const nt=n/Math.max(1,nodes-1)
       const u=mix(.40,.96,nt)
       const {p:nodePt,rad:stalkR}=stalkAt(u)
       const fAz=azStart+n*2.39996+r(-.22,.22)
       const outDir=point(Math.cos(fAz),.30+.24*nt+r(-.12,.12),Math.sin(fAz)).normalize()
       const sideDir=point(-Math.sin(fAz),0,Math.cos(fAz))
-      const nodeW=windTuple(wProf,clamp(u*hScale),clamp(u*.72),clamp(.35+.45*nt),phase)
+      const nodeW=windTuple(wProf,clamp(u*hScale),u*.72,0,phase)
+      const petalW=windTuple(wProf,clamp(u*hScale),u*.72,.35+.45*nt,phase)
 
       // Lower/mid raceme nodes branch into airy 2-floret panicles so the spike reads frothy & starry!
-      const isPanicle=lod===0&&nt<.62&&(n%3===0)
-      const pedLen=mix(.014,.0065,nt)*r(.85,1.16)*(lod===2?.76:1)
+      const isPanicle=!lod&&nt<.62&&(n%3===0)
+      const pedLen=mix(.014,.0065,nt)*r(.85,1.16)
       const pMid=plus(nodePt,outDir,pedLen*.52).addScaledVector(UP,pedLen*.14)
       const pTip=plus(nodePt,outDir,pedLen).addScaledVector(UP,pedLen*.08)
 
       // Slender pale-green 3D pedicel (r >= 0.0011 m guarantees zero continuity breaks at 96px!)
       const pedR0=Math.min(stalkR*.90,.0014),pedR1=.0011
       const pedPts=lod===0?[nodePt,pMid,pTip]:[nodePt,pTip]
-      emitCurvedStalk(wood,pedPts,pedR0,pedR1,3,strip,
-        t=>blend(scapeUpper,[.64,.74,.46],t),()=>nodeW,barkTube)
+      if(lod)filament(accent,nodePt,pTip,pedR0,sideDir,SEPAL_UV,scapeUpper,nodeW,petalW)
+      else emitCurvedStalk(wood,pedPts,pedR0,pedR1,3,strip,
+        t=>blend(scapeUpper,[.64,.74,.46],t),t=>t?petalW:nodeW,barkTube)
 
       // Luminous starry 3D cream-white floret facing gracefully outward & slightly upward
       const faceDir=outDir.clone().multiplyScalar(.80).addScaledVector(UP,.40+r(-.12,.16)).normalize()
       const fRad=mix(.0122,.0072,nt)*r(.90,1.14)
       const blush=nt>.74?.05:0
       sculptStarryFloret(accent,pTip,faceDir,{
-        radius:fRad,wind:nodeW,lod,phase:r(0,TAU),
+        radius:fRad,wind:petalW,lod,detail:!s&&n>=5&&n<=10,phase:r(0,TAU),
         petalTint:[1.08,1.06-blush,1.00-blush*.4],
         clawTint:[.96,.95-blush*.4,.86],
         calyxTint:[.86,1.06,.78],
@@ -725,10 +732,10 @@ export function grow(species,variant,lod=0,env=null,helpers){
         const subLen=pedLen*r(.58,.78)
         const subTip=plus(pMid,subDir,subLen)
         emitCurvedStalk(wood,[pMid,subTip],.00115,.0010,3,strip,
-          t=>blend(scapeUpper,[.66,.76,.48],t),()=>nodeW,barkTube)
+          t=>blend(scapeUpper,[.66,.76,.48],t),()=>petalW,barkTube)
         const subFace=subDir.clone().multiplyScalar(.82).addScaledVector(UP,.42).normalize()
         sculptStarryFloret(accent,subTip,subFace,{
-          radius:fRad*r(.80,.94),wind:nodeW,lod,phase:r(0,TAU),
+          radius:fRad*r(.80,.94),wind:petalW,lod,phase:r(0,TAU),
           petalTint:[1.08,1.05,.99],clawTint:[.96,.94,.86],
           calyxTint:[.86,1.06,.78],stamenTint:[1.08,.96,.66]
         })
@@ -736,14 +743,15 @@ export function grow(species,variant,lod=0,env=null,helpers){
     }
 
     // Delicate tapering cluster of unopened 3D cream-blush buds right at the spike apex
-    const apexCount=lod===0?5:lod===1?3:1
-    for(let b=0;b<apexCount;b++){
-      const bu=mix(.955,1.0,b/Math.max(1,apexCount-1))
-      const {p:bPt,tang}=stalkAt(bu)
+    for(let b=0;b<5;b+=lod===2?4:lod===1?2:1){
+      const bu=mix(.955,1,b/4)
+      const {p:bPt}=stalkAt(bu)
+      const tang=point(Math.cos(az)*1.45*lean-sideX*sCurve*Math.PI,sH,
+        Math.sin(az)*1.45*lean-sideZ*sCurve*Math.PI).normalize()
       const ba=azStart+b*2.1
       const bDir=tang.clone().multiplyScalar(.70).add(point(Math.cos(ba)*.48,.42,Math.sin(ba)*.48)).normalize()
-      const bPos=plus(bPt,bDir,.0038)
-      const bW=windTuple(wProf,clamp(hScale),.75,.85,phase)
+      const bPos=plus(bPt,bDir,.0031)
+      const bW=windTuple(wProf,clamp(bu*hScale),bu*.72,0,phase)
       emitSmallOvoid(accent,bPos,bDir,.0025,.0036,lod===0?5:4,2,CREAM_PETAL_UV,[1.04,.99,.92],bW)
     }
   }
@@ -759,7 +767,7 @@ export function grow(species,variant,lod=0,env=null,helpers){
   ]
 
   model.tags={
-    species:species.id,archetype:'forb',variant,lod,inspect,
+    species:species.id,archetype:'forb',variant,lod,inspect,growth:{spikes:spikeCount,leaves:totalLeaves},supports:[[0,-.01,0]],
     animation:{wind:wProf,touchRadius:wProf.touchRadius,height:H,reach:S}
   }
   return model

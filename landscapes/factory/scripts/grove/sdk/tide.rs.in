@@ -1,0 +1,74 @@
+// The terrain survey and every activity use this range in world metres.
+// A storm builds a residual above the ordinary tide. It drains more slowly
+// than it rises. Holding one stage helps a reviewer compare viewpoints.
+#[derive(Data, Copy, Default)]
+pub enum Stage {
+    #[default]
+    Natural,
+    High,
+    Surge,
+    Low,
+}
+
+#[derive(Resource)]
+pub struct WaterCycle {
+    pub stage: Stage,
+    river: bool,
+    low: Num,
+    mean: Num,
+    high: Num,
+    surge: Num,
+    period: Num,
+    residual: Num,
+}
+
+impl WaterCycle {
+    pub fn advance(&mut self) {
+        self.stage = match self.stage {
+            Stage::Natural => Stage::High,
+            Stage::High => Stage::Surge,
+            Stage::Surge => Stage::Low,
+            Stage::Low => Stage::Natural,
+        };
+    }
+
+    fn level(&mut self, weather: &Weather, tick: Tick) -> Num {
+        let phase = Angle::turns(tick.in_scene().num() / self.period).sin();
+        let range = if phase > 0 {
+            self.high - self.mean
+        } else {
+            self.mean - self.low
+        };
+        let tide = self.mean + range * phase;
+        let wind = ((weather.wind_now().length() - 7) / 9).clamp(0, 1);
+        let rain = (weather.rain_now() / 19).clamp(0, 1);
+        // A river responds to catchment rainfall, without periodic tides.
+        // On the coast wind setup and rain add a residual above the tide.
+        let (pressure, fill, drain) = if self.river {
+            (rain, self.period / 18, self.period / 6)
+        } else {
+            (wind * wind * 0.8 + rain * 0.2, num(7.0), num(23.0))
+        };
+        let rise = if pressure > self.residual { fill } else { drain };
+        self.residual = self.residual.lerp(pressure, (tick.dt() / rise).min(1));
+        match self.stage {
+            Stage::Natural if self.river => self.mean.lerp(self.surge, self.residual),
+            Stage::Natural => tide + (self.surge - self.high) * self.residual,
+            Stage::High => self.high,
+            Stage::Surge => self.surge,
+            Stage::Low => self.low,
+        }
+    }
+}
+
+fn water_cycle(
+    mut sea: ResMut<Tide>,
+    mut cycle: ResMut<WaterCycle>,
+    weather: Res<Weather>,
+    tick: Tick,
+) {
+    let desired = cycle.level(&weather, tick);
+    let step = (cycle.surge - cycle.low) * tick.dt() / 4;
+    let change = (desired - sea.height).clamp(-step, step);
+    sea.height += change;
+}

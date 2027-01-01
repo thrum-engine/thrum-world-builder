@@ -349,7 +349,7 @@ export const spec={
     {style:'compact-cluster',shelves:3,width:.185,depth:.128,thick:.068},
     {style:'tiered-colony',shelves:5,width:.220,depth:.152,thick:.078}
   ],
-  estMeshKiB:230
+  estMeshKiB:160,libraryMeshKiB:265
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +436,7 @@ function transformShelf(lx,ly,lz,ox,oy,oz,yaw,pitch,roll,seatRear=true){
 //     the rim and tucking cleanly underneath
 //   - Gently concave micro-pored hymenium underside
 //   - Sealed rear deadwood-embedded cap flush with the shared fungal callus at z ≈ -0.015
-function emitBracketShelf(surf,cfg,lod){
+function emitBracketShelf(surf,cfg,lod,wide){
   const {
     ox,oy,oz,width:W,depth:D,thick:T,lipR,
     yaw=0,pitch=0,roll=0,age=0,seed=1,
@@ -444,7 +444,11 @@ function emitBracketShelf(surf,cfg,lod){
     furrows=[[0.22,.0062,.075],[0.40,.0068,.082],[0.56,.0058,.080],[0.72,.0048,.072]]
   }=cfg
 
-  const segU=lod===0?(cfg.segU??22):lod===1?11:6
+  // Keep the outside of the colony at each level. Smaller shelves get
+  // shorter arcs, with enough samples to turn back into the heel.
+  const share=W/wide
+  const segU=lod===0?(cfg.segU??22):lod===1?
+    Math.max(6,Math.ceil(11*share)):Math.max(5,Math.ceil(7*share))
   const startVert=surf.count
   const startIdx=surf.i.length
 
@@ -572,7 +576,6 @@ function emitBracketShelf(surf,cfg,lod){
       {kind:'lip',phi:-1.38,ruv:1.00,col:[.94,.93,.91]}
     ]
     :[
-      {kind:'up',rv:.42,ruv:.44,col:[.96,.95,.94]},
       {kind:'up',rv:.78,ruv:.79,col:[1.01,1.00,.98]},
       {kind:'lip',phi:.08,ruv:.94,col:[.99,.98,.96]},
       {kind:'lip',phi:-1.38,ruv:1.00,col:[.94,.93,.91]}
@@ -613,7 +616,7 @@ function emitBracketShelf(surf,cfg,lod){
     :lod===1
     ?[{kind:'lip',phi:-1.38,ruv:.92,col:[.96,.95,.93]},{kind:'un',rv:.56,ruv:.58,col:[.96,.94,.91]},
       {kind:'un',rv:.24,ruv:.26,col:[.91,.89,.84]}]
-    :[{kind:'lip',phi:-1.38,ruv:.92,col:[.96,.95,.93]},{kind:'un',rv:.44,ruv:.46,col:[.94,.92,.88]}]
+    :[{kind:'lip',phi:-1.38,ruv:.92,col:[.96,.95,.93]}]
 
   const leftUnderEar=[],rightUnderEar=[]
   let prevUnder=-1
@@ -670,7 +673,9 @@ function emitBracketShelf(surf,cfg,lod){
   const nLoop=ringIds.length
   for(let i=0;i<nLoop;i++){
     const a=ringIds[i],b=ringIds[(i+1)%nLoop]
-    surf.i.push(rearHub,b,a)
+    // The loop goes from the crest down the right ear. From the back
+    // of the colony it is counterclockwise, opposite the cap's seam.
+    surf.i.push(rearHub,a,b)
   }
   recomputeNormals(surf,capStart,capIdx,false)
 }
@@ -759,7 +764,7 @@ export function grow(species,variant=0,lod=0,env=null){
   // Curated biological shelf colonies:
   //   v0: Compact 3-shelf perennial cluster (dominant mature hoof + upper-right overlap + lower-left active tier)
   //   v1: Mature 5-shelf tiered imbricate deadwood colony (cascading multi-age staircase + plump juvenile cushion)
-  const allShelves=variant===0
+  const shelves=variant===0
     ?[
       {
         ox:-.006,oy:.052,oz:.003,width:.184,depth:.128,thick:.068,lipR:.0132,
@@ -813,19 +818,19 @@ export function grow(species,variant=0,lod=0,env=null){
       }
     ]
 
-  const activeCount=lod===0?allShelves.length:lod===1?Math.min(allShelves.length,variant===0?3:4):Math.min(allShelves.length,variant===0?2:3)
-  const shelves=allShelves.slice(0,activeCount)
-
+  // Losing the low shelf also pulled the attachment up the trunk. Spend
+  // the far budget on every rim and fan the flatter underside to its hub.
+  const wide=Math.max(...shelves.map(s=>s.width))
   emitAttachmentHeel(surf,shelves,lod,variant*31+7)
   for(const cfg of shelves){
-    emitBracketShelf(surf,cfg,lod)
+    emitBracketShelf(surf,cfg,lod,wide)
   }
 
   // Hero shelf coordinates for crisp, repeatable macro close-up cameras:
   //   1. crust-and-belt: elevated oblique macro framing the full 3D concentric crust -> red belt -> ivory rim progression
   //   2. pored-hymenium: low upward-angled close-up framing rolled ivory lip & creamy-buff micro-pored underside
   //   3. substrate-heel: rear-quarter/side close-up framing the z ≈ 0 deadwood callus & fused imbricate shelf roots
-  const hero=allShelves[0]
+  const hero=shelves[0]
   const inspect=[
     {
       name:'crust-and-belt',
@@ -849,6 +854,7 @@ export function grow(species,variant=0,lod=0,env=null){
 
   model.tags={
     species:species.id,archetype:'fungi',variant,lod,
+    shells:shelves.length+1,
     inspect,
     animation:{wind:species.wind,touchRadius:0,height:form.thick*2.5,reach:form.depth}
   }

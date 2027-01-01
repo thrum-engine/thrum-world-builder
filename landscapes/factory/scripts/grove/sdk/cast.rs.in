@@ -1,0 +1,152 @@
+// Work, greeting and habitat are independent of the model's rig and outfit.
+#[derive(Component)]
+struct Round {
+    posts: Mark,
+    delay: Seconds,
+    rest: Seconds,
+}
+
+#[derive(Component)]
+struct Greeting {
+    range: Num,
+    wave: ModelClip,
+    again: Timer,
+    near: bool,
+}
+
+fn work(mut crew: Query<(&Round, &mut Walker3d)>, tick: Tick) {
+    for (job, walker) in &mut crew {
+        if tick.in_scene() >= job.delay {
+            walker.walk_round(job.posts, job.rest);
+        }
+    }
+}
+
+fn greet(
+    people: Query<(Entity, &Transform3d), With<Player>>,
+    mut crew: Query<(&Transform3d, &mut Figure, &mut Greeting)>,
+    tick: Tick,
+) {
+    for (at, figure, welcome) in &mut crew {
+        let mut target = None;
+        let mut range = welcome.range;
+        for (person, place) in &people {
+            let delta = place.position - at.position;
+            let distance = delta.length();
+            if distance < range && at.rotation.forward().dot(delta) > distance * 0.35 {
+                target = Some(person);
+                range = distance;
+            }
+        }
+        figure.look_at(target);
+        if target.is_some() && !welcome.near && !welcome.again.running(tick) {
+            figure.play(welcome.wave, tick);
+            welcome.again.start(tick, seconds(26));
+        }
+        welcome.near = target.is_some();
+    }
+}
+
+#[derive(Component)]
+struct Circuit {
+    centre: Vec3,
+    radii: Vec2,
+    period: Num,
+    phase: Num,
+    direction: Num,
+}
+
+fn circle(mut birds: Query<(&Circuit, &mut Transform3d)>, tick: Tick) {
+    for (route, at) in &mut birds {
+        let t = route.phase + tick.in_scene().num() * route.direction / route.period;
+        let angle = Angle::turns(t);
+        let x = angle.cos();
+        let z = angle.sin();
+        let height = Angle::turns(t * 2).sin() * 0.72;
+        at.position = route.centre + vec3(x * route.radii.x, height, z * route.radii.y);
+        at.face(vec3(-z * route.radii.x, 0, x * route.radii.y) * route.direction);
+    }
+}
+
+#[derive(Component)]
+struct Wader {
+    ebb: Vec3,
+    shoal: Vec3,
+    refuge: Vec3,
+    limit: Num,
+    speed: Num,
+    bearing: Angle,
+    ebb_bearing: Angle,
+    phase: Num,
+    watch: ModelClip,
+    fish: ModelClip,
+    fly: ModelClip,
+    from: Vec3,
+    target: Vec3,
+    progress: Num,
+}
+
+impl Wader {
+    // Change to the lower shelf only once the old place has nearly dried out.
+    // The overlap in the return thresholds keeps a rippling tide from causing
+    // repeated takeoffs. In storm water the bird keeps to the dry refuge.
+    fn choose(&self, depth: Num, ebb_depth: Num) -> Vec3 {
+        let return_margin = if self.target == self.refuge {
+            num(0.06)
+        } else {
+            Num::ZERO
+        };
+        if depth > self.limit - return_margin {
+            self.refuge
+        } else if depth < 0.035 && ebb_depth < self.limit {
+            self.ebb
+        } else {
+            self.shoal
+        }
+    }
+}
+
+fn forage(
+    mut birds: Query<(&mut Wader, &mut Transform3d, &mut Model)>,
+    level: Level3d,
+    tick: Tick,
+) {
+    for (bird, at, model) in &mut birds {
+        // A river may lose height between the two fishing spots. A berm
+        // may even disconnect one spot from the body at low water.
+        let shoal = level.water(bird.shoal).map_or(Num::ZERO, |w| w.height - bird.shoal.y);
+        let ebb = level.water(bird.ebb).map_or(Num::ZERO, |w| w.height - bird.ebb.y);
+        let goal = bird.choose(shoal, ebb);
+        if goal != bird.target {
+            bird.from = at.position;
+            bird.target = goal;
+            bird.progress = Num::ZERO;
+        }
+        let clip = if bird.progress < 1 {
+            let span = bird.from.distance(goal);
+            let u = (bird.progress + tick.dt() * bird.speed / span.max(3)).min(1);
+            bird.progress = u;
+            let lift = (span * 0.18 + 1.15).min(5) * Angle::turns(u / 2).sin();
+            let next = bird.from.lerp(goal, u) + Vec3::UP * lift;
+            let direction = next - at.position;
+            let flight = Rot3::facing(vec3(direction.x, direction.y * 0.35, direction.z));
+            at.rotation = at.rotation.interpolate(flight, (tick.dt() * 13).min(1));
+            at.position = next;
+            bird.fly
+        } else {
+            at.position = goal;
+            let aim = if goal == bird.ebb { bird.ebb_bearing } else { bird.bearing };
+            at.rotation = at.rotation.interpolate(Rot3::about_y(aim), (tick.dt() * 10).min(1));
+            let feeding = goal != bird.refuge
+                && level
+                    .water(goal)
+                    .is_some_and(|water| water.height - goal.y >= 0.04);
+            if feeding { bird.fish } else { bird.watch }
+        };
+        model.play(clip.starting_at(clip.length() * bird.phase), tick);
+    }
+}
+
+pub fn activities<S: thrum::SceneType>(scene: &mut Scene<S>) {
+    scene.rules((work, walkers3d::step, greet, circle, forage));
+}

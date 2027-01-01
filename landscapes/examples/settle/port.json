@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "dry_at": "high",
+  "surfaces": [{"id":"berth","deck":"salt-pier"}],
+  "lanes": [{"points":[[-47.48,11.8],[-31,11.8]],"width_m":1.2}],
+  "items": [
+    {"id":"catch-case","kit":"wharf","member":"crate","on":"berth","at":[-42.6,10.9],"row":{"count":3,"step_m":[0.68,0]}},
+    {"id":"catch-box","kit":"wharf","member":"crate","on":"catch-case-1","at":[0,0],"yaw":-2},
+    {"id":"net-line","kit":"wharf","member":"rope","on":"catch-case-2","at":[0,0],"search_m":0.036}
+  ]
+}

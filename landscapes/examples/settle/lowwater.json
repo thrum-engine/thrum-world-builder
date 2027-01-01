@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "dry_at": "high",
+  "surfaces": [{"id":"landing","deck":"ferry-porch"},{"id":"pier","deck":"ferry-pier"}],
+  "lanes": [{"points":[[14,-7.2],[14,-5]],"width_m":1.28},{"points":[[5.65,-3.22],[12.15,-3.22]],"width_m":1.2}],
+  "items": [
+    {"id":"high-signal","kit":"harbour-rig","member":"signal","on":"pier","at":[6.5,-4.105],"yaw":0},
+    {"id":"porch-line","kit":"wharf","member":"rope","on":"landing","at":[12.29,-5.58],"yaw":4,"search_m":0.06}
+  ]
+}

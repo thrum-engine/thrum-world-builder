@@ -6,20 +6,20 @@ import {parseArgs} from 'node:util'
 import {existsSync,mkdirSync,renameSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {json,save} from './files.mjs'
-import {doctor,init,adopt,find,requestFor,record} from './project.mjs'
-import {gamePlan} from './game.mjs'
+import {doctor,init,toolchain,adopt,find,requestFor,record} from './project.mjs'
+import {detect,gamePlan} from './game.mjs'
 import {selections} from './starters.mjs'
 import {diagnostic,failure,issue,requireValue,rejectChecks} from './problems.mjs'
 
 const help=`Grove • asset families and game worlds
   doctor                          Identify the game, content, settings and tools
   describe [command|schema|biomes|species|assets|tools] [name]  Inspect commands, contracts and available content
-  init [engine] [${selections.join('|')}]   Add editable starter inputs. Default both selects River Bend and Cinder
+  init [engine] [${selections.join('|')}]   Add editable inputs. Thrum starts with a small river and floodplain
   reference <image> [intent]      Record a private image brief and palette
   material <role> <base> [normal|-] [orm] [--crop=left,top,size] [--as name]  Pin a ground layer
   adopt <brief.json>              Add a family recipe to this game's library
   list [search terms]             Find a family or prop
-  asset <family|brief.json>       Publish standalone GLBs and material data
+  asset <family|brief.json>       Publish GLBs. For plants, --motion adds a viewer and --wind-loop 12 exports animation at 12 m/s
   stamp <rock|windthrow> [variant]  Take a shared kit or one stock variant as three GLBs
   prop <id> [--as name]           Build a trail prop. Add --as to install its GLBs in world/props
   craft <species|family|prop> id  Check the mesh, bearing and levels. --size N sets panel width
@@ -35,6 +35,8 @@ const help=`Grove • asset families and game worlds
 With grove.json in the game root
   route world               Check handling and export a road, districts and survey
   blueprint [world|all]     Map relief, routes and sightlines. Add --perspective to see the survey from game cameras
+  flood world cases.json    Compare bank changes, flood stages and dry access without changing the site
+  drywalk world route.json  Check a walking route over the delivered terrain, stairs and decks at a chosen water level
   edit world show           Read game additions and their revision
   edit world carve id x z radius  Open a clearing without moving chosen trees
   edit world link id width x z x z ...  Connect points with a graded footpath
@@ -46,10 +48,13 @@ With grove.json in the game root
   terrain [world|all]       Generate or verify elevation without placing assets
   build [world|all]         Rebuild changed inputs and publish an offline scene
   why world x z [file [layer]]  Inspect ground, potential growth and optional prefab fit
+  why world x z --survey    Read physical fields on the current terrain before planting
   seek world x z metres <tree [scale]|file.json [layer]>  Suggest nearby sites without editing
+  seek world x z metres ranges.json --survey  Find nearby sites inside measured terrain ranges
   place world <layer.json>  Select sites for prefabs and encounters. --bounds=x0,z0,x1,z1 --map
   footing world [id]        Frame the most difficult stem contact or a chosen tree from below and above
   field world [family]      Survey habitat, coverage and walkability. --history --bounds=x0,z0,x1,z1
+  field world --survey      Export a physical field atlas without building any plants
   check [world|all]         Check the entire landscape against the game's budgets
   keep <world> <tree ids>   Preserve generated trees across regrowth
   move <world> <tree id> <X> <Z> [yaw in degrees]  Transplant a tree and hold it
@@ -59,10 +64,15 @@ With grove.json in the game root
   evidence [world|all]      Capture a Three.js review and optional motion test
   surfaces [world|all]      Author registered layers and wetness
   appearance [world|all]    Prepare Thrum's proposed four-layer source. --against EXHIBIT tests replacement budgets
+  kits [criteria]           Find verified members by size, sockets, access or water depth. Supply JSON or a file
+  brief [world]             Return the human brief, measured catalogue matches and missing reference requests
+  bootstrap                 Add a first-person SDK walk to a bare game or an untouched SDK template
+  sdk                       Compile the game's worlds and verified kits to the public Thrum SDK
+  visit name                Capture a game-owned route via thrum mcp. Use --target chrome-webgpu for headless Chrome
   portable [world|all]      Export the study patch as a static glTF file
   stage [world|all]         Build checked editions without switching the game
   editions world            List staged editions and the active binding
-  contacts world edition    Check Thrum ground contact and terrain seams in a staged edition
+  contacts world edition    Check ground contact and terrain seams in a historical Thrum recording
   changes world edition [from]  Compare shipped assets and population with another edition
   activate world edition    Switch to a retained edition. --dry-run verifies without switching
   attach [world|all]        Publish a stable game binding for Thrum or Godot
@@ -85,26 +95,16 @@ With grove.json in the game root
   playback <film or recorded run>  Find discontinuities and frames worth a closer look
   match <before> <after>    Verify Thrum review camera, clock, lighting and render scale. --out adds sheets
   compare run...            Check Thrum timing runs against the same physical replay
-  browser world [serve|inspect|measure|isolate|film|package|export]  Run Thrum WebGPU. Use --against DIR for a standalone export
-  native world [physics|reach|stills|film|measure|pace|window|play|revisit|drive|race|lap]  Play or inspect a delivered Thrum or Godot world
+  native world [physics|reach|stills|film|play|revisit|drive|race|lap]  Play or inspect a delivered Godot world
 
 --game DIR   --out DIR   --trial or --wild   --port N   --reverse   --dry-run (attach, activate, edit)
 Use edit --dry-run --map for a survey. Replacing or removing an addition needs --expect REVISION.
 For blueprint and edit, --bounds=x0,z0,x1,z1 sets map detail and --perspective accepts --settings FILE.
 --video FPS   --duration SECONDS   --benchmark N   --roam
-Thrum physics, measure, window and pace accept --walk for walking speed.
+For Thrum use sdk or attach, then thrum check --cook. Use visit for Metal and Chrome.
+Thrum deliveries cover every recipe in the game. Stage and activate use a shared edition.
 Godot physics --settings FILE follows a directed visit. Add --walk to test at walking speed.
-For a directed physics run in either engine, --map draws the measured path and arrivals.
-Thrum stills accept --extent WIDTHxHEIGHT for a new capture without changing the game.
-Mac window uses a bounded background surface. Add --record for sampled pictures, or --diagnose for timing.
-Browser measure --record retains live canvas timing.
-THRUM_COOK points to a compatible cooker. --final requests a final cook.
-For native Thrum set THRUM_ROOT to the engine checkout. --settings FILE chooses lighting and quality.
---views FILE selects cameras for Thrum stills. Browser inspect then locks render scale.
-Native stills and film can revisit a retained Thrum delivery with --against RUN.
-Use --views FILE for stills or --duration SECONDS to replay part of a walk.
---light NAME selects a Thrum lighting preset for a native or browser run.
---diagnose instruments native command recording. --no-timing skips GPU timestamp queries.
+Use --map with a directed Godot physics run to inspect the path and arrivals.
 Godot revisit --settings FILE repeats selected player eye positions and can inspect the mirror pass.
 GODOT_BIN points to the editor for desktop texture compression.`
 
@@ -113,10 +113,14 @@ function switches(){
   options.size={type:'string'}
   options.expect={type:'string'}
   options.frames={type:'string'}
-  options.extent={type:'string'}
   options.site={type:'string'}
   options.perspective={type:'boolean'}
-  for(const name of ['help','map','history','trial','wild','reverse','roam','final','dry-run','diagnose','no-timing','fallback','walk','record','tileable','flip-y','still-air','no-flow-bands','pixels'])options[name]={type:'boolean'}
+  options.survey={type:'boolean'}
+  options.motion={type:'boolean'}
+  options['wind-loop']={type:'string'}
+  options.target={type:'string'}
+  options.feedback={type:'string'}
+  for(const name of ['help','map','history','force','trial','wild','reverse','roam','final','dry-run','diagnose','no-timing','fallback','walk','record','tileable','flip-y','still-air','no-flow-bands','pixels'])options[name]={type:'boolean'}
   return options
 }
 export function optionsFor(args){
@@ -126,6 +130,32 @@ export function optionsFor(args){
   const signed=/^-(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
   const {values:f,positionals:[cmd,...pos]}=parseArgs({args:args.map(v=>signed.test(v)?' '+v:v),options,allowPositionals:true})
   for(const [i,s] of pos.entries())if(s[0]===' '&&signed.test(s.slice(1)))pos[i]=s.slice(1)
+  if(cmd==='kits')assert(pos.length<=1&&Object.keys(f).every(k=>['help','game'].includes(k)),
+    'Use kits [criteria] with one JSON object or a path to a JSON file')
+  if(f.feedback)assert(cmd==='visit','Use --feedback with visit')
+  if(f.motion)assert(cmd==='asset'&&!f.world,'Use asset <species> --motion for a standalone plant family')
+  if(f['wind-loop']!==undefined){
+    const speed=Number(f['wind-loop'])
+    assert(cmd==='asset'&&!f.world&&speed>=.05&&speed<=150,
+      'Use asset <species> --wind-loop <m/s> with a speed from 0.05 to 150')
+  }
+  if(f.target)assert(cmd==='visit','Use --target with visit')
+  if(cmd==='drywalk')requireValue(pos.length===2&&pos[0]!=='all'&&Object.keys(f).every(k=>['help','game','out'].includes(k)),
+    'Choose a site and a set of walking waypoints.','INVALID_ARGUMENT','drywalk',pos,null,
+    'Use drywalk WORLD ROUTE.json [--game GAME] [--out DIR].')
+  if(cmd==='flood')requireValue(pos.length===2&&pos[0]!=='all'&&Object.keys(f).every(k=>['help','game','out'].includes(k)),
+    'Choose a site and a set of flood cases.','INVALID_ARGUMENT','flood',pos,null,
+    'Use flood WORLD CASES.json [--game GAME] [--out DIR].')
+  if(cmd==='brief')assert(pos.length<=1&&Object.keys(f).every(k=>['help','game'].includes(k)),'Use brief [WORLD] [--game GAME]')
+  if(cmd==='visit')assert(pos.length===1 && Object.keys(f).every(k=>['help','game','target','out','feedback'].includes(k)),
+    'Use visit NAME [--feedback NOTES.json] [--target offscreen|chrome-webgpu] [--game GAME] [--out DIR]')
+  if(f.force)assert(['sdk','attach','stage','deliver'].includes(cmd),'Use --force with SDK delivery')
+  if(cmd==='bootstrap')assert(!pos.length&&Object.keys(f).every(k=>['help','game','dry-run'].includes(k)),
+    'Use bootstrap [--game GAME] [--dry-run]')
+  if(cmd==='init')assert(pos.length<=2&&Object.keys(f).every(k=>['help','game'].includes(k)),
+    'Use init [engine] [starter] [--game GAME]')
+  if(cmd==='sdk')assert(!pos.length && Object.keys(f).every(k=>['help','game','force','dry-run'].includes(k)),
+    'Use sdk [--game GAME] [--dry-run] [--force]')
   if(cmd==='stamp')for(const key of Object.keys(f))requireValue(['game','out','help'].includes(key),
     'Unexpected option for a stock stamp.','INVALID_ARGUMENT','--'+key,f[key],['game','out'],
     'Use stamp rock 7 --out DIR for one variant or stamp rock --out DIR for the shared kit.')
@@ -139,14 +169,10 @@ export function optionsFor(args){
   if(f.world!=null)assert(f.world&&['review','outlines'].includes(cmd),'Use --world ID with review or outlines')
   if(f.as!=null)assert(cmd==='material'||cmd==='prop','Use --as with material or prop')
   if(f.size!=null)assert(cmd==='craft','Use --size with craft')
-  if(f.extent!=null){
-    const size=f.extent.split('x').map(Number)
-    requireValue(cmd==='native'&&pos[1]==='stills'&&!f.against&&/^\d{3,4}x\d{3,4}$/.test(f.extent)&&
-      size.every(n=>n>=240&&n<=4096),'Invalid still size','INVALID_ARGUMENT','--extent',f.extent,[240,4096],
-      'Use native WORLD stills --extent 3840x2160 on Thrum. Retained runs keep their original resolution.')
-    f.extent=size
-  }
   if(f.expect!=null)assert(cmd==='edit','Use --expect with edit')
+  if(f.survey)requireValue(['why','seek','field'].includes(cmd)&&Object.keys(f).every(k=>['survey','out','game','help'].includes(k)),
+    'Use --survey with field, why or seek.','INVALID_ARGUMENT','--survey',cmd,['field','why','seek'],
+    'Use field WORLD --survey, why WORLD X Z --survey or seek WORLD X Z METRES RANGES.json --survey.')
   if(f.perspective)requireValue(cmd==='blueprint'||cmd==='edit'&&pos[1]!=='show',
     'Use --perspective with blueprint or an edit operation.','INVALID_ARGUMENT','--perspective',cmd,null,
     'Use blueprint to inspect a saved layout or edit --dry-run to see a draft.')
@@ -183,7 +209,7 @@ export async function run(root=process.cwd(),argv=process.argv.slice(2)){
     const {withWorldSpecies}=await import('./game-species.mjs')
     return withWorldSpecies(root,gamePlan(root,pos[0],f)[0].file,()=>dispatch(root,cmd,pos,f))
   }
-  const delivered=f.world??(['native','browser'].includes(cmd)?pos[0]:null)
+  const delivered=f.world??(cmd==='native'?pos[0]:null)
   if(delivered&&delivered!=='all'&&!f.against){
     const {withDeliveredSpecies}=await import('./game-species.mjs')
     const products=join(f.out?resolve(f.out):join(root,'build/grove'),'products')
@@ -192,6 +218,24 @@ export async function run(root=process.cwd(),argv=process.argv.slice(2)){
   return dispatch(root,cmd,pos,f)
 }
 async function dispatch(root,cmd,pos,f){
+  if(cmd==='kits'){
+    const {searchKits}=await import('./kit-search.mjs')
+    const {defaultAssetsRoot}=await import('./thrum-assets.mjs')
+    const query=pos[0]?.trim()??'{}'
+    return log(searchKits(defaultAssetsRoot(),query.startsWith('{')?JSON.parse(query):json(resolve(query))))
+  }
+  if(cmd==='brief'){
+    const {brief}=await import('./sdk/brief.mjs')
+    return log(brief(root,{world:pos[0]}))
+  }
+  if(cmd==='visit'){
+    const {visit}=await import('./sdk/visit.mjs')
+    return log(await visit(root,pos[0],{target:f.target,out:f.out,feedback:f.feedback?json(resolve(f.feedback)):undefined}))
+  }
+  if(cmd==='sdk'){
+    const {sdk}=await import('./sdk.mjs')
+    return log(await sdk(root,{dryRun:f['dry-run'],force:f.force}))
+  }
   if(cmd==='revisions'){
     assert(pos.length>=2&&pos.length<=3,'Supply two shared kit directories and optional family or ids')
     const {revisions}=await import('./outline.mjs')
@@ -241,7 +285,24 @@ async function dispatch(root,cmd,pos,f){
     const {craft}=await import('./verify-asset.mjs')
     return log(await craft(root,pos,f))
   }
-  if(cmd==='init')return log(init(root,...pos))
+  if(cmd==='bootstrap'){
+    const {bootstrap}=await import('./sdk/bootstrap.mjs')
+    return log(bootstrap(root,{dryRun:!!f['dry-run']}))
+  }
+  if(cmd==='init'){
+    const thrum=pos[0]?pos[0]==='thrum':detect(root).join()==='thrum'
+    const result=init(root,pos[0],pos[1]??(thrum?'gorge':'both'))
+    if(!thrum)return log(result)
+    const program=toolchain().thrum
+    if(!program)return log({...result,next:'Put thrum on PATH and run grove bootstrap'})
+    const {bootstrap}=await import('./sdk/bootstrap.mjs')
+    try{
+      return log({...result,walk:bootstrap(root,{program})})
+    }catch(error){
+      if(!error.message.startsWith('Keeping existing game code.'))throw error
+      return log({...result,next:error.message})
+    }
+  }
   if(cmd==='reference'){
     assert(pos[0],'Give a reference file and optional intent')
     const {reference}=await import('./reference.mjs')
@@ -310,12 +371,31 @@ async function dispatch(root,cmd,pos,f){
     }else{
       const {makeFamily}=await import('./family.mjs')
       const request=requestFor(root,name)
+      if(f.motion||f['wind-loop']!==undefined){
+        const {supportsMotion}=await import('./motion-source.mjs')
+        assert(supportsMotion(typeof request==='string'?request:request.kind),
+          'Use --motion or --wind-loop with a plant family such as alder or fir')
+      }
       const config=join(root,'grove.json')
       const limits=existsSync(config)?json(config).delivery?.families:undefined
       product=await makeFamily(out,request,limits)
     }
     const {dir,report,kit}=product
-    log({world:kit.descriptor?.id,scope:f.world?'assembled':'standalone',cost:product.family,
+    let motion,loop
+    if(f.motion||f['wind-loop']!==undefined){
+      const {motionFiles}=await import('./motion-source.mjs')
+      const files=motionFiles(dir)
+      if(f.motion){
+        const {motionReview}=await import('./motion-review.mjs')
+        motion=motionReview(join(base,'review',report.key,'motion'),files)
+      }
+      if(f['wind-loop']!==undefined){
+        const {loopFamily}=await import('./wind-loop.mjs')
+        const speed=Number(f['wind-loop'])
+        loop=loopFamily(join(base,'loops',report.key,String(speed)),files,speed)
+      }
+    }
+    log({world:kit.descriptor?.id,scope:f.world?'assembled':'standalone',cost:product.family,motion,loop,
       family:dir,shared:kit.dir,kitCached:kit.cache.hit,stamps:kit.cache.stamps,prototypes:report.prototypes,levels:report.meshes,
       production:join(kit.dir,'production.md'),review:report.production.review})
     if(cmd!=='asset'){
@@ -342,27 +422,13 @@ async function dispatch(root,cmd,pos,f){
     }
     return
   }
-  if(cmd==='browser'){
-    const [target,mode='inspect']=pos
-    assert(target&&target!=='all','Specify a delivered world')
-    const {id,profile}=gamePlan(root,target,f)[0]
-    assert.equal(profile.engine,'thrum','The browser adapter requires Thrum')
-    const {browserRun}=await import('./browser-host.mjs')
-    return log(await browserRun(root,id,base,mode,f))
-  }
   if(cmd==='native'){
     const [target,mode='physics']=pos
     assert(target&&target!=='all','Specify a delivered world')
     const {id,profile}=gamePlan(root,target,f)[0]
     if(f.map)assert(mode==='physics'&&(profile.engine!=='godot'||f.settings),
       'Use --map with a directed physics run. Include --settings FILE for Godot.')
-    if(profile.engine==='thrum'){
-      const {thrumRun}=await import('./thrum-run.mjs')
-      return log(await thrumRun(root,id,base,mode,f))
-    }
-    assert(!f.extent,'Use --extent with Thrum stills')
-    assert(!f.light&&!f.views,'Use --light or --views with a Thrum study')
-    assert.equal(profile.engine,'godot','Select Thrum or Godot for native playback')
+    assert.equal(profile.engine,'godot','For Thrum use visit NAME or visit NAME --target chrome-webgpu')
     const {native}=await import('./native.mjs')
     return log(await native(root,id,base,mode,f))
   }
@@ -372,6 +438,27 @@ async function dispatch(root,cmd,pos,f){
     assert(id&&id!=='all'&&file&&!f.trial&&!f.wild,'Choose one main world and an art zone file')
     const plan=gamePlan(root,id)[0],zone=validateZone(json(resolve(file)),zoneSpecies(root))
     return log(record(root,relative(root,join(dirname(plan.file),id+'.zones',zone.id+'.json')),zone))
+  }
+  if(cmd==='drywalk'){
+    const {checkDryWalk}=await import('./drywalk.mjs')
+    const plan=gamePlan(root,pos[0])[0]
+    const route=pos[1].trimStart().startsWith('{')?JSON.parse(pos[1]):json(resolve(pos[1]))
+    const result=await checkDryWalk(base,plan,route)
+    if(!result.ok)process.exitCode=1
+    return log(result)
+  }
+  if(cmd==='flood'){
+    const {compareFloods}=await import('./flood.mjs')
+    const plan=gamePlan(root,pos[0])[0]
+    const cases=pos[1].trimStart().startsWith('{')?JSON.parse(pos[1]):json(resolve(pos[1]))
+    return log(await compareFloods(base,plan,cases))
+  }
+  if(f.survey){
+    assert(pos[0]&&pos[0]!=='all','Select one world for a terrain question.')
+    const plan=gamePlan(root,pos[0])[0]
+    const {landscape}=await import('./build.mjs')
+    const {queryCommand}=await import('./survey-query.mjs')
+    return log(await queryCommand(cmd,pos,base,landscape(plan.file,plan)))
   }
   if(cmd==='why'){
     const [id,x,z,file,which]=pos
@@ -509,12 +596,22 @@ async function dispatch(root,cmd,pos,f){
   assert(pos.length<=1,'Choose a world or all')
   const plans=gamePlan(root,pos[0],f)
   const engine=plans[0].profile.engine
-  if(f['dry-run'])assert(cmd==='attach','--dry-run previews attachment to an existing project')
-  if(cmd==='attach'){
-    assert(engine==='godot'||engine==='thrum','Attach requires a Thrum or Godot game profile')
-    if(engine==='thrum')assert(process.env.THRUM_COOK&&process.env.THRUM_ROOT,'Set THRUM_COOK and THRUM_ROOT for attachment')
+  if(engine==='thrum'&&['deliver','attach'].includes(cmd)){
+    assert(!pos.length||pos[0]==='all'||Object.keys(json(join(root,'grove.json')).worlds).length===1,
+      'Thrum installs one game. Omit the world or use all.')
+    assert(Object.keys(f).every(k=>['game','dry-run','stage','force'].includes(k)),
+      'SDK delivery accepts --game, --dry-run and --force. Use thrum check --cook to cook the game.')
+    const options={dryRun:!!f['dry-run'],stage:!!f.stage,force:!!f.force}
+    if(cmd==='deliver'){
+      const {sdk}=await import('./sdk.mjs')
+      return log(await sdk(root,options))
+    }
+    const {prepareSdk}=await import('./editions.mjs')
+    return log(await prepareSdk(root,options))
   }
-  if(f.final)assert(cmd==='deliver'&&engine==='thrum'&&process.env.THRUM_COOK,'Final cooking requires Thrum delivery and THRUM_COOK')
+  if(f['dry-run'])assert(cmd==='attach','--dry-run previews attachment to an existing project')
+  if(cmd==='attach')assert.equal(engine,'godot','Attach requires a Thrum or Godot game profile')
+  assert(!f.final&&!f.force,'Use --force with Thrum. Use thrum check --cook for the game build.')
   if(cmd==='deliver')assert(engine!=='preview','Select the receiving game engine, or use portable for a scene study')
   // Node retains the first imported module for the entire build. Never
   // label a loaded exporter with the revision of an edit made mid-build.
@@ -541,7 +638,8 @@ async function dispatch(root,cmd,pos,f){
       const {publishSurvey}=await import('./survey.mjs')
       const {world,source}=landscape(file,plan)
       const {dir,report}=await publishSurvey(join(base,'surveys'),world,source)
-      log({id,terrain:dir,heights:report.heights})
+      log({id,terrain:dir,heights:report.heights,heightmap:join(dir,'terrain.height.png'),
+        fields:join(dir,'fields.json'),...(source?.fields?{preview:join(dir,'fields.png'),diagnostics:join(dir,'survey.json')}:{})})
       return
     }
     const cache={reusedPages:0,newPages:0}
@@ -587,11 +685,11 @@ async function dispatch(root,cmd,pos,f){
     }
     const {preflight}=await import('./check.mjs')
     const rgba=engine==='godot'&&(profile.delivery.textureFormat??(process.env.GODOT_BIN?'bc7':'rgba8'))==='rgba8'
-    const {rules,inputs,checked,publishThrum}=validation
+    const {rules,inputs,checked}=validation
     assert.equal(rules(),revision,'Generator code changed during the build. Rerun '+cmd+' '+id+' to use one revision.')
     const verified={...inputs(out,id),tools:revision}
     const format=rgba?'rgba8':'blocks'
-    const {stats,reused}=checked(base,verified,format,cmd==='check'||f.final,()=>preflight(out,id,{format}))
+    const {stats,reused}=checked(base,verified,format,cmd==='check',()=>preflight(out,id,{format}))
     const checks=join(base,'checks')
     mkdirSync(checks,{recursive:true})
     receipt(checks,id,stats)
@@ -600,20 +698,7 @@ async function dispatch(root,cmd,pos,f){
     if(!stats.ok)rejectChecks(stats,id,join(checks,id+'.json'))
     if(cmd!=='deliver'&&cmd!=='attach')return
     const dest=join(base,engine)
-    if(engine==='thrum'){
-      const {makeThrum,cook}=await import('./thrum.mjs')
-      const data=await publishThrum(base,verified,f.final,async()=>{
-        const result=await makeThrum(read(out,id),dest)
-        const publication=process.env.THRUM_COOK?cook(result,resolve(process.env.THRUM_COOK),f.final,base):null
-        return {...result,publication,stage:publication?'Thrum cooker publication':'Thrum inputs only'}
-      })
-      receipt(dest,id,data)
-      log(data)
-      if(cmd==='attach'){
-        const {prepare}=await import('./editions.mjs')
-        log(await prepare(root,base,plan,f,stats))
-      }
-    }else if(engine==='godot'){
+    if(engine==='godot'){
       const {godot}=await import('./godot.mjs')
       const {dir,report}=await godot(read(out,id,[0,0,0,0]),dest)
       receipt(dest,id,{directory:id+'-'+report.key,entry:report.entry})

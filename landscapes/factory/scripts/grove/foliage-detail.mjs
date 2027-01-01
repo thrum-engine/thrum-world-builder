@@ -2,8 +2,6 @@
 // supplies zero hysteresis, one placement key across parts and adjoining
 // mesh levels, and a separate, optional direction/depth crown atlas.
 import assert from 'node:assert/strict'
-import {join} from 'node:path'
-import {existsSync,readFileSync} from 'node:fs'
 
 export const radial='radial-720-v1'
 const focal=360/Math.tan(29*Math.PI/180)
@@ -11,15 +9,8 @@ const quantize=x=>Math.round(x*65535)/65535
 
 // Retained runs predate the scene tag. Match the engine used for the
 // four-starter study explicitly. Older planar captures stay reproducible.
-export function referenceFor(checkout,revision){
+export function referenceFor(revision){
   if(revision==='822bd8fe4f97d0acee6c1136e00b633a391b15ee')return radial
-  if(!checkout)return
-  const file=join(checkout,'crates/thrum-asset-gpu/src/foliage/tiers.rs')
-  if(!existsSync(file))return
-  const text=readFileSync(file,'utf8')
-  const expected={FOLIAGE_REFERENCE_HEIGHT_PX:720,DEFAULT_CROSSOVER_FRACTION:.15,DEFAULT_DISPERSION:.15,TERMINAL_FADE:.3}
-  if(text.includes('RadialView')&&Object.entries(expected).every(([name,x])=>
-    Number(text.match(new RegExp(name+': f32 = ([0-9.]+);'))?.[1])===x))return radial
 }
 
 // Fixed per-placement spread of the terminal cutoff. Evaluate once at

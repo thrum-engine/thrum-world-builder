@@ -22,12 +22,12 @@ function read(root,folder,id){
 
 export function biomeData(root,id){
   const profile=read(root,'biomes',id)
-  const allowed=['id','label','climate','canopy','understory','density','layers','paletteBudget']
+  const allowed=['id','label','climate','canopy','understory','density','layers','paletteBudget','inundation']
   for(const k of Object.keys(profile))assert(allowed.includes(k),'Unknown biome option '+id+'.'+k)
   if(profile.id!==undefined)assert.equal(profile.id,id,'Biome ID disagrees with '+id+'.json')
   if(profile.label!==undefined)assert(typeof profile.label==='string'&&profile.label.trim(),'Missing biome label')
   if(profile.canopy!==undefined&&profile.canopy!==null)assert(extensionName(profile.canopy),'Expected a canopy family in '+id)
-  for(const name of ['climate','understory','density','layers','paletteBudget'])
+  for(const name of ['climate','understory','density','layers','paletteBudget','inundation'])
     if(profile[name]!==undefined)assert(object(profile[name]),'Expected an object in '+id+'.'+name)
   for(const [k,v] of Object.entries(profile.climate??{}))
     assert(['moisture','sun','cover'].includes(k)&&Number.isFinite(v)&&(k!=='cover'||v>=0),'Invalid '+id+'.climate.'+k)
@@ -59,6 +59,7 @@ export function worldData(root,source){
     for(const [k,v] of Object.entries(source.understory??{}))if(v===null)delete density[k]
     spec.floor={density,...settings}
   }
+  if(b.inundation)spec.floor={...spec.floor,inundation:merge(b.inundation,source.floor?.inundation)}
   if(b.paletteBudget)spec.paletteBudget={...b.paletteBudget,...source.paletteBudget}
   if(layers!==undefined)assert(object(layers),'Expected an object in materials.layers')
   if(layers||b.layers){
