@@ -105,6 +105,53 @@ def split(form: Form, at: np.ndarray, hip: np.ndarray) -> Callable:
     return pieces
 
 
+def untangle(x: np.ndarray, quads: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    """Redistribute cloth vertices where the stretched surface has folded through itself.
+
+    An offset from the same material can run past a neighbour in a hollow.
+    Keep the patch boundary and the shape along its normal, moving interior
+    points tangentially towards the mean of their four cloth neighbours.
+    """
+    t = np.vstack([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+    t = t[(inside[t] > 0).all(axis=1)]
+    if not len(t):
+        return x
+    def orientations(at):
+        a,b,c = at[t].transpose(1,0,2)
+        n = np.cross(b-a,c-a)
+        v = np.zeros_like(at)
+        for k in t.T:
+            np.add.at(v,k,n)
+        bad = ((n * v[t].sum(1)).sum(1) <= 0)
+        return t[bad].ravel(), v / np.maximum(np.linalg.norm(v,axis=1,keepdims=True),1e-12)
+
+    bad, normal = orientations(x)
+    if not len(bad):
+        return x
+    out = x.copy()
+    i,j = np.stack([quads, np.roll(quads, 1, axis=1)]).reshape(2,-1)
+    n = len(x)
+    degree = np.bincount(i,minlength=n)
+    adjust = np.zeros(n,bool)
+    adjust[bad]=True
+    for _ in range(5):
+        adjust[j[adjust[i]]] = True
+        adjust &= inside > 0
+        use = adjust[i]
+        ids = np.where(adjust & (degree > 0))[0]
+        for _ in range(12):
+            move = np.zeros_like(out)
+            np.add.at(move, i[use], out[j[use]])
+            delta = move[ids]/degree[ids,None] - out[ids]
+            m = normal[ids]
+            out[ids] += 0.6 * (delta - (delta*m).sum(1,keepdims=True)*m)
+        bad, normal = orientations(out)
+        if not len(bad):
+            return out
+        adjust[bad]=True
+    raise ValueError(f"{len(bad)//3} folded triangles in the stretched surface")
+
+
 def style(form: Form, cache: Path, underwear: str) -> tuple[Style, np.ndarray]:
     """Somebody whose own underwear is trunks gets the tights alone."""
     f = figure(cache)
@@ -119,5 +166,6 @@ def style(form: Form, cache: Path, underwear: str) -> tuple[Style, np.ndarray]:
     # Cloth spans what lies deep: under the seat, between the legs, below the breasts.
     groin = ease(0.05, 0.0, np.abs(f["at"][:, 1] - 0.84) - 0.06)
     surface = stretch(form.x, form.quads, worn, 0.006 + 0.008 * groin)
+    surface = untangle(surface, form.quads, worn)
     return Style("sport", "Racer-back top and tights" if "top" in parts else "Tights", parts, "sleek", STRIPS, STRETCH, 0.0, lip="bind", split=split(form, f["at"], f["hip"]), room=ROOM, surface=surface, faces=faces,
                  kinks=200, even=16, bares="top" in parts, layers=LINED, lining=LINING, alone=True), worn

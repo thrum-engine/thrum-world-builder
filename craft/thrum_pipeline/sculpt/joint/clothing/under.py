@@ -223,6 +223,28 @@ def along(points: np.ndarray, path: np.ndarray) -> tuple[np.ndarray, np.ndarray,
     return d, s[j], float(run[-1])
 
 
+def folds(uv: np.ndarray, T: np.ndarray, rim: np.ndarray) -> np.ndarray:
+    """Vertices of turned triangles or intersecting non-adjacent boundary edges."""
+    def side(a, b, c):
+        u, v = b - a, c - a
+        return u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+
+    turned = T[side(*uv[T].transpose(1, 0, 2)) <= 0]
+    a, b = uv[rim], uv[np.roll(rim, -1)]
+    # Only segments with overlapping bounding boxes can cross. A tight
+    # slit can fold back on itself even with positive triangle areas.
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    radius = np.max(hi - lo)
+    i, j = cKDTree((lo + hi) / 2).query_pairs(radius, p=np.inf, output_type="ndarray").T
+    test = ((j - i > 1) & (j - i < len(rim) - 1) &
+            (lo[i] <= hi[j]).all(1) & (lo[j] <= hi[i]).all(1))
+    i, j = i[test], j[test]
+    through = ((side(a[i], b[i], a[j]) * side(a[i], b[i], b[j]) <= 0) &
+               (side(a[j], b[j], a[i]) * side(a[j], b[j], b[i]) <= 0))
+    k = np.r_[i[through], j[through]]
+    return np.unique(np.r_[turned.ravel(), rim[k], rim[(k + 1) % len(rim)]])
+
+
 def flat(x: np.ndarray, T: np.ndarray, rim: np.ndarray, rounds: int = 40) -> np.ndarray:
     """A curved piece laid on the table with every triangle as near to its own shape as the others allow (Liu and others 2008)."""
     n = len(x)
@@ -245,19 +267,47 @@ def flat(x: np.ndarray, T: np.ndarray, rim: np.ndarray, rounds: int = 40) -> np.
     uv[rim] = np.column_stack([np.cos(turn), np.sin(turn)]) * run[-1] / (2 * np.pi)
     free = np.setdiff1d(np.arange(n), rim)
     uv[free] = splu(L[free][:, free].tocsc()).solve(-(L[free][:, rim] @ uv[rim]))
-    solve = splu((L + 1e-9 * identity(n)).tocsc()).solve
-    for _ in range(rounds):
-        S = np.zeros((len(T), 2, 2))
-        for p, q, v in sides:
-            S += v[:, None, None] * np.einsum("ni,nj->nij", uv[T[:, p]] - uv[T[:, q]], own[:, p] - own[:, q])
-        angle = np.arctan2(S[:, 1, 0] - S[:, 0, 1], S[:, 0, 0] + S[:, 1, 1])
-        R = np.stack([np.stack([np.cos(angle), -np.sin(angle)], 1), np.stack([np.sin(angle), np.cos(angle)], 1)], 1)
-        rhs = np.zeros((n, 2))
-        for p, q, v in sides:
-            k = v[:, None] * np.einsum("nij,nj->ni", R, own[:, p] - own[:, q])
-            np.add.at(rhs, T[:, p], k)
-            np.add.at(rhs, T[:, q], -k)
-        uv = solve(rhs)
+    initial = uv
+
+    def lay(solve):
+        uv = initial
+        for _ in range(rounds):
+            S = np.zeros((len(T), 2, 2))
+            for p, q, v in sides:
+                S += v[:, None, None] * np.einsum("ni,nj->nij", uv[T[:, p]] - uv[T[:, q]], own[:, p] - own[:, q])
+            angle = np.arctan2(S[:, 1, 0] - S[:, 0, 1], S[:, 0, 0] + S[:, 1, 1])
+            R = np.stack([np.stack([np.cos(angle), -np.sin(angle)], 1), np.stack([np.sin(angle), np.cos(angle)], 1)], 1)
+            rhs = np.zeros((n, 2))
+            for p, q, v in sides:
+                k = v[:, None] * np.einsum("nij,nj->ni", R, own[:, p] - own[:, q])
+                np.add.at(rhs, T[:, p], k)
+                np.add.at(rhs, T[:, q], -k)
+            uv = solve(rhs)
+        return uv
+
+    system = L + 1e-9 * identity(n)
+    uv = lay(splu(system.tocsc()).solve)
+    bad = folds(uv, T, rim)
+    if len(bad):
+        # The two sides of a deep slit may flatten onto each other.
+        # The initial disk has a simple rim laid out by arc length.
+        # Recover just enough of its edge directions to open the cut.
+        # Only the rim is guided. Interior points still follow the
+        # cloth metric. Taper over three typical material edges.
+        a, b = rim, np.roll(rim, -1)
+        size = np.median(np.linalg.norm(x[T[:, [1, 2, 0]]] - x[T], axis=2))
+        d = cKDTree(x[bad]).query((x[a] + x[b]) / 2)[0]
+        w = (size / np.diff(run)) / (1 + (d / (3 * size))**2)**2
+        A = coo_matrix((np.r_[w, w], (np.r_[a, b], np.r_[b, a])), (n, n)).tocsr()
+        B = diags(np.asarray(A.sum(1)).ravel()) - A
+        guide = B @ initial
+        for strength in (1/64, 1/16, 1/4, 1, 4, 16, 64):
+            direct = splu((system + strength * B).tocsc()).solve
+            uv = lay(lambda rhs: direct(rhs + strength * guide))
+            if not len(folds(uv, T, rim)):
+                break
+        else:
+            raise ValueError("The cloth still folds over itself on the cutting table")
     # Up on the table is up on the body.
     g = np.linalg.lstsq(np.column_stack([uv, np.ones(n)]), x[:, 1], rcond=None)[0][:2]
     g /= np.linalg.norm(g)
