@@ -25,6 +25,8 @@ THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.sculpt.joint.turn --gb 8 --na
 
 This command reuses current measurements, refits obsolete ones and refuses a changed original track. It first replays the saved rotations on the calibration skeleton. Each camera gets the projected centre of every wrist and ankle cuff, including frames where the pose detector lost an elbow. An excursion above 1.5 marker widths for two or more consecutive exposures at 24 fps blocks publication. If two other independent views support the joint throughout that interval, the report lists a camera conflict for review instead. Inspect `solve/<film>/projection.json` even after a failure. A successful library also contains `<film>.projection.json` beside each motion track.
 
+Hand articulation is fitted in a second pass. A crop can move all 21 landmarks together. Each hand in each retained view gets a separate translation, removed analytically from the pixel errors and their derivatives. The wrist marker still locates the joint. Only forearm rotation about the wrist axis, hand rotation and finger joints can change. If a thumb contact alternates across solver iterations, the fit bisects the step. An unsettled fit stops the recording.
+
 A small residual leaves several questions open. Check fingers, torso, foot contacts, transitions and playback speed on each receiving rig in the viewer. Inspect the corresponding recorded views of the same instant, including the panels the solver could not use.
 
 ## Run one command for a new subject

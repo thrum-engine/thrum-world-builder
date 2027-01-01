@@ -272,6 +272,8 @@ class Gait:
                             f.rate = fall["rate"]
                 f.stir = f.balance.stir(pose,self.fps)
                 f.balance.bounce(f.stir * f.rate**2)
+        from . import articulation
+        articulation.refine(self.fit, self.now, self.cameras, self.scans, self.clock.seen, self.log)
         return dict(th=self.now.th.numpy(), belt=self.now.belt.numpy(),
                     planted=self.fit.planted, stands=self.fit.feet.when, fps=self.fps, rate=self.fit.rate)
 
@@ -309,7 +311,7 @@ def transfer(data, labels, leg):
 
 def fingerprint(sheet, movie, kind, rig):
     from .recording import digest
-    return ":".join(("plate-8", multiview.BAND_VERSION, kind, rig, digest(sheet), digest(movie)))
+    return ":".join(("plate-9", multiview.BAND_VERSION, kind, rig, digest(sheet), digest(movie)))
 
 
 def solution(body, movie: Path, sheet: Path, folder: Path, *, fresh=False, log=print, kind="cycle", track_sha256=None):
