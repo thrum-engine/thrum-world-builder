@@ -32,7 +32,11 @@ WITH_BORDER = WITH_CONTACT + 1 + 2 * BORDER
 # Film strips run between the projected seam endpoints. The separate
 # corner tracker can place the visible crease beyond these measurements.
 WITH_RAYS = WITH_BORDER + 2
-WIDTHS = (COLUMNS, WITH_CONTACT, WITH_BORDER, WITH_RAYS)
+MEASURED = (COLUMNS, WITH_CONTACT, WITH_BORDER, WITH_RAYS)
+# Registered displacements are computed after actor scaling, never cached
+# with the original measurements. Older and uncalibrated takes still play.
+WITH_MOTION = WITH_RAYS + 5 + COUNT + 2 * BORDER
+WIDTHS = MEASURED + (WITH_MOTION,)
 VERSION = 7
 
 
@@ -389,7 +393,7 @@ def on_actor(values: np.ndarray, scale: float, rotation: np.ndarray) -> np.ndarr
     direction lengths are dimensionless. Keep the cached film unchanged.
     """
     scale, rotation = checked(scale, rotation)
-    if values.ndim != 2 or values.shape[1] not in WIDTHS:
+    if values.ndim != 2 or values.shape[1] not in MEASURED:
         raise ValueError("Invalid lip sample table")
     out = values.astype(float, copy=True)
     right = 9 + 2 * COUNT
@@ -409,8 +413,9 @@ def pack(values: np.ndarray, times: np.ndarray) -> dict:
     if (times.ndim != 1 or len(times) < 2 or values.shape not in tuple((len(times), width) for width in WIDTHS) or
             any(np.any((values[:, i] < 0) | (values[:, i] > 1)) for i in (COLUMNS, WITH_CONTACT)
                 if i < values.shape[1]) or
-            (values.shape[1] == WITH_RAYS and
-             (np.any(values[:, -2].round(4) >= 0) or np.any(values[:, -1].round(4) <= 0))) or
+            (values.shape[1] >= WITH_RAYS and (np.any(values[:, WITH_RAYS-2].round(4) >= 0)
+                                               or np.any(values[:, WITH_RAYS-1].round(4) <= 0))) or
+            (values.shape[1] == WITH_MOTION and np.any(values[:, WITH_RAYS] != 1.)) or
             not np.isfinite(values).all() or not np.isfinite(times).all() or np.any(np.diff(times.round(4)) <= 0)):
         raise ValueError("Invalid lip samples or clock")
     return {"mouth": np.column_stack([times, values]).round(4).tolist()}

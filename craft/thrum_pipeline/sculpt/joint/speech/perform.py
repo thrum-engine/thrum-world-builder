@@ -363,6 +363,9 @@ def performance(clip: Path, take: dict, to: Path, before: float = BEFORE, until:
         raise ValueError(f"{clip.name} has different frame counts for the face and the lips")
     if basis is not None and measurements is not None:
         measurements = aperture.on_actor(measurements, *basis)
+        if measurements.shape[1] == aperture.WITH_RAYS:
+            from .lip_motion import relative
+            measurements = relative(measurements, data, scale, REST)
     mouth = aperture.pack(measurements[mine], at) if measurements is not None else {}
     if tongue is not None:
         from . import lingual

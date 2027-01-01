@@ -74,7 +74,7 @@ def check_recordings(book: dict, folder: Path, stage: Path | None = None) -> Non
         if n < 1 or samples < 1 or source.stat().st_size != 2 * (n + 3) * samples:
             raise ValueError(f"Incomplete face track {source.name} for {folder.name}")
         if "mouth" in row:
-            from .aperture import COLUMNS, WITH_CONTACT, WITH_RAYS, WIDTHS
+            from .aperture import COLUMNS, WITH_CONTACT, WITH_MOTION, WITH_RAYS, WIDTHS
 
             rows = row["mouth"]
             if not isinstance(rows, list) or len(rows) < 2:
@@ -86,7 +86,8 @@ def check_recordings(book: dict, folder: Path, stage: Path | None = None) -> Non
                 if (not isinstance(sample, list) or len(sample) != width or width-1 not in WIDTHS
                         or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in sample)
                         or sample[0] <= before or any(not 0 <= sample[i] <= 1 for i in confidence)
-                        or (width-1 == WITH_RAYS and not sample[-2] < 0 < sample[-1])
+                        or (width-1 >= WITH_RAYS and not sample[WITH_RAYS-1] < 0 < sample[WITH_RAYS])
+                        or (width-1 == WITH_MOTION and sample[WITH_RAYS+1] != 1.)
                         or min(sample[10:43]) < 0):
                     raise ValueError(f"Invalid lip track in {source.name}")
                 before = sample[0]
