@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Skin</title>
+<link rel="icon" href="/mark.svg">
+<style>
+  :root{color-scheme:dark;--ink:#efece6;--dim:#a8a299;--line:#3b3935;--panel:#201f1dee;--key:#2c2a27;--on:#e0ab82;--was:#9fb4c9}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#1d1c1b;color:var(--ink);font:14px/1.4 ui-sans-serif,system-ui,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;outline:none}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer;background:var(--key);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:3px 10px}
+  button:hover{border-color:var(--dim)}
+  button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#1f150e}
+  :focus-visible{outline:2px solid var(--on);outline-offset:2px}
+  [hidden]{display:none!important}
+  #who{position:fixed;left:16px;top:14px;display:flex;gap:4px;z-index:2}
+  #who button{background:none;border:0;color:var(--dim);font-size:17px;padding:4px 10px}
+  #who button[aria-pressed=true]{color:var(--ink);font-weight:600}
+  #panel{position:fixed;top:14px;right:16px;bottom:14px;width:324px;overflow:auto;padding:2px 16px 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;z-index:3;scrollbar-width:thin}
+  section{border-top:1px solid var(--line);padding:11px 0 13px}
+  section:first-of-type{border:0}
+  h2{font-size:13px;font-weight:600;margin:0 0 7px}
+  .row{display:flex;flex-wrap:wrap;gap:5px}.row button{flex:1 1 auto}
+  .line{display:grid;grid-template-columns:104px 1fr;align-items:center;gap:10px;min-height:30px;color:var(--dim)}
+  .line.one{grid-template-columns:1fr auto}
+  input[type=range]{width:100%;accent-color:var(--on);margin:0}
+  .note{margin:7px 0 0;color:var(--dim);font-size:13px}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+  th{font-weight:400;color:var(--dim);text-align:right;padding:2px 0 2px 8px}td{text-align:right;padding:2px 0 2px 8px}
+  :is(th,td):first-child{text-align:left;padding-left:0}
+  #chart text{fill:var(--dim);font-size:11px}#chart .n{fill:var(--ink)}
+  .side{position:fixed;top:60px;z-index:2;color:var(--ink);font-size:13px;padding:3px 9px;background:#0007;border-radius:6px;pointer-events:none}
+  #divide{position:fixed;top:0;bottom:0;width:22px;margin-left:-11px;cursor:ew-resize;z-index:2;touch-action:none}
+  #divide::before{content:'';position:absolute;left:10px;top:0;bottom:0;width:2px;background:#fffb}
+  #divide::after{content:'';position:absolute;left:3px;top:50%;width:16px;height:34px;margin-top:-17px;border-radius:8px;background:#fff;box-shadow:0 1px 5px #0008}
+  #say{position:fixed;inset:46% 340px auto 0;text-align:center;margin:0}
+  body.plain :is(#panel,#who){display:none}
+  @media(max-width:760px){#panel{top:auto;left:0;right:0;bottom:0;width:auto;height:44dvh;border-radius:14px 14px 0 0}#say{right:0}}
+</style>
+</head>
+<body>
+<canvas tabindex="0" aria-label="The character. Drag to turn, scroll to come closer."></canvas>
+<nav id="who" aria-label="Character"></nav>
+<div id="was" class="side" hidden>Before</div><div id="now" class="side" hidden>Now</div>
+<div id="divide" role="separator" aria-label="Drag to compare" tabindex="0" hidden></div>
+<aside id="panel" aria-label="Settings"></aside>
+<p id="say" role="status">Loading</p>
+<script type="module" src="./skin/page.js"></script>
+</body>
+</html>

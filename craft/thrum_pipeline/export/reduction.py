@@ -169,6 +169,74 @@ def reduced(
     return result
 
 
+def sparse_twists(
+    points: np.ndarray,
+    weights: np.ndarray,
+    pivot: np.ndarray,
+    parent: np.ndarray,
+    twists: dict[int, tuple[np.ndarray, float]],
+    budget: int = 4,
+    radius: float = 0.01,
+) -> np.ndarray:
+    """Keep the motion of the full skin when a viewer accepts only four weights.
+
+    Rotating a joint moves each descendant by the joint's lever at this point.
+    A twist helper follows the parent's swing but only part of its axial turn.
+    Treating it as an independent joint, or just keeping the largest weights,
+    can discard the nearby torso in favour of two almost identical arm bones.
+
+    Minimise the sum of squared displacement errors for infinitesimal rotations
+    about three orthogonal axes at each joint, plus the same regularisation as
+    reduced(). The fit needs only the bind pose, never an animation.
+    """
+    x, w, p = (np.asarray(a, dtype=float) for a in (points, weights, pivot))
+    n = len(parent)
+    if (p.shape != (n, 3) or x.shape != (len(w), 3) or w.shape != (len(x), n)
+            or not 1 <= budget <= n or radius <= 0):
+        raise ValueError("Invalid bind dimensions or budget")
+    if (not all(np.isfinite(a).all() for a in (x, p, w)) or np.any(w < 0)
+            or not np.allclose(w.sum(1), 1.0)):
+        raise ValueError("Expected finite geometry and convex skin weights")
+    swing = hierarchy(parent).T
+    roll = swing.copy()
+    axes = np.zeros_like(p)
+    for helper, (axis, extra) in twists.items():
+        joint = int(parent[helper])
+        if joint < 0 or not np.isclose(np.linalg.norm(axis), 1) or not np.isfinite(extra):
+            raise ValueError("Invalid twist helper")
+        if np.any(axes[joint]) and not np.allclose(axes[joint], axis):
+            raise ValueError("Inconsistent twist axis along a limb")
+        axes[joint] = axis
+        roll[:, joint] += extra * swing[:, helper]
+    # Helpers have no independent rotations of their own.
+    swing[:, list(twists)] = 0
+    roll[:, list(twists)] = 0
+    out = w.copy()
+    count = (w > 0).sum(1)
+    for k in np.unique(count[count > budget]):
+        rows = np.flatnonzero(count == k)
+        for start in range(0, len(rows), 1024):
+            i = rows[start:start + 1024]
+            cols = np.nonzero(w[i])[1].reshape(len(i), k)
+            r = x[i, None, :] - p
+            rr = (r * r).sum(-1)
+            axial = np.maximum(0, rr - np.einsum("ijk,jk->ij", r, axes)**2)
+            # The three squared levers sum to twice the squared distance.
+            q = np.zeros((len(i), k, k))
+            for h, span in ((swing, 2 * rr - axial), (roll, axial)):
+                a = h[cols]
+                # Common ancestors cancel on the simplex.
+                a -= a[:, :1].copy()
+                q += (a * span[:, None]) @ a.transpose(0, 2, 1)
+            q += radius**2 * np.eye(k)
+            mu = w[i[:, None], cols]
+            keep, value = reduce_batch(q, np.einsum("ijk,ik->ij", q, mu), cols, budget)
+            row, col = np.where(value > 0)
+            out[i] = 0
+            out[i[row], keep[row, col]] = value[row, col]
+    return out
+
+
 def inverse_error(
     error: np.ndarray,
     weights: np.ndarray,

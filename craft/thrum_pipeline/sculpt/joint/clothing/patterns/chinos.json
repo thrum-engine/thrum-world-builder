@@ -1,0 +1,95 @@
+{
+ "name": "chinos",
+ "title": "Tailored shorts",
+ "about": "High-waisted shorts of cotton twill: a shaped waistband on the natural waist, a dart in each front and two in each back, legs that hang straight down from the hip. All lengths in millimetres; names without a definition are tape measurements of the body. `design` is what a tailor would write beside them: `ease_waist`, `ease_hip` and `ease_leg` are how much wider they are cut than their wearer all the way round, `snug` how much shorter the waistband is than the waist it goes round.",
+ "layer": 1,
+ "design": {
+  "ease_waist": 12,
+  "ease_hip": 44,
+  "ease_leg": 165,
+  "snug": 0.05,
+  "band": 35,
+  "inseam": 0.32,
+  "room": 4,
+  "front_dart": 0.40,
+  "back_darts": 0.46,
+  "front_slant": 6,
+  "back_slant": 0.030,
+  "lift": 0.026,
+  "dip": 12,
+  "leg_in": -0.02
+ },
+ "shorthand": {
+  "mix": ["a", "b", "t", "a * (1 - t) + b * t"],
+  "around": ["y", "skin_f(y) + skin_b(y)"]
+ },
+ "let": [
+  ["top_y", "waist_y - band / 2"],
+  ["high_y", "mix(top_y, hip_y, 0.42)"],
+  ["seat_y", "mix(top_y, hip_y, 0.70)"],
+  ["f_top", "(fore(top_y) + ease_waist / 2) / 2"],
+  ["b_top", "(around(top_y) - fore(top_y) + ease_waist / 2) / 2"],
+  ["f_high", "(fore(high_y) + ease_hip * 0.3) / 2"],
+  ["b_high", "(around(high_y) - fore(high_y) + ease_hip * 0.5) / 2"],
+  ["f_seat", "(fore(seat_y) + ease_hip * 0.4) / 2"],
+  ["b_seat", "(around(seat_y) - fore(seat_y) + ease_hip * 0.6) / 2"],
+  ["f_hip", "(hip_front + ease_hip * 0.4) / 2"],
+  ["b_hip", "(hip - hip_front + ease_hip * 0.6) / 2"],
+  ["dart_f", "max(4, front_dart * (f_high - f_top))"],
+  ["dart_b", "max(4, back_darts / 2 * (b_high - b_top))"],
+  ["slant", "hip * back_slant"],
+  ["up", "hip * lift"],
+  ["high", "top_y - high_y"],
+  ["to_hip", "top_y - hip_y"],
+  ["low_c", "to_hip * 0.70"],
+  ["slant_h", "slant * (low_c - high) / (low_c + up)"],
+  ["slant_f", "front_slant * (low_c - high) / low_c"],
+  ["rise", "top_y - crotch_y + 14"],
+  ["drop", "rise + thigh_length * inseam"],
+  ["leg", "thigh + ease_leg"],
+  ["belt", "around(waist_y) * (1 - snug)"],
+  ["belt_f", "belt * waist_front / waist / 2"],
+  ["belt_b", "belt / 2 - belt_f"],
+  ["fork", {"match": ["front_l.rise_top + front_l.rise + back_l.rise_top + back_l.rise", "seat - 2 * (waist_y - top_y) + room"], "between": [20, 420]}]
+ ],
+ "panels": {
+  "front_l": {
+   "fabric": "chino", "place": {"how": "leg", "bone": "LeftUpLeg", "side": "front", "y": "top_y"}, "rests": "leg_l",
+   "points": {"top_c": ["front_slant", "-dip"], "low_c": [0, "-low_c"], "fork": ["-fork * 0.3", "-rise"], "hem_i": ["f_hip * (1 - leg_in) - leg * 0.45", "-drop"], "hem_s": ["f_hip * (1 - leg_in)", "-drop"], "hip_s": ["f_hip", "-to_hip"], "seat_s": ["f_seat", "-top_y + seat_y"], "high_s": ["f_high + slant_f", "-high"],
+              "top_s": ["front_slant + f_top + dart_f", 3], "d2": ["front_slant + f_top * 0.5 + dart_f", "-dip * 0.35"], "d": ["front_slant + f_top * 0.5 + dart_f / 2 + 3", "-high * 0.85"], "d1": ["front_slant + f_top * 0.5", "-dip * 0.42"]},
+   "edges": [["top_c", "low_c", "rise_top"], ["low_c", "fork", "rise", [["0 - fork * 0.005", "-low_c - (rise - low_c) * 0.60"], ["-fork * 0.12", "-rise + 3"]]], ["fork", "hem_i", "inseam"], ["hem_i", "hem_s", "hem"],
+             ["hem_s", "hip_s", "side_low", "smooth"], ["hip_s", "seat_s", "side_hip", "smooth"], ["seat_s", "high_s", "side_mid", "smooth"], ["high_s", "top_s", "side_top", "smooth"],
+             ["top_s", "d2", "top2"], ["d2", "d", "dart_a"], ["d", "d1", "dart_b"], ["d1", "top_c", "top1"]]
+  },
+  "front_r": {"mirror": "front_l", "place": {"how": "leg", "bone": "RightUpLeg", "side": "front", "y": "top_y"}, "rests": "leg_r"},
+  "back_r": {
+   "fabric": "chino", "place": {"how": "leg", "bone": "RightUpLeg", "side": "back", "y": "top_y"}, "rests": "leg_r",
+   "points": {"top_c": ["slant", "up"], "low_c": [0, "-low_c"], "fork": ["-fork * 0.7", "-rise - 18"], "hem_i": ["b_hip * (1 - leg_in) - leg * 0.55", "-drop"], "hem_s": ["b_hip * (1 - leg_in)", "-drop"], "hip_s": ["b_hip", "-to_hip"], "seat_s": ["b_seat", "-top_y + seat_y"], "high_s": ["b_high + slant_h", "-high"],
+              "top_s": ["slant + b_top + dart_b * 2", 3], "d4": ["slant + b_top * 0.70 + dart_b * 2", "mix(up, 3, 0.70)"], "e": ["slant + b_top * 0.70 + dart_b * 1.5 + 6", "-high * 0.95"], "d3": ["slant + b_top * 0.70 + dart_b", "mix(up, 3, 0.66)"],
+              "d2": ["slant + b_top * 0.36 + dart_b", "mix(up, 3, 0.40)"], "d": ["slant + b_top * 0.36 + dart_b * 0.5 + 2", "-high * 1.08"], "d1": ["slant + b_top * 0.36", "mix(up, 3, 0.36)"]},
+   "edges": [["top_c", "low_c", "rise_top"], ["low_c", "fork", "rise", [["0 - slant * (rise - low_c) / (low_c + up) * 0.6", "-low_c - (rise - low_c) * 0.60"], ["-fork * 0.30", "-rise - 14"]]], ["fork", "hem_i", "inseam"], ["hem_i", "hem_s", "hem"],
+             ["hem_s", "hip_s", "side_low", "smooth"], ["hip_s", "seat_s", "side_hip", "smooth"], ["seat_s", "high_s", "side_mid", "smooth"], ["high_s", "top_s", "side_top", "smooth"],
+             ["top_s", "d4", "top3"], ["d4", "e", "dart_c"], ["e", "d3", "dart_d"], ["d3", "d2", "top2"], ["d2", "d", "dart_a"], ["d", "d1", "dart_b"], ["d1", "top_c", "top1"]]
+  },
+  "back_l": {"mirror": "back_r", "place": {"how": "leg", "bone": "LeftUpLeg", "side": "back", "y": "top_y"}, "rests": "leg_l"},
+  "waistband": {
+   "fabric": "waistband", "place": {"how": "ring", "y": "top_y", "tilt": 0.0}, "rests": "trunk",
+   "points": {"b0": ["-belt / 2", 0], "b1": ["-belt / 2 + belt_b * 0.36", 0], "b2": ["-belt / 2 + belt_b * 0.70", 0], "b3": ["-belt_f", 0], "b4": ["-belt_f * 0.5", 0], "b5": [0, 0],
+              "b6": ["belt_f * 0.5", 0], "b7": ["belt_f", 0], "b8": ["belt / 2 - belt_b * 0.70", 0], "b9": ["belt / 2 - belt_b * 0.36", 0], "b10": ["belt / 2", 0], "t1": ["belt / 2", "band"], "t0": ["-belt / 2", "band"]},
+   "edges": [["b0", "b1", "back_r1"], ["b1", "b2", "back_r2"], ["b2", "b3", "back_r3"], ["b3", "b4", "front_r2"], ["b4", "b5", "front_r1"],
+             ["b5", "b6", "front_l1"], ["b6", "b7", "front_l2"], ["b7", "b8", "back_l3"], ["b8", "b9", "back_l2"], ["b9", "b10", "back_l1"], ["b10", "t1", "end"], ["t1", "t0", "top"], ["t0", "b0", "start"]]
+  }
+ },
+ "seams": [
+  ["front_l.dart_a", "front_l.dart_b"], ["front_r.dart_a", "front_r.dart_b"],
+  ["back_l.dart_a", "back_l.dart_b"], ["back_l.dart_c", "back_l.dart_d"], ["back_r.dart_a", "back_r.dart_b"], ["back_r.dart_c", "back_r.dart_d"],
+  ["front_l.rise_top", "front_r.rise_top"], ["back_l.rise_top", "back_r.rise_top"], ["front_l.rise", "front_r.rise"], ["back_l.rise", "back_r.rise"],
+  ["front_l.inseam", "back_l.inseam"], ["front_r.inseam", "back_r.inseam"],
+  ["front_l.side_low", "back_l.side_low"], ["front_l.side_hip", "back_l.side_hip"], ["front_l.side_mid", "back_l.side_mid"], ["front_l.side_top", "back_l.side_top"],
+  ["front_r.side_low", "back_r.side_low"], ["front_r.side_hip", "back_r.side_hip"], ["front_r.side_mid", "back_r.side_mid"], ["front_r.side_top", "back_r.side_top"],
+  ["waistband.back_r1", "back_r.top1"], ["waistband.back_r2", "back_r.top2"], ["waistband.back_r3", "back_r.top3"], ["waistband.front_r2", "front_r.top2"], ["waistband.front_r1", "front_r.top1"],
+  ["waistband.front_l1", "front_l.top1"], ["waistband.front_l2", "front_l.top2"], ["waistband.back_l3", "back_l.top3"], ["waistband.back_l2", "back_l.top2"], ["waistband.back_l1", "back_l.top1"],
+  ["waistband.end", "waistband.start"]
+ ],
+ "hems": {"front_l.hem": 30, "front_r.hem": 30, "back_l.hem": 30, "back_r.hem": 30}
+}

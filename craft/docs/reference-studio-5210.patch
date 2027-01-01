@@ -1,0 +1,20 @@
+diff --git a/craft/thrum_pipeline/playground/__main__.py b/craft/thrum_pipeline/playground/__main__.py
+--- a/craft/thrum_pipeline/playground/__main__.py
++++ b/craft/thrum_pipeline/playground/__main__.py
+@@ -13,6 +13,16 @@ def main() -> None:
+     ap.add_argument("--reload", action="store_true", default=True, help="Enable auto-reload for development (default: on)")
+     ap.add_argument("--no-reload", action="store_false", dest="reload", help="Disable auto-reload")
++    ap.add_argument("--references", metavar="WORKSPACE", help="Enable offline world and kit briefs without reload")
++    ap.add_argument("--reference-game", metavar="GAME", help="Allow exports to this game's world/refs/")
+     args = ap.parse_args()
++    if args.reference_game and not args.references:
++        ap.error("--reference-game requires --references")
++    if args.references:
++        if args.host != "127.0.0.1":
++            ap.error("Reference Studio requires 127.0.0.1")
++        from thrum_pipeline.reference_studio import launch
++        launch(args.references, args.reference_game, args.port)
++        return
+     print(f"Thrum Character Playground -> http://{args.host}:{args.port} (hot reload {'on' if args.reload else 'off'})", flush=True)
+     uvicorn.run(
+         "thrum_pipeline.playground.server:app",

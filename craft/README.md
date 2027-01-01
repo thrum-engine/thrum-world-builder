@@ -169,6 +169,12 @@ Open [Mara's ear camera](http://127.0.0.1:5189/?c=mara&shot=LeftEar&hair=1&roots
 
 With the character and study already available, run `python thrum.py hair mara --render` offline to rebuild just the groom. Use `python thrum.py hair mara --variants` for the other local styles and `python thrum.py hair mara --verify` to check the saved assets. With the viewer running, `python thrum.py hair-review mara` compares the actual groom with the portrait and registered views. Review the most divergent views before signing off.
 
+## Mechanical parts and scenery
+
+[Fabrication](docs/fabrication.md) makes indexed GLBs from short Python recipes. Combine turned metal parts,
+hoses and plates, lay a surface along surveyed edges, or build a static group from published Grove foliage.
+Measure reference meshes and compare silhouettes, then export articulated parts, animated lights and packed Blender scenes.
+
 ## What's in the project
 
 | Location | Contents |

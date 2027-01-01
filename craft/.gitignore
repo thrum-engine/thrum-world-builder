@@ -18,6 +18,8 @@ exports/*.zip
 /sources/
 /exports/
 /web/public/characters/
+/web/public/actors/
+/web/public/lab/
 /proof/**/*
 !/proof/**/
 !/proof/**/*.md

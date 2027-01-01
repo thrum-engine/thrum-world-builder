@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beside the photograph</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;background:#191816;color:#eee6da;font:15px/1.45 system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:14px 18px}
+  h1{font-size:17px;margin:0 8px 0 0;font-weight:600}
+  label{display:flex;gap:8px;align-items:center}
+  select,input,button{font:inherit;color:inherit;background:#2b2926;border:1px solid #4a4640;border-radius:8px;padding:6px 10px}
+  input[type=range]{padding:0;width:130px;accent-color:#d9ab84}
+  main{display:flex;flex-wrap:wrap;gap:10px;padding:0 18px 12px}
+  figure{margin:0}
+  figure>*:first-child{display:block;border-radius:8px;background:#000}
+  figcaption{padding:6px 2px;color:#b9afa1}
+  #say{padding:0 18px 18px;white-space:pre-wrap;color:#b9afa1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Beside the photograph</h1>
+  <label>Person <select id="who"></select></label>
+  <label>Photograph <select id="photo"></select></label>
+  <label>Light <select id="place"></select></label>
+  <label>From <input id="angle" type="range" min="-180" max="180" step="1"></label>
+  <label>Height <input id="height" type="range" min="-10" max="80" step="1"></label>
+</header>
+<main>
+  <figure><img id="real" alt="The photograph"><figcaption>MiniMax photograph</figcaption></figure>
+  <figure><canvas></canvas><figcaption>Our character, same camera</figcaption></figure>
+</main>
+<div id="say" role="status">Loading</div>
+<script type="module" src="./beside.js"></script>
+</body>
+</html>

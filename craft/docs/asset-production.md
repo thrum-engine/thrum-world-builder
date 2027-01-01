@@ -1,5 +1,7 @@
 # Building assets · resume here
 
+For a playable timber landing, a furnished storm shelter, a two-storey chandlery, sealed merchant streets, a clock tower or market and mooring pieces, use the [procedural waterside families](waterside.md). They reuse the building masters, inspectors and exporters described here. Use [room inspection and placement](waterside.md#furnish-and-check-a-room) to seat fittings on walls and desks and check the route through a door. The notes below cover the earlier English shop-house design workflow.
+
 Paused 27 December 2026. **Working candidate, design fidelity still open.** The goal is a repeatable path from one concept to an editable master, portable models and a playable Thrum package. The agent chooses what needs evidence and judges the result. Scripts own the repeatable work. The current supported family is attached English shop houses with two or three bays and three or four storeys. Keep the people pipeline independent.
 
 Read [vision](../vision.md), [building creation](../../skills/thrum-building-build/SKILL.md) and [building review](../../skills/thrum-building-review/SKILL.md). The latest entry point is [thrum.py](../thrum.py) `asset`. The earlier [building](buildings.md), [street](streets.md), [street photography](street-photos.md), [transfer studies](street-studies.md) and [quarter](quarters.md) tools remain available for other scales.

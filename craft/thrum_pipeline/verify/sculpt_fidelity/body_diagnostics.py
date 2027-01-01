@@ -1043,6 +1043,8 @@ def audit_360_surface_damage(
     max_front_patch_deg: float = 6.5,
     max_other_patch_deg: float = 11.5,
     max_rim_sawtooth_pct: float = 4.0,
+    max_false_crease_span_mm: float = 55.0,
+    max_foldover_cluster_tris: int = 8,
 ) -> dict[str, Any]:
     """360-degree surface damage, smooth-tilt worst-patch, rim-sawtooth, and crater detector.
 
@@ -1076,6 +1078,18 @@ def audit_360_surface_damage(
     v1_bl = gnm_yup_to_blender_zup_np(np.asarray(g1.vertices, dtype=np.float64))
     faces = np.asarray(g1.faces, dtype=np.int32)
     vn1 = compute_vertex_normals(v1_bl, faces)
+
+    # Precompute 3D folded-triangle centroids (adjacent faces folding > 105 deg across a shared edge).
+    # Catches overhang volcano rims / inverted creases that back-face-culling rasterizers hide!
+    fn1_w = unit_vectors(np.cross(v1_bl[faces[:, 1]] - v1_bl[faces[:, 0]], v1_bl[faces[:, 2]] - v1_bl[faces[:, 0]]))
+    adj_f = g1.face_adjacency
+    fold_centroids_bl = np.zeros((0, 3), dtype=np.float64)
+    if len(adj_f) > 0:
+        adj_dots = np.clip(np.sum(fn1_w[adj_f[:, 0]] * fn1_w[adj_f[:, 1]], axis=1), -1.0, 1.0)
+        fold_edges = np.rad2deg(np.arccos(adj_dots)) > 105.0
+        if np.any(fold_edges):
+            fold_fids = np.unique(adj_f[fold_edges].ravel())
+            fold_centroids_bl = v1_bl[faces[fold_fids]].mean(axis=1)
 
     # Composite visible clay parts (`Body` + rigid `EyeLeft`/`EyeRight`/`LidMargin*`) for 2D rendering
     vis_names = {"Body", "EyeLeft", "EyeRight", "LidMarginLeft", "LidMarginRight"}
@@ -1209,7 +1223,7 @@ def audit_360_surface_damage(
         n_rgb = cv2.resize(np.asarray(Image.open(nrm_p).convert("RGB"), dtype=np.uint8), (w, h), interpolation=cv2.INTER_AREA)
         n_ref, signs, _ = auto_orient_normal_map(decode_normal_map(n_rgb, blur_sigma=0.25), v1_ren, f1_ren, cam, mask)
 
-        tb, _ = rasterize_triangle_id_and_depth(v1_ren, f1_ren, cam)
+        tb, z_ren = rasterize_triangle_id_and_depth(v1_ren, f1_ren, cam)
         hit = tb >= 0
         sn = np.zeros((h, w, 3), dtype=np.float32)
         ys, xs = np.nonzero(hit)
@@ -1227,6 +1241,29 @@ def audit_360_surface_damage(
         if int(interior.sum()) < 200:
             continue
 
+        ppm = float(cam.px_per_m_ortho) if cam.camera_mode == "ortho" else float(w) / 1.4
+        mm_per_px_g = 1000.0 / max(10.0, ppm)
+        z_ok = hit & np.isfinite(z_ren)
+        dz_mm = np.zeros((h, w), dtype=np.float32)
+        dx_ok = z_ok[:, 1:] & z_ok[:, :-1]
+        if np.any(dx_ok):
+            dz_x = np.where(dx_ok, np.abs(z_ren[:, 1:] - z_ren[:, :-1]) * 1000.0, 0.0).astype(np.float32)
+            np.maximum(dz_mm[:, :-1], dz_x, out=dz_mm[:, :-1])
+            np.maximum(dz_mm[:, 1:], dz_x, out=dz_mm[:, 1:])
+        dy_ok = z_ok[1:, :] & z_ok[:-1, :]
+        if np.any(dy_ok):
+            dz_y = np.where(dy_ok, np.abs(z_ren[1:, :] - z_ren[:-1, :]) * 1000.0, 0.0).astype(np.float32)
+            np.maximum(dz_mm[:-1, :], dz_y, out=dz_mm[:-1, :])
+            np.maximum(dz_mm[1:, :], dz_y, out=dz_mm[1:, :])
+        # Only mask genuine >18mm 3D self-occlusion overhangs (thumb-over-palm 52mm, chin-over-neck 45mm),
+        # NEVER 5-14mm false solver step ridges / creases on smooth limbs!
+        occ_band = cv2.dilate(
+            (hit & (dz_mm > max(18.0, 14.0 * mm_per_px_g))).astype(np.uint8),
+            np.ones((5, 5), np.uint8),
+            iterations=1,
+        ) > 0
+        interior_no_occ = interior & ~occ_band
+
         def _grad_mag(arr: np.ndarray) -> np.ndarray:
             gx = cv2.Sobel(arr, cv2.CV_32F, 1, 0, ksize=3) * 0.25
             gy = cv2.Sobel(arr, cv2.CV_32F, 0, 1, ksize=3) * 0.25
@@ -1235,7 +1272,7 @@ def audit_360_surface_damage(
         n_ref_f = n_ref.astype(np.float32)
         g_sc = _grad_mag(sn)
         g_rf = _grad_mag(n_ref_f)
-        g_excess = np.where(interior, np.maximum(0.0, g_sc - 1.35 * g_rf - 0.08), 0.0)
+        g_excess = np.where(interior_no_occ, np.maximum(0.0, g_sc - 1.35 * g_rf - 0.08), 0.0)
         ang_err_all = np.where(
             both,
             np.rad2deg(np.arccos(np.clip(np.sum(sn * n_ref_f, axis=-1), -1.0, 1.0))),
@@ -1243,27 +1280,28 @@ def audit_360_surface_damage(
         ).astype(np.float32)
         ang_err = np.where(interior, ang_err_all, 0.0)
 
-        # (A) High-frequency interior gouge / crater mask
-        dmg_mask = interior & ((g_excess > 0.12) | ((g_excess > 0.065) & (ang_err > 22.0)))
+        # (A) High-frequency interior gouge / crater mask (excluding true 3D occlusion overhangs)
+        dmg_mask = interior_no_occ & ((g_excess > 0.12) | ((g_excess > 0.065) & (ang_err > 22.0)))
         gouge_pct = float(dmg_mask[interior].mean() * 100.0)
         p95_err = float(np.percentile(ang_err[interior], 95))
         med_err = float(np.median(ang_err[interior]))
 
-        ppm = float(cam.px_per_m_ortho) if cam.camera_mode == "ortho" else float(w) / 1.4
         px_area_mm2 = (1000.0 / max(10.0, ppm)) ** 2
         ym, xm = np.nonzero(mask)
         y0m, y1m = int(ym.min()), int(ym.max())
         hm = max(1, y1m - y0m)
 
         # (B) Spatially blind sliding-window 25mm x 25mm worst-patch normal error scan (ZERO hardcoded boxes!)
+        # Uses `interior_no_occ` (same 3D occlusion-jump exclusion as `dmg_mask`) so genuine depth
+        # overhangs (thumb over palm, chin over neck) don't masquerade as smooth-surface tilt errors.
         patch_px = max(7, int(round(0.025 * ppm)))
         if patch_px % 2 == 0:
             patch_px += 1
         k_area = float(patch_px * patch_px)
-        int_f = interior.astype(np.float32)
+        int_f = interior_no_occ.astype(np.float32)
         cov = cv2.boxFilter(int_f, cv2.CV_32F, (patch_px, patch_px), normalize=True, borderType=cv2.BORDER_CONSTANT)
         err_sum = cv2.boxFilter(ang_err * int_f, cv2.CV_32F, (patch_px, patch_px), normalize=True, borderType=cv2.BORDER_CONSTANT)
-        patch_valid = interior & (cov >= 0.55)
+        patch_valid = interior_no_occ & (cov >= 0.55)
         patch_mean = np.where(patch_valid, err_sum / np.maximum(cov, 1e-4), 0.0).astype(np.float32)
         worst_patch_deg = float(patch_mean.max()) if np.any(patch_valid) else 0.0
         is_primary_front = vname.lower() in {"front", "front_0", "step_0_front"}
@@ -1409,11 +1447,112 @@ def audit_360_surface_damage(
                 "severity": round(wp0["area_px"] * px_area_mm2 * 60.0, 1),
             })
 
+        # (E) Coherent false-crease / ridge ribbon detector (`||hp(sn - n_ref)||` at 5.5mm scale).
+        # Uses vector residual (so opposing-sign grooves on curved limbs NEVER cancel against
+        # cylinder curvature!) and `inner_2 & ~occ_band` (so ridges near limb rims are caught!).
+        def _blur_in_mask_3(arr3: np.ndarray, m_b: np.ndarray, sigma: float) -> np.ndarray:
+            mf_b = m_b.astype(np.float32)
+            den_b = np.maximum(1e-4, cv2.GaussianBlur(mf_b, (0, 0), sigma))
+            out_b = np.zeros_like(arr3, dtype=np.float32)
+            for c_i in range(3):
+                out_b[..., c_i] = cv2.GaussianBlur(arr3[..., c_i] * mf_b, (0, 0), sigma) / den_b
+            return out_b
+
+        sig_crease = max(2.2, 5.5 / max(0.1, mm_per_px_g))
+        diff_n = np.where(both[..., None], sn - n_ref_f, 0.0).astype(np.float32)
+        hp_diff_n = diff_n - _blur_in_mask_3(diff_n, both, sig_crease)
+        crease_valid = inner_2 & ~occ_band
+        hp_res_deg = np.where(crease_valid, np.rad2deg(np.linalg.norm(hp_diff_n, axis=-1)), 0.0).astype(np.float32)
+        # Require both high-pass vector residual > 8.5 deg AND pixel normal error > 6.5 deg
+        crease_mask = crease_valid & (hp_res_deg > 8.5) & (ang_err_all > 6.5)
+        false_crease_max_span_mm = 0.0
+        best_crease: dict[str, Any] | None = None
+        if int(crease_mask.sum()) >= 16:
+            c_cc, c_lbl, c_st, c_cnt = cv2.connectedComponentsWithStats(crease_mask.astype(np.uint8), connectivity=8)
+            for cid in range(1, c_cc):
+                c_area = int(c_st[cid, cv2.CC_STAT_AREA])
+                if c_area < 16:
+                    continue
+                cy_c, cx_c = np.nonzero(c_lbl == cid)
+                span_mm = float(np.hypot(int(cx_c.max()) - int(cx_c.min()), int(cy_c.max()) - int(cy_c.min())) * mm_per_px_g)
+                mean_hp = float(hp_res_deg[c_lbl == cid].mean())
+                if span_mm > false_crease_max_span_mm:
+                    false_crease_max_span_mm = span_mm
+                if span_mm >= 28.0:
+                    cy_m, cx_m = float(c_cnt[cid][1]), float(c_cnt[cid][0])
+                    cand_c = {
+                        "view_name": vname,
+                        "kind": "false_crease_ridge",
+                        "zone": _zone_label(cy_m, y0m, hm),
+                        "cx": int(round(cx_m)),
+                        "cy": int(round(cy_m)),
+                        "area_px": c_area,
+                        "area_mm2": round(c_area * px_area_mm2, 1),
+                        "span_mm": round(span_mm, 1),
+                        "peak_excess_grad": round(mean_hp / 57.3, 3),
+                        "peak_err_deg": round(float(ang_err_all[c_lbl == cid].max()), 1),
+                        "patch_mean_deg": round(mean_hp, 2),
+                        "severity": round(span_mm * mean_hp * 12.0, 1),
+                    }
+                    all_hotspots.append(cand_c)
+                    if best_crease is None or cand_c["severity"] > best_crease["severity"]:
+                        best_crease = cand_c
+        crease_flag = false_crease_max_span_mm > float(max_false_crease_span_mm)
+
+        # (F) 3D visible mesh-foldover cluster check (catches volcano rims, eye-corner pinches & folds!)
+        foldover_visible_tris = 0
+        foldover_max_cluster_tris = 0
+        face_foldover_max_cluster_tris = 0
+        if len(fold_centroids_bl) > 0:
+            fuv, fzc = cam.project(fold_centroids_bl)
+            fu = np.clip(np.rint(fuv[:, 0]).astype(np.int32), 0, w - 1)
+            fv = np.clip(np.rint(fuv[:, 1]).astype(np.int32), 0, h - 1)
+            f_in = (fuv[:, 0] >= 0) & (fuv[:, 0] < w) & (fuv[:, 1] >= 0) & (fuv[:, 1] < h)
+            zb_f = z_ren[fv, fu]
+            vis_f = f_in & mask[fv, fu] & np.isfinite(zb_f) & (np.abs(fzc - zb_f) < 0.012)
+            foldover_visible_tris = int(vis_f.sum())
+            if foldover_visible_tris >= 2:
+                f_grid = np.zeros((h, w), dtype=np.uint8)
+                f_cnt_map = np.zeros((h, w), dtype=np.int32)
+                np.add.at(f_cnt_map, (fv[vis_f], fu[vis_f]), 1)
+                f_grid[f_cnt_map > 0] = 1
+                k_dil = max(5, int(round(10.0 / max(0.1, mm_per_px_g))) | 1)
+                f_dil = cv2.dilate(f_grid, np.ones((k_dil, k_dil), np.uint8), iterations=1)
+                fcc, flbl, _, fcnt = cv2.connectedComponentsWithStats(f_dil, connectivity=8)
+                for cid in range(1, fcc):
+                    c_tris = int(f_cnt_map[flbl == cid].sum())
+                    cy_f, cx_f = float(fcnt[cid][1]), float(fcnt[cid][0])
+                    y_frac_f = (cy_f - float(y0m)) / max(1.0, float(hm))
+                    is_head_zone = y_frac_f <= 0.14
+                    if c_tris > foldover_max_cluster_tris:
+                        foldover_max_cluster_tris = c_tris
+                    if is_head_zone and c_tris > face_foldover_max_cluster_tris:
+                        face_foldover_max_cluster_tris = c_tris
+                    # Strict facial/ocular attention threshold (>= 4 folded tris on head/face!)
+                    if c_tris >= max(6, int(max_foldover_cluster_tris)) or (is_head_zone and c_tris >= 4):
+                        all_hotspots.append({
+                            "view_name": vname,
+                            "kind": "face_mesh_foldover" if is_head_zone else "mesh_foldover",
+                            "zone": _zone_label(cy_f, y0m, hm),
+                            "cx": int(round(cx_f)),
+                            "cy": int(round(cy_f)),
+                            "area_px": c_tris,
+                            "area_mm2": round(c_tris * px_area_mm2, 1),
+                            "fold_tris": c_tris,
+                            "peak_excess_grad": 1.0,
+                            "peak_err_deg": 105.0,
+                            "patch_mean_deg": 90.0,
+                            "severity": round(c_tris * (6000.0 if is_head_zone else 2000.0), 1),
+                        })
+        foldover_flag = (foldover_max_cluster_tris >= int(max_foldover_cluster_tris)) or (
+            face_foldover_max_cluster_tris >= 4
+        )
+
         rim_flag = (rim_sawtooth_pct > max_rim_sawtooth_pct) or (rim_max_cluster_mm >= 15.0)
         view_clusters.sort(key=lambda d: d["severity"], reverse=True)
         largest_mm2 = view_clusters[0]["area_mm2"] if view_clusters else 0.0
         gouge_flag = (gouge_pct > max_view_gouge_pct) or (largest_mm2 > 220.0)
-        v_flag = gouge_flag or patch_flag or rim_flag or web_flag
+        v_flag = gouge_flag or patch_flag or rim_flag or web_flag or crease_flag or foldover_flag
         worst_patch_info = patch_hotspots[0] if patch_hotspots else None
         per_view_damage[vname] = {
             "interior_med_deg": round(med_err, 2),
@@ -1426,6 +1565,10 @@ def audit_360_surface_damage(
             "rim_p90_deg": round(rim_p90_deg, 2),
             "rim_sawtooth_pct": round(rim_sawtooth_pct, 2),
             "rim_max_cluster_mm": round(rim_max_cluster_mm, 1),
+            "false_crease_max_span_mm": round(false_crease_max_span_mm, 1),
+            "foldover_visible_tris": int(foldover_visible_tris),
+            "foldover_max_cluster_tris": int(foldover_max_cluster_tris),
+            "face_foldover_max_cluster_tris": int(face_foldover_max_cluster_tris),
             "webbed_pocket_count": web_rep["pocket_count"],
             "webbed_total_px": web_rep["total_webbed_px"],
             "webbed_largest_px": web_rep["largest_pocket_px"],
@@ -1438,6 +1581,11 @@ def audit_360_surface_damage(
                     (f"gouge={gouge_pct:.2f}% largest={largest_mm2:.0f}mm2", gouge_flag),
                     (f"worst_patch={worst_patch_deg:.2f}deg>{patch_limit_deg:.1f}deg", patch_flag),
                     (f"rim_sawtooth={rim_sawtooth_pct:.2f}% max_run={rim_max_cluster_mm:.1f}mm", rim_flag),
+                    (f"false_crease={false_crease_max_span_mm:.1f}mm>{max_false_crease_span_mm:.0f}mm", crease_flag),
+                    (
+                        f"mesh_foldover={foldover_max_cluster_tris}tris(face={face_foldover_max_cluster_tris})",
+                        foldover_flag,
+                    ),
                     (f"webbed_mask={web_rep['pocket_count']}pockets(max={web_rep['largest_pocket_px']}px)", web_flag),
                 ) if cond
             ],
@@ -1468,6 +1616,7 @@ def audit_360_surface_damage(
             err_vis[both, 0] = np.clip(np.minimum(1.0, t_err[both] * 2.0) * 235 + 20, 0, 255).astype(np.uint8)
             err_vis[both, 1] = np.clip(np.minimum(1.0, (1.0 - t_err[both]) * 2.0) * 215 + 20, 0, 255).astype(np.uint8)
             err_vis[both, 2] = 35
+            err_vis[crease_mask] = [255, 145, 0]
             err_vis[dmg_mask] = [255, 0, 220]
             err_vis[rim_sawtooth_mask] = [0, 245, 255]
             view_cache[vname] = {

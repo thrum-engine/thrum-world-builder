@@ -184,6 +184,23 @@ const glossClayMaterial = new THREE.MeshPhysicalMaterial({
   clearcoatRoughness: 0.22,
 });
 
+// Base underwear is part of the sculpt (thrum_pipeline/sculpt/joint/basewear.py): _basewear is metres inside the nearest hem.
+function showUnderwear(material, shade) {
+  material.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float _basewear;\nvarying float vWorn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = _basewear;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vWorn;\nfloat worn = 0.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        worn = smoothstep(-0.5, 0.5, vWorn / max(fwidth(vWorn), 1e-6)) * step(1e-6, abs(vWorn));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${shade.map((v) => v.toFixed(3)).join(', ')}), worn);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, worn);');
+  };
+}
+showUnderwear(clayMaterial, [0.26, 0.255, 0.245]);
+showUnderwear(glossClayMaterial, [0.17, 0.15, 0.13]);
+
 // Direct GPU On-Sculpt Error Map shader (0°..35° normal angular error + silhouette spill painted onto 3D mesh!)
 const texLoader = new THREE.TextureLoader();
 const dummyWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -488,7 +505,7 @@ async function refreshErrorMapUniforms() {
   if (!m || !spec) return;
   const view = m.views[state.viewIdx];
   if (!view) return;
-  const ch = view.channels || {};
+  const ch = m.wears ? view.channels || {} : {};
 
   errorUniforms.uBaseTarget.value.copy(spec.baseTarget);
   errorUniforms.uRefRight.value.copy(spec.right);
@@ -573,6 +590,7 @@ function loadStepGlbArrays(glbRelPath) {
     return state.stepGlbCache.get(glbRelPath);
   }
   const p = loader.loadAsync(`${BASE_URL}/${state.subjectId}/${glbRelPath}`).then((gltf) => {
+    if (isBare(gltf.scene)) throw new Error(NOT_DRESSED + state.subjectId);
     const meshes = [];
     gltf.scene.traverse((obj) => {
       if (obj.isMesh) {
@@ -1141,11 +1159,20 @@ function getActiveStage() {
   return stages[state.stageIdx] || null;
 }
 
+// Characters are never shown bare. Folders without `wears` hold bare photographs, normals and depth.
+const NOT_DRESSED = 'Published without base underwear. Dress it with: python -m thrum_pipeline.sculpt.joint.cover web/public/sculpt-inspector/';
+
+function isBare(root) {
+  let bare = false;
+  root.traverse((o) => { if (o.isMesh && o.name.startsWith('Body') && !o.geometry.attributes._basewear) bare = true; });
+  return bare;
+}
+
 function updateReferencePane() {
   if (!state.manifest) return;
   const view = state.manifest.views[state.viewIdx];
   if (!view) return;
-  const ch = view.channels || {};
+  const ch = state.manifest.wears ? view.channels || {} : {};
 
   // Pure 2D reference channels only (no mixed sculpt comparison collages here!)
   for (const btn of els.refChannelTabs.querySelectorAll('button')) {
@@ -1291,6 +1318,13 @@ function selectStage(idx) {
 
 function selectView(idx) {
   state.viewIdx = idx;
+  if (state.manifest?.pose_follows_view) {
+    // The sculpt is saved once in the pose of each photograph, so show the one that belongs to this view.
+    const name = state.manifest.views[idx]?.view_name;
+    const own = state.manifest.stages.findIndex((s) => s.focus_view === name && s.key === name);
+    const now = state.manifest.stages[state.stageIdx];
+    if (own >= 0 && own !== state.stageIdx && now?.focus_view !== name) selectStage(own);
+  }
   for (let i = 0; i < els.viewNav.children.length; i++) {
     els.viewNav.children[i].classList.toggle('active', i === state.viewIdx);
   }
@@ -1614,8 +1648,16 @@ async function loadActiveGlb() {
     state.origLockColors.clear();
     state.baseMorphData.clear();
   }
+  if (!m.wears) {
+    els.glStatus.textContent = NOT_DRESSED + state.subjectId;
+    return;
+  }
 
   const gltf = await loader.loadAsync(`${BASE_URL}/${state.subjectId}/${glbFile}`);
+  if (isBare(gltf.scene)) {
+    els.glStatus.textContent = NOT_DRESSED + state.subjectId;
+    return;
+  }
   state.sculptRoot = gltf.scene;
   state.sculptMeshes = [];
   state.morphKeys = [];
@@ -1791,7 +1833,7 @@ async function loadSubject(subjectId) {
 
   await loadActiveGlb();
 
-  if (manifest.ground_truth_glb) {
+  if (manifest.wears && manifest.ground_truth_glb) {
     els.gtToggleWrap.hidden = false;
     els.gtToggle.checked = state.showGt;
     loader.loadAsync(`${BASE_URL}/${subjectId}/${manifest.ground_truth_glb}`).then((gtGltf) => {

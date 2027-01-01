@@ -56,17 +56,73 @@ def quads_to_triangles(faces: np.ndarray) -> np.ndarray:
     raise ValueError(f"Expected triangles (F, 3) or quads (Q, 4); got shape {f.shape}")
 
 
-def compute_vertex_normals(verts: np.ndarray, faces: np.ndarray) -> np.ndarray:
-    tris = quads_to_triangles(faces)
+def compute_vertex_normals(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    *,
+    exterior_mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Area-weighted smooth vertex normals, optionally excluding interior cavity faces (`disYuz`)."""
+    f = np.asarray(faces, dtype=np.int32)
+    tris = quads_to_triangles(f)
     v0 = verts[tris[:, 0]]
     v1 = verts[tris[:, 1]]
     v2 = verts[tris[:, 2]]
     fn = np.cross(v1 - v0, v2 - v0)
     out = np.zeros_like(verts, dtype=np.float64)
+    if exterior_mask is not None:
+        ext_v = np.asarray(exterior_mask) > 0.5
+        ext_t = ext_v[tris[:, 0]] & ext_v[tris[:, 1]] & ext_v[tris[:, 2]]
+        if np.any(ext_t):
+            t_ext = tris[ext_t]
+            fn_ext = fn[ext_t]
+            np.add.at(out, t_ext[:, 0], fn_ext)
+            np.add.at(out, t_ext[:, 1], fn_ext)
+            np.add.at(out, t_ext[:, 2], fn_ext)
+            # Fall back to full-mesh normals only for vertices with no exterior incident faces
+            missing = np.linalg.norm(out, axis=-1) < 1e-12
+            if np.any(missing):
+                out_all = np.zeros_like(verts, dtype=np.float64)
+                np.add.at(out_all, tris[:, 0], fn)
+                np.add.at(out_all, tris[:, 1], fn)
+                np.add.at(out_all, tris[:, 2], fn)
+                out[missing] = out_all[missing]
+            return unit_vectors(out)
     np.add.at(out, tris[:, 0], fn)
     np.add.at(out, tris[:, 1], fn)
     np.add.at(out, tris[:, 2], fn)
     return unit_vectors(out)
+
+
+def quads_to_triangles_adaptive(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    *,
+    curvature_weight: float = 60.0,
+) -> np.ndarray:
+    """Curvature-aligned quad triangulation (chooses shorter, lower-normal-turn diagonal per quad).
+
+    Follows the `kosegen` heuristic: splits along `(0, 2)` vs `(1, 3)` minimizing
+    `||v_a - v_b||^2 * (1 + curvature_weight * (1 - n_a · n_b))` so triangles run parallel to
+    anatomical creases (eyelids, lips, nostrils, elbows, fingers) instead of faceting across them.
+    """
+    f = np.asarray(faces, dtype=np.int32)
+    if f.shape[1] == 3:
+        return f
+    if f.shape[1] != 4:
+        raise ValueError(f"Expected triangles (F, 3) or quads (Q, 4); got shape {f.shape}")
+    vn = compute_vertex_normals(verts, f)
+    a, b, c, d = f[:, 0], f[:, 1], f[:, 2], f[:, 3]
+    d_ac = np.sum((verts[a] - verts[c]) ** 2, axis=1)
+    d_bd = np.sum((verts[b] - verts[d]) ** 2, axis=1)
+    n_ac = np.clip(np.sum(vn[a] * vn[c], axis=1), -1.0, 1.0)
+    n_bd = np.clip(np.sum(vn[b] * vn[d], axis=1), -1.0, 1.0)
+    cost_ac = d_ac * (1.0 + float(curvature_weight) * (1.0 - n_ac))
+    cost_bd = d_bd * (1.0 + float(curvature_weight) * (1.0 - n_bd))
+    use_ac = 0.92 * cost_ac <= cost_bd
+    t1 = np.where(use_ac[:, None], f[:, [0, 1, 2]], f[:, [0, 1, 3]])
+    t2 = np.where(use_ac[:, None], f[:, [0, 2, 3]], f[:, [1, 2, 3]])
+    return np.concatenate([t1, t2], axis=0).astype(np.int32)
 
 
 def edge_incidence(faces: np.ndarray, num_verts: int) -> tuple[np.ndarray, np.ndarray, sparse.csr_matrix]:
@@ -96,6 +152,131 @@ def oriented_area_ratio(before: np.ndarray, after: np.ndarray, tris: np.ndarray)
     ref = oriented_area_vectors(before, tris)
     new = oriented_area_vectors(after, tris)
     return np.einsum("ij,ij->i", ref, new) / np.maximum(1e-24, np.einsum("ij,ij->i", ref, ref))
+
+
+def refine_coarse_quads_conformal(
+    verts: np.ndarray,
+    quads: np.ndarray,
+    *,
+    max_edge_m: float = 0.0024,
+) -> tuple[sparse.csr_matrix, np.ndarray]:
+    """Watertight, zero-T-junction conformal 1->4 refinement strictly of coarse quads (`edge > max_edge_m`).
+
+    Purely geometric (zero anatomical masks):
+      - Any quad whose longest edge exceeds `max_edge_m` splits `1 -> 4` sub-quads (curvature-aligned
+        triangulation via `quads_to_triangles_adaptive`).
+      - Any adjacent transition quad sharing 1, 2, or 3 split edges splits conformally as a triangle
+        fan around its quad center (exact shared boundary vertices, guaranteed watertight Euler=2!).
+      - Quads with 0 split edges remain untouched (preserving dense sub-mm regions like face & hands).
+
+    Returns `(P_adapt, tris_adapt)` where `v_adapt = P_adapt @ verts` is an exact linear prolongation
+    operator suitable for multi-level algebraic multigrid in `sculpt_view_mesh_poisson`.
+    """
+    v = np.asarray(verts, dtype=np.float64)
+    q = np.asarray(quads, dtype=np.int32)
+    n_v = len(v)
+    n_q = len(q)
+
+    # Identify quads needing refinement by max edge length
+    el0 = np.linalg.norm(v[q[:, 1]] - v[q[:, 0]], axis=1)
+    el1 = np.linalg.norm(v[q[:, 2]] - v[q[:, 1]], axis=1)
+    el2 = np.linalg.norm(v[q[:, 3]] - v[q[:, 2]], axis=1)
+    el3 = np.linalg.norm(v[q[:, 0]] - v[q[:, 3]], axis=1)
+    split_q = np.maximum(np.maximum(el0, el1), np.maximum(el2, el3)) > float(max_edge_m)
+
+    if not np.any(split_q):
+        P_id = sparse.eye(n_v, format="csr", dtype=np.float64)
+        return P_id, quads_to_triangles_adaptive(v, q)
+
+    # Build unique undirected edges that belong to at least one split quad
+    q_sp = q[split_q]
+    sp_e_raw = np.vstack([q_sp[:, [0, 1]], q_sp[:, [1, 2]], q_sp[:, [2, 3]], q_sp[:, [3, 0]]])
+    sp_a = np.minimum(sp_e_raw[:, 0], sp_e_raw[:, 1])
+    sp_b = np.maximum(sp_e_raw[:, 0], sp_e_raw[:, 1])
+    sp_keys = sp_a.astype(np.int64) * n_v + sp_b.astype(np.int64)
+    uniq_keys, uniq_idx = np.unique(sp_keys, return_index=True)
+    ea_sp = sp_a[uniq_idx]
+    eb_sp = sp_b[uniq_idx]
+    n_em = len(uniq_keys)
+
+    # Look up edge-midpoint vertex id (or -1) for every side of every quad
+    m_sides = np.full((n_q, 4), -1, dtype=np.int32)
+    side_pairs = ((0, 1), (1, 2), (2, 3), (3, 0))
+    for si, (c0, c1) in enumerate(side_pairs):
+        sa = np.minimum(q[:, c0], q[:, c1])
+        sb = np.maximum(q[:, c0], q[:, c1])
+        sk = sa.astype(np.int64) * n_v + sb.astype(np.int64)
+        pos = np.searchsorted(uniq_keys, sk)
+        hit = (pos < n_em) & (uniq_keys[np.minimum(pos, n_em - 1)] == sk)
+        m_sides[hit, si] = n_v + pos[hit].astype(np.int32)
+
+    n_split_sides = (m_sides >= 0).sum(axis=1)
+    need_center = n_split_sides > 0
+    center_qidx = np.flatnonzero(need_center)
+    n_fc = len(center_qidx)
+    fc_id = np.full(n_q, -1, dtype=np.int32)
+    fc_id[center_qidx] = n_v + n_em + np.arange(n_fc, dtype=np.int32)
+
+    # Assemble exact sparse prolongation matrix `P_adapt` (`N_new x n_v`):
+    #   [0 .. n_v-1]               : identity copy of coarse vertices
+    #   [n_v .. n_v+n_em-1]        : edge midpoints `0.5 * (v_a + v_b)`
+    #   [n_v+n_em .. N_new-1]      : face centers `0.25 * (v0 + v1 + v2 + v3)`
+    n_new = n_v + n_em + n_fc
+    r_id = np.arange(n_v, dtype=np.int32)
+    r_em = np.repeat(n_v + np.arange(n_em, dtype=np.int32), 2)
+    c_em = np.column_stack([ea_sp, eb_sp]).ravel()
+    w_em = np.full(2 * n_em, 0.5, dtype=np.float64)
+    r_fc = np.repeat(n_v + n_em + np.arange(n_fc, dtype=np.int32), 4)
+    c_fc = q[center_qidx].ravel()
+    w_fc = np.full(4 * n_fc, 0.25, dtype=np.float64)
+    P_adapt = sparse.csr_matrix(
+        (
+            np.concatenate([np.ones(n_v, dtype=np.float64), w_em, w_fc]),
+            (np.concatenate([r_id, r_em, r_fc]), np.concatenate([r_id, c_em, c_fc])),
+        ),
+        shape=(n_new, n_v),
+    )
+    v_new = P_adapt @ v
+
+    tri_chunks: list[np.ndarray] = []
+
+    # Case 0: Untouched quads (0 split sides) -> adaptive triangulation
+    q0_mask = n_split_sides == 0
+    if np.any(q0_mask):
+        tri_chunks.append(quads_to_triangles_adaptive(v_new, q[q0_mask]))
+
+    # Case 4: Fully split quads (all 4 sides split) -> 4 pure sub-quads -> adaptive triangulation
+    q4_mask = n_split_sides == 4
+    if np.any(q4_mask):
+        qq = q[q4_mask]
+        mm = m_sides[q4_mask]
+        cc = fc_id[q4_mask]
+        sub_q = np.vstack(
+            [
+                np.column_stack([qq[:, 0], mm[:, 0], cc, mm[:, 3]]),
+                np.column_stack([mm[:, 0], qq[:, 1], mm[:, 1], cc]),
+                np.column_stack([cc, mm[:, 1], qq[:, 2], mm[:, 2]]),
+                np.column_stack([mm[:, 3], cc, mm[:, 2], qq[:, 3]]),
+            ]
+        ).astype(np.int32)
+        tri_chunks.append(quads_to_triangles_adaptive(v_new, sub_q))
+
+    # Case 1..3: Transition ring quads -> conformal triangle fan to quad center `cc`
+    qt_mask = (n_split_sides > 0) & (n_split_sides < 4)
+    if np.any(qt_mask):
+        qq = q[qt_mask]
+        mm = m_sides[qt_mask]
+        cc = fc_id[qt_mask]
+        for si, (c0, c1) in enumerate(side_pairs):
+            has_m = mm[:, si] >= 0
+            if np.any(~has_m):
+                tri_chunks.append(np.column_stack([qq[~has_m, c0], qq[~has_m, c1], cc[~has_m]]))
+            if np.any(has_m):
+                tri_chunks.append(np.column_stack([qq[has_m, c0], mm[has_m, si], cc[has_m]]))
+                tri_chunks.append(np.column_stack([mm[has_m, si], qq[has_m, c1], cc[has_m]]))
+
+    tris_adapt = np.vstack(tri_chunks).astype(np.int32)
+    return P_adapt, tris_adapt
 
 
 def catmull_clark_operator(
@@ -611,6 +792,76 @@ def rasterize_triangle_id_and_depth(
     return tri_buf, z_buf
 
 
+def rasterize_far_depth(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    cam: CameraModel,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fast painter's-algorithm rasterizer for the farthest back-facing surface `(hit_far, z_far_buf)`.
+
+    Paired with `rasterize_triangle_id_and_depth`, gives the exact local 3D mesh thickness along the
+    camera ray (`thickness_m = max(0, z_far - z_near)`) in ~50 ms so inward normal displacements can
+    never crush or invert thin limbs, palms, fingers, or ears through their locked opposite side.
+    """
+    uv, zc = cam.project(verts)
+    v0 = verts[tris[:, 0]]
+    v1 = verts[tris[:, 1]]
+    v2 = verts[tris[:, 2]]
+    fn = np.cross(v1 - v0, v2 - v0)
+    if cam.camera_mode == "ortho":
+        back = (fn @ cam.cam_toward) < 0.0
+    else:
+        fc = (v0 + v1 + v2) / 3.0
+        back = np.einsum("ij,ij->i", fn, cam.cam_pos[None, :] - fc) < 0.0
+
+    bt_idx = np.flatnonzero(back)
+    h, w = cam.height, cam.width
+    tri_buf = np.full((h, w), -1, dtype=np.int32)
+    z_buf = np.full((h, w), -1.0e6, dtype=np.float32)
+    if len(bt_idx) == 0:
+        return tri_buf >= 0, z_buf
+
+    tri_z = zc[tris[bt_idx]].mean(axis=1)
+    order = np.argsort(tri_z)  # nearest first -> farthest overwrites
+    bt_ord = bt_idx[order]
+    uv_int = np.rint(uv).astype(np.int32)
+    pts = uv_int[tris[bt_ord]]
+
+    in_x = (pts[:, :, 0].max(axis=1) >= 0) & (pts[:, :, 0].min(axis=1) < w)
+    in_y = (pts[:, :, 1].max(axis=1) >= 0) & (pts[:, :, 1].min(axis=1) < h)
+    keep = np.flatnonzero(in_x & in_y)
+
+    for k in keep:
+        tid = int(bt_ord[k])
+        cv2.fillConvexPoly(tri_buf, pts[k], tid)
+
+    ys, xs = np.nonzero(tri_buf >= 0)
+    if len(xs) > 0:
+        hit_t = tri_buf[ys, xs]
+        t_v = tris[hit_t]
+        p0 = uv[t_v[:, 0]]
+        p1 = uv[t_v[:, 1]]
+        p2 = uv[t_v[:, 2]]
+        px = xs.astype(np.float64)
+        py = ys.astype(np.float64)
+        v0x, v0y = p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1]
+        v1x, v1y = p2[:, 0] - p0[:, 0], p2[:, 1] - p0[:, 1]
+        v2x, v2y = px - p0[:, 0], py - p0[:, 1]
+        denom = v0x * v1y - v1x * v0y
+        safe = np.where(np.abs(denom) > 1e-8, denom, 1.0)
+        b1 = np.where(np.abs(denom) > 1e-8, (v2x * v1y - v1x * v2y) / safe, 1.0 / 3.0)
+        b2 = np.where(np.abs(denom) > 1e-8, (v0x * v2y - v2x * v0y) / safe, 1.0 / 3.0)
+        b0 = np.clip(1.0 - b1 - b2, 0.0, 1.0)
+        b1 = np.clip(b1, 0.0, 1.0)
+        b2 = np.clip(b2, 0.0, 1.0)
+        bsum = np.maximum(1e-8, b0 + b1 + b2)
+        b0, b1, b2 = b0 / bsum, b1 / bsum, b2 / bsum
+        z_interp = b0 * zc[t_v[:, 0]] + b1 * zc[t_v[:, 1]] + b2 * zc[t_v[:, 2]]
+        z_buf[ys, xs] = z_interp.astype(np.float32)
+
+    return tri_buf >= 0, z_buf
+
+
 def robust_affine_depth_gauge(
     raw_depth: np.ndarray,
     z_near_mesh: np.ndarray,
@@ -689,6 +940,7 @@ class ViewSensor:
         z_tol_m: float = 0.0035,
         vertex_mask: np.ndarray | None = None,
         exclude_raster_verts: np.ndarray | None = None,
+        ignore_mask: np.ndarray | None = None,
     ) -> None:
         self.name = str(name)
         self.cam = cam
@@ -735,6 +987,14 @@ class ViewSensor:
             self.exclude = np.clip(ex, 0.0, 1.0)
         else:
             self.exclude = np.zeros((h, w), dtype=np.float64)
+
+        if ignore_mask is not None:
+            ig = np.asarray(ignore_mask, dtype=bool)
+            if ig.shape != (h, w):
+                ig = cv2.resize(ig.astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_NEAREST) > 127
+            self.ignore_mask: np.ndarray | None = ig
+        else:
+            self.ignore_mask = None
 
         self.normal_cam: np.ndarray | None = None
         if normal_cam is not None:
@@ -809,8 +1069,9 @@ class ViewSensor:
             & (uv[:, 1] >= 1.0)
             & (uv[:, 1] < float(self.bottom_crop_y - 2))
         )
-        # Smooth grazing taper (0.22..0.58) avoids pulling grazing temples/flanks into a vertical step cliff
-        face_lo, face_hi = (0.22, 0.58) if strict_front_lock else (0.22, 0.65)
+        # Smooth grazing taper: with exact carrier Jacobian `A_n`, sloping insteps/forearms (`0.30..0.48`)
+        # get full normal drive while truly grazing silhouette rims (`< 0.16`) smoothly taper to zero!
+        face_lo, face_hi = (0.16, 0.48) if strict_front_lock else (0.22, 0.65)
         vis_w = (
             inside.astype(np.float64)
             * smooth_ramp(self.z_tol_m, self.z_tol_m * 0.16, dz_vis)
@@ -923,7 +1184,9 @@ class ViewSensor:
             row_vm = (bary * np.clip(vm[tri_v], 0.0, 1.0)).sum(axis=1)
         else:
             row_vm = np.ones(len(tri_v), dtype=np.float64)
-        valid_c = (row_mag > 0.08) & (np.abs(d_m) < 0.065) & (row_vm > 0.05)
+        valid_c = (row_mag > 0.08) & (np.abs(d_m) < 0.22) & (row_vm > 0.05)
+        if self.ignore_mask is not None and np.any(self.ignore_mask):
+            valid_c &= ~self.ignore_mask[ys, xs]
         if int(valid_c.sum()) < 8:
             return sparse.csr_matrix((0, num_v)), np.zeros(0), np.zeros(0)
 
@@ -1148,14 +1411,29 @@ class SparseSurfaceIntegrator:
 
         g, trust, h_gap, dtrust = fuse_view_signals(signals, n)
 
-        # Linear Poisson edge-normal tangency preserving local mean curvature
-        delta = g - n
-        slope = -np.einsum("ij,ij->i", 0.5 * (delta[a] + delta[b]), D @ v)
+        # Exact first-order edge-normal tangency Jacobian (Dec 18 multifit.py:213 math):
+        # For v(s) = ref + s * n0, requiring (v_b(s) - v_a(s)) · g_e = (v_b - v_a) · n_e yields:
+        #   (n0_b · g_e) * ds_b - (n0_a · g_e) * ds_a = -(v_b - v_a) · (g_e - n_e).
+        # Using exact carrier projections (c_a, c_b) solves sloping insteps/forearms/pelvis to 0 deg
+        # while automatically vanishing (c -> 0) at grazing silhouette rims with ZERO shear ripples!
+        g_e = unit_vectors(g[a] + g[b])
+        n_e = unit_vectors(n[a] + n[b])
+        e_vec = D @ v
+        slope = -np.einsum("ij,ij->i", g_e - n_e, e_vec)
+        el_cur = np.maximum(1e-5, np.linalg.norm(e_vec, axis=1))
+        slope = np.clip(slope, -0.85 * el_cur, 0.85 * el_cur)
+        c_a = np.clip(np.einsum("ij,ij->i", self.n0[a], g_e), 0.0, 1.0)
+        c_b = np.clip(np.einsum("ij,ij->i", self.n0[b], g_e), 0.0, 1.0)
+        rows_e = np.arange(len(a), dtype=np.int32)
+        A_n = sparse.csr_matrix(
+            (np.concatenate([-c_a, c_b]), (np.concatenate([rows_e, rows_e]), np.concatenate([a, b]))),
+            shape=(len(a), len(self.ref)),
+        )
         edge_cos = np.einsum("ij,ij->i", n[a], n[b])
         if strict_front_lock:
             confidence = np.sqrt(trust[a] * trust[b]) * smooth_ramp(0.14, 0.68, edge_cos)
             edge_w = opt.photo * confidence * self.metric
-            keep_w = (opt.retention + 0.055 * (1.0 - np.minimum(confidence, 1.0))) * self.metric
+            keep_w = (opt.retention + 0.035 * (1.0 - np.minimum(confidence, 1.0))) * self.metric
         else:
             confidence = np.sqrt(trust[a] * trust[b]) * smooth_ramp(0.22, 0.91, edge_cos)
             edge_w = opt.photo * confidence * self.metric
@@ -1168,7 +1446,7 @@ class SparseSurfaceIntegrator:
         w_depth = dtrust * opt.range_gain * self.area / (0.029**2)
         goal = h_gap + self.current
 
-        bvec = D.T @ (edge_w * (slope + D @ self.current)) + w_depth * goal
+        bvec = A_n.T @ (edge_w * (slope + A_n @ self.current)) + w_depth * goal
         if prior is not None:
             hint, weight = prior
             pin = pin + weight
@@ -1188,7 +1466,8 @@ class SparseSurfaceIntegrator:
             # NEVER overshoots mouth_sock/eye_sockets while exterior lip slit moves freely!
             reg = np.where(self._cav_1ring, 0.0, reg)
         M = (
-            D.T @ sparse.diags(edge_w + keep_w) @ D
+            A_n.T @ sparse.diags(edge_w) @ A_n
+            + D.T @ sparse.diags(keep_w) @ D
             + self._L @ sparse.diags(reg * 0.10) @ self._L
             + sparse.diags(pin + w_depth + 1e-6)
         )
@@ -1359,15 +1638,17 @@ def align_front_silhouette_in_plane(
 
         tids = tri_buf[ys, xs]
         tri_v = tris[tids]
-        # 1. Forward pull: mesh silhouette -> exact target mask SDF boundary
-        d_px = sensor.sdf_px[ys, xs]
+        # 1. Forward pull: mesh silhouette -> subpixel interior edge (Dec 18 multifit.py:179 -0.56px rule)
+        # so the last rasterized pixel sits cleanly inside `mask` (balancing spill/miss -> spill < 0.5%!)
+        d_px = sensor.sdf_px[ys, xs] + 0.60
         loc_ppm = ppm_v[tri_v].mean(axis=1)
         d_m = d_px / np.maximum(1e-4, loc_ppm)
         n2d = sensor.sdf_grad[ys, xs]  # (K, 2) in image (u right, v down)
         # Convert image (du_right, dv_down) -> camera (right, up) shift in meters
         du_m = -d_m * n2d[:, 0]
         dv_m = +d_m * n2d[:, 1]
-        valid = np.abs(d_m) < 0.045
+        # Gate forward pulls to avoid jumping across inter-limb gaps & creating 1-ring wings
+        valid = np.abs(d_m) < 0.036
         if int(valid.sum()) < 16:
             break
 
@@ -1392,6 +1673,9 @@ def align_front_silhouette_in_plane(
         row_off += k_f
 
         # 2. Reverse pull: uncovered target mask boundary pixels -> nearest mesh silhouette vertex
+        #    - Reject narrow <10px background slits (crotch keyhole apex, inter-finger webs) where
+        #      `sdf_grad` flips sign within 6 px so opposing thighs/fingers never pinch into stars.
+        #    - Distribute reverse pull smoothly over the vertex's 1-ring (no single-vertex spikes!).
         sil_v = np.unique(tri_v.ravel())
         sil_uv = uv_v[sil_v]
         tree = cKDTree(sil_uv)
@@ -1399,18 +1683,43 @@ def align_front_silhouette_in_plane(
         nn_v = sil_v[nn_i]
         nn_ppm = ppm_v[nn_v]
         dist_m = dists_px / np.maximum(1e-4, nn_ppm)
-        # Only pull where target mask sticks outside current silhouette (0.5 mm .. 35 mm)
-        rev_ok = (dist_m > 0.0005) & (dist_m < 0.035)
+        tb_ix = np.clip(np.round(tgt_bnd_uv[:, 0]).astype(np.int32), 0, mw - 1)
+        tb_iy = np.clip(np.round(tgt_bnd_uv[:, 1]).astype(np.int32), 0, mh - 1)
+        outside_mesh = ~hit[tb_iy, tb_ix]
+        # Narrow-slit guard: sample SDF gradient 6px outward along -n2d (into background slit)
+        g_here = sensor.sdf_grad[tb_iy, tb_ix]
+        p_ix = np.clip(np.round(tgt_bnd_uv[:, 0] + 6.0 * g_here[:, 0]).astype(np.int32), 0, mw - 1)
+        p_iy = np.clip(np.round(tgt_bnd_uv[:, 1] + 6.0 * g_here[:, 1]).astype(np.int32), 0, mh - 1)
+        g_opp = sensor.sdf_grad[p_iy, p_ix]
+        not_narrow_slit = np.einsum("ij,ij->i", g_here, g_opp) > -0.25
+        rev_ok = outside_mesh & not_narrow_slit & (dist_m > 0.0005) & (dist_m < 0.026)
         if int(rev_ok.sum()) >= 12:
             du_rev = (tgt_bnd_uv[rev_ok, 0] - sil_uv[nn_i[rev_ok], 0]) / np.maximum(1e-4, nn_ppm[rev_ok])
             dv_rev = -(tgt_bnd_uv[rev_ok, 1] - sil_uv[nn_i[rev_ok], 1]) / np.maximum(1e-4, nn_ppm[rev_ok])
+            # Triangle-barycentric / 1-ring smoothed reverse pull prevents single-vertex star pinches
+            nn_tri_idx = tri_buf[
+                np.clip(np.round(sil_uv[nn_i[rev_ok], 1]).astype(np.int32), 0, mh - 1),
+                np.clip(np.round(sil_uv[nn_i[rev_ok], 0]).astype(np.int32), 0, mw - 1),
+            ]
+            use_tri = nn_tri_idx >= 0
             k_r = int(rev_ok.sum())
-            rows_list.append(row_off + np.arange(k_r, dtype=np.int32))
-            cols_list.append(nn_v[rev_ok])
-            vals_list.append(np.ones(k_r, dtype=np.float64))
+            nv_sel = nn_v[rev_ok]
+            r_idx_r = row_off + np.arange(k_r, dtype=np.int32)
+            # Fall back to single vertex when `tri_buf` misses by 1px rounding; else share 1/3 across triangle
+            t_r = r_idx_r[use_tri]
+            s_r = r_idx_r[~use_tri]
+            if len(t_r) > 0:
+                tv_r = tris[nn_tri_idx[use_tri]]
+                rows_list.append(t_r.repeat(3))
+                cols_list.append(tv_r.ravel())
+                vals_list.append(np.full(len(t_r) * 3, 1.0 / 3.0))
+            if len(s_r) > 0:
+                rows_list.append(s_r)
+                cols_list.append(nv_sel[~use_tri])
+                vals_list.append(np.ones(len(s_r), dtype=np.float64))
             rhs_u_list.append(du_rev)
             rhs_v_list.append(dv_rev)
-            w_list.append(1.0 * np.clip(free[nn_v[rev_ok]], 0.0, 1.0) / (1.0 + (dist_m[rev_ok] / 0.015) ** 2))
+            w_list.append(0.75 * np.clip(free[nv_sel], 0.0, 1.0) / (1.0 + (dist_m[rev_ok] / 0.012) ** 2))
             row_off += k_r
 
         # 3. Interior 2D-to-3D anchors (e.g. facial eyes/nostrils/lips/jawline/ears) solved jointly
@@ -1452,21 +1761,21 @@ def align_front_silhouette_in_plane(
         ru = np.concatenate(rhs_u_list)
         rv = np.concatenate(rhs_v_list)
 
-        # Long-wavelength biharmonic stiffness (`14*L + 12*L2`) distributes silhouette shifts smoothly
-        # across the whole cranium and limbs instead of pinching a rubber-band groove at the horizon!
+        # Long-wavelength biharmonic stiffness (`24*L + 54*L2`) distributes silhouette shifts smoothly
+        # across the whole cranium and limbs instead of pinching spikes, stars, or flat-crown domes!
         pin = area / (0.18**2)
-        M = (14.0 * L + 12.0 * L2 + sparse.diags(pin + 1e-6) + B.T @ W @ B).tocsr()
+        M = (24.0 * L + 54.0 * L2 + sparse.diags(pin + 1e-6) + B.T @ W @ B).tocsr()
         sol = solve_spd_linear(M, np.column_stack([B.T @ (W @ ru), B.T @ (W @ rv)]))
-        du_step = np.clip(sol[:, 0], -0.007, 0.007)
-        dv_step = np.clip(sol[:, 1], -0.007, 0.007)
-        prop = v + 0.72 * (du_step[:, None] * cam_right[None, :] + dv_step[:, None] * cam_up[None, :])
-        # Cap total cumulative in-plane shift cleanly
+        du_step = np.clip(sol[:, 0], -0.0055, 0.0055)
+        dv_step = np.clip(sol[:, 1], -0.0055, 0.0055)
+        prop = v + 0.68 * (du_step[:, None] * cam_right[None, :] + dv_step[:, None] * cam_up[None, :])
+        # Smooth C^2 tanh soft-cap on cumulative in-plane shift (prevents flat-sliced cranial domes!)
         tot = prop - base_v
         tot_n = np.linalg.norm(tot, axis=1)
-        over = tot_n > max_shift_m
-        if np.any(over):
-            prop[over] = base_v[over] + tot[over] * (max_shift_m / tot_n[over, None])
-        v, _ = damp_foldovers(v, prop, tris, D, threshold=0.45, max_edge_stretch=1.35, base_verts=base_v)
+        if max_shift_m > 1e-6:
+            scale_soft = (max_shift_m * np.tanh(tot_n / max_shift_m)) / np.maximum(tot_n, 1e-8)
+            prop = base_v + tot * scale_soft[:, None]
+        v, _ = damp_foldovers(v, prop, tris, D, threshold=0.45, max_edge_stretch=1.24, base_verts=base_v)
     return v
 
 
@@ -1571,12 +1880,6 @@ def run_progressive_multires_sculpt(
             op, q = catmull_clark_operator(len(v), q, smooth=True)
             v = op @ v
             v_base_lvl = op @ v_base_lvl
-            # Guard against rare Catmull-Clark smoothing inversions on tight eyelid/lip creases
-            # so every multires level starts mathematically inversion-free (`0` inverted tris)!
-            _, _, D_sub = edge_incidence(q, len(v))
-            tris_sub = quads_to_triangles(q)
-            if np.any(oriented_area_ratio(v_base_lvl, v, tris_sub) < 0.22):
-                v, _ = damp_foldovers(v_base_lvl, v, tris_sub, D_sub, threshold=0.22, base_verts=v_base_lvl)
             free = op @ free
             if obs_m is not None:
                 obs_m = op @ obs_m
@@ -1605,13 +1908,16 @@ def run_progressive_multires_sculpt(
                 facing_ray = n_smooth @ ray_u
                 w_ray = smooth_ramp(0.18, 0.52, facing_ray)
             c_dirs = unit_vectors(n_smooth * (1.0 - w_ray[:, None]) + ray_u[None, :] * w_ray[:, None])
+        # Check foldovers against unsculpted `v_base_lvl` ONLY on L0; on L1/L2, check strictly
+        # against `ref` (the clean subdivided previous level) so healthy L0 macro rotations on
+        # forearms/eyelids are NEVER snapped backward toward unsculpted L0 base!
         integrator = SparseSurfaceIntegrator(
             ref,
             q,
             freedom=free,
             carrier_scale_m=opt.carrier_scale_m,
             carrier_dirs=c_dirs,
-            base_verts=v_base_lvl,
+            base_verts=(v_base_lvl if lvl == 0 else None),
             observe_mask=obs_m,
             cavity_mask=(None if cav_m is None else (cav_m > 0.5)),
         )

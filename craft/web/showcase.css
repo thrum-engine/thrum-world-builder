@@ -1,0 +1,237 @@
+/* The page round Ciara. She is the picture; the words stand beside her on the paper of the studio she is photographed in. When she steps into a darker
+   place, main.js turns the ink light and the paper behind the words dark (data-ink on the body). */
+:root{
+  --ink:#1b1d1c;--soft:#4b4b4b;--rule:rgb(27 29 28/.2);--ground:255 255 255;--green:#2c5f4a;--on-green:#fff;
+  --type:Optima,Candara,"Noto Sans","Segoe UI",sans-serif;
+  --left:300px;--right:340px;--edge:40px;--begin:clamp(178px,31vh,290px);--high:clamp(44px,12.2vh,110px);
+  color-scheme:light;
+}
+body[data-ink=light]{--ink:#f7f6f3;--rule:rgb(255 255 255/.3);--green:#a9d6be;--on-green:#10201a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:rgb(var(--ground));color:var(--ink);font:17px/1.45 var(--type);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:left;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default}
+:focus-visible{outline:2px solid var(--green);outline-offset:4px;border-radius:2px}
+p,h1{margin:0}
+[hidden]{display:none!important}
+
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0;opacity:1;transition:opacity .28s}
+canvas:active{cursor:grabbing}
+canvas.aim{cursor:crosshair}
+body.loading canvas,canvas.away{opacity:0}
+canvas:focus-visible{outline:2px solid var(--green);outline-offset:-4px}
+
+/* What lies behind the words (paper.js). A shade from the border inwards, only as deep as small letters need on this place, and without an edge … */
+html::before,html::after,body::before,body::after{content:"";position:fixed;top:0;bottom:0;pointer-events:none;z-index:2;-webkit-mask-image:linear-gradient(var(--way),var(--fade));mask-image:linear-gradient(var(--way),var(--fade))}
+html::before,html::after{width:37vw;--fade:#000,rgb(0 0 0/.98) 20%,rgb(0 0 0/.88) 40%,rgb(0 0 0/.62) 58%,rgb(0 0 0/.3) 75%,rgb(0 0 0/.08) 90%,transparent}
+html::before{left:0;--way:90deg;background:var(--shade-left,none)}
+html::after{right:0;--way:270deg;background:var(--shade-right,none)}
+/* … and paper in the colours of the place, but only while her hair or a sleeve lies there. */
+body::before,body::after{transition:opacity .45s}
+body::before{left:0;--way:90deg;width:calc(var(--left) + 60px);--fade:rgb(0 0 0/.92),rgb(0 0 0/.86) 60%,rgb(0 0 0/.5) 80%,rgb(0 0 0/.14) 93%,transparent;background:var(--paper-left,rgb(var(--ground)));opacity:var(--cover-left,1)}
+body::after{right:0;--way:270deg;width:calc(var(--right) + 70px);--fade:rgb(0 0 0/.92),rgb(0 0 0/.86) 74%,rgb(0 0 0/.5) 87%,rgb(0 0 0/.14) 95%,transparent;background:var(--paper-right,rgb(var(--ground)));opacity:var(--cover-right,1)}
+header,#sheet,#chapters,#chapter,#caption,#hint,#state,#sound{z-index:3}
+
+/* ---- the photograph and its line */
+#photo{position:fixed;opacity:0;pointer-events:none;transition:opacity .3s;touch-action:none;z-index:1}
+#photo.here{opacity:1;pointer-events:auto;cursor:ew-resize}
+#photo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+.line{position:fixed;top:0;z-index:2;width:44px;margin-left:-22px;opacity:0;pointer-events:none;cursor:ew-resize;touch-action:none;transition:opacity .3s}
+.line.here{opacity:1;pointer-events:auto}
+.line::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 .5px rgb(0 0 0/.35),0 0 8px rgb(0 0 0/.25)}
+.line i{position:absolute;left:0;bottom:15%;width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 1px 8px rgb(0 0 0/.35)}
+.line i::before,.line i::after{content:"";position:absolute;top:17px;width:9px;height:9px;border:solid #1b1d1c;border-width:0 0 2px 2px}
+.line i::before{left:11px;transform:rotate(45deg)}
+.line i::after{right:11px;transform:rotate(225deg)}
+.line span{position:absolute;bottom:calc(15% + 9px);padding:2px 10px;background:#fff;color:#1b1d1c;border-radius:3px;font-size:15px;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0/.18);pointer-events:none}
+.line span:first-child{right:54px}
+.line span:last-child{left:54px}
+.line:focus-visible{outline:0}
+.line:focus-visible i{outline:3px solid var(--green);outline-offset:3px}
+
+/* the page's own finger, when it shows how something is done */
+#hand{position:fixed;left:0;top:0;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;border:2px solid #fff;background:rgb(255 255 255/.28);box-shadow:0 0 0 1px rgb(0 0 0/.35),0 2px 10px rgb(0 0 0/.3);opacity:0;pointer-events:none;transition:opacity .25s,scale .25s;scale:1.5;z-index:2}
+#hand.here{opacity:1}
+#hand.down{scale:1}
+
+/* ---- name, on the left */
+header{position:fixed;left:var(--edge);top:clamp(22px,4.4vh,40px);width:calc(var(--left) - 56px)}
+h1{font-size:62px;line-height:1;font-weight:400;letter-spacing:-.02em}
+header p{margin-top:12px;text-wrap:balance}
+#tour{margin-top:16px;padding:9px 18px 10px;background:var(--green);color:var(--on-green);border-radius:3px;transition:opacity .2s}
+#tour:disabled{opacity:.45}
+@media (hover:hover){#tour:not(:disabled):hover{filter:brightness(1.12)}}
+
+/* ---- the chapters, under it */
+#chapters{position:fixed;left:var(--edge);top:var(--begin);width:calc(var(--left) - 56px);display:grid}
+#chapters button,#options button{position:relative;color:var(--soft);transition:color .15s}
+#chapters button{padding:6px 0;font-size:19px;line-height:1.3}
+#chapters button::before{content:"";position:absolute;left:-16px;top:9px;bottom:9px;width:3px;background:var(--green);transform:scaleY(0);transition:transform .2s}
+[aria-current=true],#options [aria-pressed=true]{color:var(--ink)!important}
+#chapters [aria-current=true]::before{transform:none}
+#chapters button:disabled{opacity:.5}
+@media (hover:hover){#chapters button:not(:disabled):hover,#options button:hover{color:var(--ink)}}
+
+/* ---- the open chapter, on the right */
+#chapter{position:fixed;right:calc(var(--edge) - 5px);top:var(--high);bottom:28px;width:calc(var(--right) - 39px);padding:0 5px 0 16px;overflow:auto;scrollbar-width:none;overscroll-behavior:contain}
+#chapter::-webkit-scrollbar{display:none}
+#say{text-wrap:pretty}
+#options{margin-top:14px;display:grid}
+#options.many{grid-template-columns:1fr 1fr;column-gap:14px}
+#options button{padding:5px 0;font-size:18px;line-height:1.3}
+#options button::before{content:"";position:absolute;left:-16px;top:8px;bottom:8px;width:3px;background:var(--green);transform:scaleY(0);transition:transform .2s}
+#options [aria-pressed=true]::before{transform:none}
+#options .deliveries{display:flex;gap:1.2em;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+#options .deliveries button{font-size:16px;box-shadow:inset 0 -1px rgb(52 78 66 / .25)}
+#options .deliveries button[aria-pressed=true]{color:var(--green)!important;box-shadow:inset 0 -2px var(--green)}
+#options .deliveries button::before{display:none}
+#options h2{grid-column:1/-1;margin:12px 0 2px;font-size:15px;font-weight:400;color:var(--soft)}
+#options h2:first-child{margin-top:0}
+#options .pictures{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#options .pictures button{padding:0;font-size:14px;color:var(--ink)}
+#options .pictures button::before{display:none}
+#options .pictures img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:2px;background:rgb(128 128 128/.15);outline:1px solid var(--rule);margin-bottom:4px}
+#options .pictures [aria-pressed=true] img{outline:3px solid var(--green)}
+#options label{grid-column:1/-1;display:grid;gap:4px;margin-top:12px;font-size:16px}
+input[type=range]{width:100%;height:24px;margin:0;accent-color:var(--green);cursor:pointer}
+#about{margin-top:14px;min-height:5.8em;color:var(--ink);text-wrap:pretty}
+#about:empty{visibility:hidden}
+.pieces{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 8px;margin-top:14px}
+.pieces svg{display:block;max-width:100%}
+.pieces path{fill:none;stroke:var(--ink);stroke-width:1px;vector-effect:non-scaling-stroke}
+
+/* ---- under her */
+#caption,#hint,#state{position:fixed;left:calc(var(--left) + 10px);right:calc(var(--right) + 10px);text-align:center;pointer-events:none;transition:opacity .3s}
+#caption{bottom:62px;font-size:24px;line-height:1.35;opacity:0;text-wrap:balance}
+#caption span{padding:4px 14px 5px;background:rgb(var(--ground)/.82);border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#caption.here,#hint.here{opacity:1}
+#hint{bottom:22px;font-size:16px;opacity:0}
+#hint span,#state p{display:inline-block;padding:2px 12px 3px;background:rgb(var(--ground)/.82);border-radius:4px}
+#state{bottom:22px;opacity:0;font-size:16px}
+#state.here{opacity:1}
+#state div{width:220px;height:2px;margin:8px auto 0;background:var(--rule);overflow:hidden}
+#state i{display:block;height:100%;background:var(--green);transform:scaleX(0);transform-origin:left;transition:transform .5s}
+#state.bad div{display:none}
+#sound{position:fixed;left:var(--edge);bottom:24px;color:var(--soft);font-size:16px}
+#sound:hover{color:var(--ink)}
+#off{position:fixed;inset:auto 0 40px;text-align:center}
+
+@media (max-width:1180px){:root{--left:236px;--right:280px;--edge:26px}h1{font-size:50px}#chapters button{font-size:18px}}
+@media (max-height:680px) and (min-width:821px){h1{font-size:42px}header p{margin-top:6px}#tour{margin-top:10px}#chapters button{padding:3px 0;font-size:17px}#options button{padding:3px 0;font-size:16px}#about{font-size:16px}}
+
+/* ---- a phone, or a window as narrow as one: her on top, words in a sheet of fixed height below, so that she never moves when they change */
+@media (max-width:820px){
+  :root{--edge:18px;--low:calc(280px + env(safe-area-inset-bottom));--left:0px;--right:0px}
+  body{font-size:16px}
+  body::before{width:100%;bottom:auto;height:120px;opacity:1;background:rgb(var(--ground));--way:180deg;--fade:rgb(0 0 0/.8),rgb(0 0 0/.5) 50%,transparent}
+  body::after,html::before,html::after{display:none}
+  header{left:var(--edge);right:var(--edge);top:calc(12px + env(safe-area-inset-top));width:auto;display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:34px}
+  header p{display:none}
+  #tour{margin:0;padding:9px 15px 10px;min-height:44px}
+  #sheet{position:fixed;left:0;right:0;bottom:0;height:var(--low);padding-bottom:env(safe-area-inset-bottom);display:flex;flex-direction:column-reverse;background:rgb(var(--ground));border-top:1px solid var(--rule)}
+  #chapters{position:static;width:auto;display:flex;flex:none;gap:22px;overflow-x:auto;scrollbar-width:none;padding:0 var(--edge);border-top:1px solid var(--rule)}
+  #chapters::-webkit-scrollbar,#options::-webkit-scrollbar{display:none}
+  #chapters button{flex:none;min-height:52px;padding:0;font-size:17px;white-space:nowrap}
+  #chapters button::before,#options button::before{left:0!important;right:0;top:auto!important;bottom:0!important;width:auto!important;height:3px;transform:scaleX(0)!important}
+  #chapters [aria-current=true]::before,#options [aria-pressed=true]::before{transform:none!important}
+  #chapter{position:relative;right:auto;top:auto;bottom:auto;width:auto;padding:0;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+  #say,#about{height:104px;min-height:0;margin:0;padding:12px var(--edge) 0;overflow:auto;line-height:1.36}
+  #chapter.told #say{display:none}
+  #chapter:not(.told) #about{display:none}
+  #options,#options.many{order:3;margin:auto 0 8px;padding:0 var(--edge);display:grid;grid-template-columns:none;grid-template-rows:repeat(2,48px);grid-auto-flow:column;grid-auto-columns:max-content;gap:6px 20px;overflow-x:auto;scrollbar-width:none;scroll-padding:0 var(--edge)}
+  #options button{min-height:44px;padding:0;font-size:17px}
+  #options h2{grid-column:auto;grid-row:1/span 2;align-self:center;margin:0;max-width:5.5em}
+  #options label{grid-column:auto;grid-row:1/span 2;align-self:center;width:170px;margin:0}
+  #options .pictures{grid-column:auto;grid-row:1/span 2;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:78px}
+  #options .pictures button{font-size:13px;line-height:1.2}
+  #options .pictures img{aspect-ratio:1;height:74px}
+  input[type=range]{height:44px}
+  #caption{bottom:calc(var(--low) + 12px);left:12px;right:12px;font-size:19px}
+  #hint,#state{bottom:calc(var(--low) + 10px);left:12px;right:12px;font-size:15px}
+  #sound{left:auto;right:var(--edge);bottom:auto;top:calc(66px + env(safe-area-inset-top));min-height:32px;font-size:15px}
+  .line i{bottom:24%}.line span{bottom:calc(24% + 9px)}
+}
+/* a phone, which has only her photographs (main.js) */
+  body.still #tour,body.still #chapters,body.still #sound{display:none}
+  body.still #photo{pointer-events:none}
+  body.still #say{height:auto;padding-top:16px;font-size:17px;line-height:1.4}
+/* lying on its side */
+@media (max-height:480px) and (min-width:821px){#sound,header p{display:none}:root{--begin:112px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important}}
+
+#performance{margin:12px 0 0;display:grid;grid-template-rows:minmax(0,1fr) auto auto;min-height:180px}
+#performance .film-slot{position:relative;min-width:0;min-height:0;overflow:hidden}
+#performance .film-crop,#performance video,#performance canvas{position:absolute;overflow:hidden;display:block;max-width:none;max-height:none}
+#performance .film-slot[aria-busy=true]::after{content:'Finding frame…';position:absolute;inset:auto auto 10px 10px;padding:4px 8px;background:rgb(var(--ground));color:var(--ink);font-size:14px;pointer-events:none}
+#performance canvas[hidden]{display:none}
+#performance canvas{pointer-events:none;transform:none;transition:none}
+#performance .film-angles{display:flex;gap:14px}
+#performance .film-angles button[aria-pressed=true]{color:var(--ink);text-decoration:none;font-weight:600}
+#performance .film-angles button{min-height:34px}
+@media (max-width:820px){
+  #chapter:has(#options.voice) #say{height:auto;flex:none;padding:10px var(--edge) 4px}
+  #options.voice{margin-top:0;display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:auto;scrollbar-width:thin;scroll-padding-top:50px}
+  #options.voice .deliveries{display:flex;position:sticky;top:0;z-index:1;align-items:center;gap:0 16px;flex-shrink:0;flex-wrap:wrap;background:rgb(var(--ground));margin:0 0 4px}
+  #options.voice .deliveries button{font-size:clamp(15px,4.2vw,17px)}
+  #options.voice > button{white-space:normal;flex:none;padding:6px 0}
+  #options.voice > button[aria-pressed=true]{color:var(--green)!important}
+  #options.voice h2{align-self:flex-start;margin-top:12px}
+  #performance .film-angles{gap:8px}
+}
+#performance figcaption{display:flex;align-items:baseline;justify-content:space-between;font-size:15px;color:var(--soft);margin-top:4px}
+#performance button{color:var(--green);font-size:16px;text-decoration:underline;text-underline-offset:3px}
+#performance input{width:100%}
+@media (min-width:821px){
+  #chapter:has(#performance:not([hidden])){display:grid;grid-template-rows:auto auto 1fr}
+  #chapter:has(#performance:not([hidden])) #about:empty{display:none}
+}
+@media (max-height:840px) and (min-width:821px){
+  #chapter:has(#options.voice){top:clamp(16px,5vh,40px);bottom:14px}
+  #options.voice button{padding:3px 0;font-size:17px}
+}
+
+#performance .live{display:none}
+#performance figcaption{font-size:14px;gap:6px;flex-wrap:wrap}
+#performance button{font-size:15px}
+@media (min-width:821px){
+  body.comparing canvas{transform:translateX(-25vw)}
+  body.comparing::before,body.comparing::after,html:has(body.comparing)::before,html:has(body.comparing)::after,
+  body.comparing :is(header,#chapters,#say,#options,#about,#hint){display:none}
+  body.comparing #chapter:has(#performance){inset:0 0 0 50%;background:rgb(var(--ground));padding:0;display:block;width:auto}
+  body.comparing #performance{margin:0;position:absolute;inset:0;grid-template-rows:minmax(0,1fr) auto auto;padding:16px 3vw 32px}
+  body.comparing #performance figcaption{font-size:17px;margin:12px 0}
+  body.comparing #performance button{font-size:18px}
+  body.comparing #performance .live{display:block;position:fixed;left:var(--edge);top:22px;font-size:17px;pointer-events:none}
+  body.comparing #caption{left:4vw;right:54vw;bottom:76px}
+  body.comparing :is(#sound,#performance .live){padding:4px 8px;background:rgb(var(--ground)/.9);border-radius:3px}
+  body.comparing #sound{color:var(--ink)}
+}
+@media (max-width:820px){
+  #chapter:has(#performance:not([hidden])) :is(#say,#about,#options){display:none}
+  #performance{margin:0;padding:6px var(--edge);height:100%;min-height:0;gap:0 12px;
+    grid-template-columns:minmax(0,1.3fr) minmax(128px,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #performance .film-slot{grid-row:span 2}
+  #performance figcaption{font-size:15px;flex-direction:column;justify-content:center;align-items:flex-start;gap:0}
+  #performance button{min-height:40px}
+  #performance .film-angles{flex-wrap:wrap}
+}
+
+/* The stage stays in place while the visitor chooses an expression. */
+#portrait-pose{margin:16px 0 0;width:min(100%,29vh);color:var(--soft);font-size:14px}
+#portrait-pose img{display:block;width:100%;aspect-ratio:1;object-fit:contain}
+#portrait-pose figcaption{margin-top:5px}
+h1.long{font-size:clamp(25px,2.7vw,38px);overflow-wrap:anywhere;line-height:1.04}
+@media(min-width:821px){
+  #chapters{align-content:start;max-height:calc(100dvh - var(--begin) - 74px);overflow:auto;scrollbar-width:thin;margin-left:-20px;padding-left:20px;box-sizing:content-box}
+  #chapters button{min-height:32px}
+}
+@media(max-width:820px){
+  #portrait-pose{order:1;position:absolute;top:8px;left:var(--edge);margin:0;width:90px}
+  #portrait-pose figcaption{display:none}
+  #chapter:has(#portrait-pose:not([hidden])) #say{padding-left:calc(106px + var(--edge))}
+  h1.long{font-size:clamp(20px,5vw,32px)}
+  header #tour{flex:none}
+}

@@ -1,0 +1,89 @@
+import unittest
+
+import numpy as np
+
+from thrum_pipeline.sculpt.joint.speech import lingual
+
+
+def panel():
+    label = np.zeros((48, 48), np.uint8)
+    label[4:10, 4:44] = 25
+    label[10:15, 4:44] = 27
+    label[15:31, 4:44] = 28
+    label[31:36, 4:44] = 26
+    label[36:42, 4:44] = 24
+    image = np.full((48, 48, 3), 155, np.uint8)
+    t = np.linspace(0, 1, 16)[:, None, None]
+    image[15:31] = [3, 5, 23] + t * [55, 60, 104]
+    return image, label, (0, 0, 48), 24, 2
+
+
+class VisibleTongue(unittest.TestCase):
+    def test_lower_tongue_requires_a_clear_space_above(self):
+        image, mask, *view = panel()
+        self.assertTrue(lingual.below(image, mask, *view))
+        for replacement in [image[15:31][::-1].copy(), [10, 15, 22], [8, 8, 8]]:
+            image[15:31] = replacement
+            self.assertFalse(lingual.below(image, mask, *view))
+
+    def test_edge_mixture_and_missing_pixels_are_not_tongue(self):
+        image, mask, *view = panel()
+        mask[19:31] = 26
+        self.assertFalse(lingual.below(image, mask, *view))
+        mask[:]=0
+        self.assertFalse(lingual.below(image, mask, *view))
+        image, mask, *view = panel()
+        image[15:31] = np.arange(16)[:,None,None]*12
+        self.assertFalse(lingual.below(image, mask,*view))
+
+    def test_off_centre_crop_and_a_bright_highlight(self):
+        image, mask, _, x, mm = panel()
+        image[18:23,22] = 255
+        full = np.pad(image, ((11,2),(7,5),(0,0)))
+        self.assertTrue(lingual.below(full, mask.repeat(2, 0).repeat(2, 1),
+                                     (7,11,48), x+7, mm))
+
+    def test_a_single_observation_cannot_move_a_syllable(self):
+        t = np.arange(10)/25
+        self.assertFalse(lingual.pack(t,[0,0,1,0,0,0,0,0,0,0]))
+        self.assertEqual(lingual.pack(t,[0,0,1,1,0,0,1,1,1,0]),
+                         {"tongueLow":[[.08,.12],[.24,.32]]})
+        self.assertFalse(lingual.pack([0,.04,.08,.72,.76],[0,0,1,1,0]))
+        with self.assertRaises(ValueError):
+            lingual.pack([0,.04,.08],[1,1])
+        with self.assertRaises(ValueError):
+            lingual.pack([0,.04,.04],[0,1,1])
+
+    def test_intervals_follow_the_motion_when_dubbed(self):
+        from thrum_pipeline.sculpt.joint.speech import aperture
+        values = np.zeros((6,aperture.COLUMNS))
+        at = np.arange(6)/20
+        source = {"film":"line", **aperture.pack(values, at),
+                  **lingual.pack(at,[0,1,1,1,0,0])}
+        timing = (np.array([.1,.2,.6]),np.array([0.,.1,.3]))
+        other = aperture.transfer(source,{"film":"line"},timing)
+        self.assertEqual(other["tongueLow"], [[.15,.3]])
+        self.assertNotIn("tongueLow",aperture.transfer(source,{"film":"else"},timing))
+        self.assertEqual(source["tongueLow"],[[.05,.15]])
+
+    def test_old_recordings_can_supply_just_the_mouth(self):
+        from pathlib import Path
+        import tempfile
+        from thrum_pipeline.sculpt.joint.speech import aperture
+        with tempfile.TemporaryDirectory() as d:
+            clip=Path(d)/'word.mov'
+            clip.touch()
+            clean, seg, target = aperture.files(clip,Path(d))
+            clean.touch()
+            values = np.ones((8,aperture.COLUMNS))
+            np.savez(target,values=values,version=5)
+            a,low=aperture.observations(clip,folder=Path(d))
+            self.assertIsNone(low)
+            np.testing.assert_array_equal(a,values)
+            seen=np.arange(8)>5
+            np.savez(target,values=values,version=aperture.VERSION,tongue=seen)
+            np.testing.assert_array_equal(aperture.observations(clip,folder=Path(d))[1],seen)
+            np.savez(target,values=values,version=aperture.VERSION,tongue=seen[:-1])
+            with self.assertRaisesRegex(ValueError, "tongue"):
+                aperture.observations(clip,folder=Path(d))
+

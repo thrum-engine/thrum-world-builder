@@ -1,0 +1,45 @@
+{
+ "note": "Who speaks with which voice, and what they say. A new character needs a description under `voices` and lines; `python -m thrum_pipeline.sculpt.joint.speech design <voice>` makes the voice, `record` and `build` do the rest.",
+ "voices": {
+  "ciara-one": {"name": "First voice", "about": "A young Irish woman, clear and a little husky, lively", "wish": {"sex": "F", "irish": 1.8, "feminine": 0.4, "age": -0.7, "husky": 1.2, "soft": 0.6, "melody": 1.0, "clean": 2.0}},
+  "ciara-two": {"name": "Second voice", "about": "The same description, another person", "wish": {"sex": "F", "irish": 1.8, "feminine": 0.4, "age": -0.7, "husky": 1.2, "soft": 0.6, "melody": 1.0, "clean": 2.0}},
+  "henrik-one": {"name": "First voice", "about": "A man past fifty, deep and unhurried, with a light Danish accent", "wish": {"sex": "M", "danish": 1.1, "feminine": -0.4, "age": 1.0, "deep": 2.4, "raspy": 0.8, "pitch": -0.6, "melody": 0.7, "clean": 2.0}},
+  "henrik-two": {"name": "Second voice", "about": "The same description, another person", "wish": {"sex": "M", "danish": 1.1, "feminine": -0.4, "age": 1.0, "deep": 2.4, "raspy": 0.8, "pitch": -0.6, "melody": 0.7, "clean": 2.0}},
+  "zuri-one": {"name": "First voice", "about": "A 28-year-old Somali woman, warm and clear, a little husky, lively", "wish": {"sex": "F", "feminine": 0.4, "melody": 1.0, "clean": 2.0, "age": -0.41, "husky": 1.17, "british": 1.0}},
+  "zuri-two": {"name": "Second voice", "about": "The same description, another person", "wish": {"sex": "F", "feminine": 0.4, "melody": 1.0, "clean": 2.0, "age": -0.41, "husky": 1.17, "british": 1.0}}
+ },
+ "moods": {
+  "Calm": {"dials": [{"warm": 1.5, "chatty": 2}, {"emotions.interested": 2, "chatty": 3}], "pitch": [-1, 2], "effort": 1.0, "feel": {"Warmth": 0.3}, "breath": -30},
+  "Happy": {"dials": [{"happy": 1, "warm": 2}, {"happy": 1.7, "chatty": 2}], "pitch": [2, 6], "carry": {"pace": 0.5, "bright": 0.03}, "effort": 1.15, "feel": {"Joy": 0.6}, "breath": -26},
+  "Laughing": {"dials": [{"happy": 2, "warm": 2, "chatty": 3}, {"happy": 1.5, "emotions.ecstatic": 1.5, "chatty": 2}], "pitch": [2, 7], "effort": 1.15, "feel": {"Laughter": 0.55}, "breath": -25},
+  "Angry": {"dials": [{"angry": 1.3, "mood.dominance": 2, "authoritative": 1}, {"mood.dominance": 3, "excited": 1}], "pitch": [-1, 4], "carry": {"pace": 0.5, "bright": 0.07}, "effort": 1.3, "feel": {"Anger": 0.8}, "breath": -25},
+  "Sad": {"dials": [{"sad": 4.5, "pace": -0.2}, {"emotions.disappointed": 4, "sad": 1.5, "pace": -0.2}, {"sad": 2.5, "emotions.guilty": 2, "excited": -2.5, "warm": -1.5, "pace": -0.7, "soft": 1}, {"sad": 3, "excited": -3, "mood.dominance": -1.5, "pace": -0.9, "husky": 0.8}], "pitch": [-4.5, -0.8], "melody": 0.05, "carry": {"pace": -1.2, "bright": -0.06, "fall": -0.04}, "effort": 0.8, "feel": {"Sadness": 0.75}, "breath": -28},
+  "Near tears": {"dials": [{"sad": 3, "emotions.pained": 2, "pace": -0.4, "hesitant": 2}, {"emotions.distressed": 3, "sad": 3, "pace": -0.4}], "pitch": [2.5, 6.5], "effort": 0.75, "feel": {"Sadness": 0.95}, "breath": -25, "shaky": 0.7}
+ },
+ "cast": {
+  "ciara": {"voices": ["ciara-one", "ciara-two"], "lines": ["back", "boxes", "goose_laugh", "help", "touch", "brother", "letters", "river", "view"]},
+  "henrik": {"voices": ["henrik-one", "henrik-two"], "lines": ["welcome", "help", "goose", "horn", "truth", "boat", "pier"]},
+  "zuri": {"voices": ["zuri-one", "zuri-two"], "lines": ["back", "horn", "goose_laugh", "help", "touch", "brother", "letters"]}
+ },
+ "anybody": ["back", "horn", "goose_laugh", "help", "touch", "brother", "letters"],
+ "lines": {
+  "help": {"mood": "Calm", "text": "Maybe we can help. Let me show you."},
+  "boxes": {"mood": "Calm", "text": "My mam packed five big boxes for the move, and I forgot every single one.", "stress": ["every single"]},
+  "back": {"mood": "Happy", "text": "You came back! I was beginning to believe you'd never make it."},
+  "touch": {"mood": "Angry", "text": "Don't touch that. Put it back, please, before somebody gets hurt."},
+  "brother": {"mood": "Sad", "text": "I phoned my brother every Friday for five years. He moved, and never told me."},
+  "goose_laugh": {"mood": "Laughing", "text": "Ha ha ha! Oh stop, please, my ribs! Did you bring him a beer?"},
+  "letters": {"mood": "Near tears", "text": "He kept them. Every letter I ever wrote him. I'm fine. Honestly, I'm fine."},
+  "horn": {"mood": "Calm", "text": "Five brave men blew every horn above the valley, and nobody moved."},
+  "welcome": {"mood": "Happy", "text": "Ha! Welcome, my friend. Sit, sit. The fish is fresh, and the beer is better."},
+  "truth": {"mood": "Angry", "text": "Enough! You promised me the truth, and you brought me a fable."},
+  "boat": {"mood": "Sad", "text": "My father built this boat. I never even thanked him for it."},
+  "goose": {"mood": "Laughing", "text": "And then the goose sat down in my chair! Ha ha ha! It looked at me as if I was late!"},
+  "pier": {"mood": "Near tears", "text": "She waved from the pier every evening. Every evening. I still look up."},
+  "river": {"mood": "Calm", "text": "Follow the river until you reach the old mill. And whatever you do, don't wake the dogs."},
+  "view": {"mood": "Happy", "text": "Would you look at that view! It was worth every step, wasn't it?"}
+ },
+ "conversations": [
+  [["ciara", "back"], ["henrik", "welcome"], ["ciara", "boxes"], ["henrik", "help"], ["henrik", "goose"], ["ciara", "goose_laugh"], ["henrik", "boat"], ["ciara", "brother"], ["henrik", "pier"], ["ciara", "letters"]]
+ ]
+}

@@ -1,17 +1,14 @@
 """Build Mara's Stage 0 (Front) full-body sculpt on pure-quad Catmull-Clark GNM Body v4.
 
-Pure-quad Catmull-Clark `L0 -> L1 -> L2` (`507,970` verts, `0.95 mm` head / `1.1 mm` hand
-spacing, ZERO marching-cubes voxels) with:
-  00_base_l0      : Clean open-palm GNM pure-quad skin (`mannequin_pose_fitted.glb`),
-                    elbow/armpit/inframammary crease relaxation, forearm-ramped ray-depth
-                    palm alignment, and rigid ankle-pitch foot alignment (zero sole fold!)
-  01_inplane_l0   : Joint orthographic silhouette SDF + 512px-calibrated GLR facial anchors
-                    with ear-shape preservation
-  02_sculpt_l0    : L0 sparse normal-offset macro solve (1.0 exterior freedom up to lip/nostril
-                    edges, wide smooth forearm/ankle/ear camera-ray transitions -> zero cuffs!)
-  03_sculpt_l1    : Catmull-Clark L1 (`127k` verts) meso relief solve
-  04_sculpt_l2    : Catmull-Clark L2 (`508k` verts) crisp fine-feature solve + flush rigid
-                    `EyeLeft` & `EyeRight` globes
+Pure-quad Catmull-Clark `L0 -> L1 -> L2` (`507,970` verts, `0.82 mm` head / `1.08 mm` hand
+spacing, ZERO marching-cubes voxels, ZERO pose/wrist/ankle hacks):
+  00_base_l0      : Clean posed GNM pure-quad skin (`mannequin_pose_fitted.glb`, untouched pose)
+  01_inplane_l0   : Joint orthographic silhouette SDF + 512px GLR facial anchors + generic
+                    error-gated 2D interior normal-map optical-flow UV alignment (rim pinned)
+  02_inplane_l1   : Catmull-Clark L1 (`127k` verts) subdivision checkpoint
+  04_sculpt_l2    : Catmull-Clark L2 (`508k` verts) 1-shot convex 2D Screened-Poisson ->
+                    C1 Catmull-Rom 3D harmonic ray projection + flush anatomical eyeballs +
+                    curvature-aligned quad triangulation on export
 """
 
 from __future__ import annotations
@@ -35,8 +32,17 @@ if str(ROOT) not in sys.path:
 
 from scripts.build_mara_makehuman_guides import build_makehuman_pose_rotvecs
 from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
+from thrum_pipeline.sculpt.eye_locks import (
+    build_lacrimal_wet_edge_strip,
+    extract_ordered_eyelid_rim,
+    fit_eye_globe_sphere,
+)
 from thrum_pipeline.sculpt.lbs_torch import DifferentiableGNMBody
-from thrum_pipeline.sculpt.normal_depth import decode_normal_map
+from thrum_pipeline.sculpt.normal_depth import (
+    calibrate_normal_map_to_ortho,
+    decode_normal_map,
+    encode_normal_map,
+)
 from thrum_pipeline.sculpt.people_locks import (
     auto_orient_normal_map,
     blender_zup_to_gnm_yup_np,
@@ -45,20 +51,18 @@ from thrum_pipeline.sculpt.people_locks import (
     gnm_yup_to_blender_zup_np,
     rigid_reattach_interior_parts,
 )
+from thrum_pipeline.sculpt.universal_sculpt import (
+    SingleViewSculptConfig,
+    sculpt_single_view_universal,
+)
 from thrum_pipeline.sculpt.ray_lock_solver import _build_glr_to_body_index_map
 from thrum_pipeline.sculpt.sparse_multires import (
     CameraModel,
-    LevelOptions,
     ViewSensor,
-    align_front_silhouette_in_plane,
     catmull_clark_limit,
-    catmull_clark_operator,
-    compute_vertex_normals,
     edge_incidence,
-    feather_protection_mask,
-    follow_frozen_cavities,
     quads_to_triangles,
-    run_progressive_multires_sculpt,
+    quads_to_triangles_adaptive,
     smooth_ramp,
     unit_vectors,
 )
@@ -70,17 +74,84 @@ MAPS_DIR = WS / "maps"
 PUB_DIR = ROOT / "web/public/sculpt-inspector/mara_makehuman_10view"
 
 
-def load_full_gnm_reference_pose(adapter: GNMBodyAdapter, skin_vidx: np.ndarray, skin_bl: np.ndarray) -> np.ndarray:
-    """Build a 37,105-vert GNM reference array whose skin matches `skin_bl`, with interior eyes/teeth aligned."""
+def load_full_gnm_reference_pose(
+    adapter: GNMBodyAdapter, skin_vidx: np.ndarray, skin_bl: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build a 37,105-vert GNM reference array whose skin matches `skin_bl`, plus neutral rest skin."""
     gnm_fit = np.load(ROOT / "workspace/m0d-gnm-prediction/mara_gnm_fit.npz")
     body = DifferentiableGNMBody(device="cpu")
     v_rest, j_rest = body.evaluate_neutral(torch.tensor(gnm_fit["body_identity"], dtype=torch.float32))
     rv = build_makehuman_pose_rotvecs(tuple(adapter.control_joint_names))
     with torch.no_grad():
         v_full_ref = body.pose_lbs(v_rest, j_rest, rv).detach().cpu().numpy().astype(np.float64)
+    v_rest_skin_bl = gnm_yup_to_blender_zup_np(v_rest.detach().cpu().numpy().astype(np.float64)[skin_vidx])
     v_full_cur = v_full_ref.copy()
     v_full_cur[skin_vidx] = blender_zup_to_gnm_yup_np(skin_bl)
-    return rigid_reattach_interior_parts(adapter, v_full_ref, v_full_cur)
+    return rigid_reattach_interior_parts(adapter, v_full_ref, v_full_cur), v_rest_skin_bl
+
+
+def _unfold_lbs_joint_creases(
+    v_posed_bl: np.ndarray,
+    v_rest_bl: np.ndarray,
+    quads: np.ndarray,
+    cavity_mask: np.ndarray,
+    *,
+    excess_deg: float = 18.0,
+    min_posed_deg: float = 35.0,
+    rings: int = 6,
+    iters: int = 32,
+) -> tuple[np.ndarray, int]:
+    """Generic pose-induced LBS self-fold relaxation (zero body-part masks).
+
+    Identifies ONLY exterior quad edges whose dihedral angle increased by `> excess_deg` from
+    neutral rest pose to posed mesh (e.g., bent elbows, raised armpits, bent wrists — NEVER
+    natural rest-pose anatomy like eyelids, nostrils, lips, or ears!) and gently relaxes their
+    local neighborhood so Stage 0 sculpting never amplifies an LBS candy-wrapper pinch.
+    """
+    n_v = len(v_posed_bl)
+    q = np.asarray(quads, dtype=np.int32)
+    fe_all = np.vstack([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 3]], q[:, [3, 0]]])
+    ff_all = np.tile(np.arange(len(q), dtype=np.int32), 4)
+    fa = np.minimum(fe_all[:, 0], fe_all[:, 1])
+    fb = np.maximum(fe_all[:, 0], fe_all[:, 1])
+    fkeys = fa.astype(np.int64) * n_v + fb.astype(np.int64)
+    ford = np.argsort(fkeys)
+    sk, sf = fkeys[ford], ff_all[ford]
+    same_k = sk[:-1] == sk[1:]
+    adj_f0, adj_f1 = sf[:-1][same_k], sf[1:][same_k]
+    adj_va, adj_vb = fa[ford][:-1][same_k], fb[ford][:-1][same_k]
+
+    def _qnorm(vp: np.ndarray) -> np.ndarray:
+        return unit_vectors(np.cross(vp[q[:, 2]] - vp[q[:, 0]], vp[q[:, 3]] - vp[q[:, 1]]))
+
+    qn_p = _qnorm(v_posed_bl)
+    qn_r = _qnorm(v_rest_bl)
+    ang_p = np.rad2deg(np.arccos(np.clip(np.sum(qn_p[adj_f0] * qn_p[adj_f1], axis=1), -1.0, 1.0)))
+    ang_r = np.rad2deg(np.arccos(np.clip(np.sum(qn_r[adj_f0] * qn_r[adj_f1], axis=1), -1.0, 1.0)))
+    cav = np.asarray(cavity_mask) > 0.5
+    is_lbs_fold = (~cav[adj_va]) & (~cav[adj_vb]) & (ang_p > float(min_posed_deg)) & ((ang_p - ang_r) > float(excess_deg))
+    n_folds = int(is_lbs_fold.sum())
+    if n_folds == 0:
+        return v_posed_bl.copy(), 0
+
+    ea, eb, D = edge_incidence(q, n_v)
+    L_u = (D.T @ D).tocsr()
+    deg = np.maximum(1.0, L_u.diagonal().astype(np.float64))
+    w_f = np.zeros(n_v, dtype=np.float64)
+    w_f[adj_va[is_lbs_fold]] = 1.0
+    w_f[adj_vb[is_lbs_fold]] = 1.0
+    for _ in range(int(rings)):
+        wf2 = w_f.copy()
+        np.maximum.at(wf2, ea, 0.68 * w_f[eb])
+        np.maximum.at(wf2, eb, 0.68 * w_f[ea])
+        w_f = wf2
+    w_f[cav] = 0.0
+
+    v_out = v_posed_bl.copy()
+    for _ in range(int(iters)):
+        lap = (L_u @ v_out) / deg[:, None]
+        v_out = v_out - (0.45 * w_f)[:, None] * lap
+    return v_out, n_folds
 
 
 def _seat_eyeballs_flush(
@@ -89,21 +160,50 @@ def _seat_eyeballs_flush(
     skin_vidx: np.ndarray,
     skin_l0_bl: np.ndarray,
     sculpted_skin_bl: np.ndarray | None = None,
-    recess_behind_lid_m: float = 0.0012,
+    recess_behind_lid_m: float = 0.0008,
+    skin_quads_l0: np.ndarray | None = None,
+    skin_groups_l0: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
-    """Rigidly reattach eyeballs to sculpted orbital anchors and seat each apex flush behind the sculpted lid rim."""
+    """Rigidly reattach eyeballs to sculpted orbital anchors, center on the ordered anterior eyelid rim,
+    and scale gently to anatomical 12.0 mm radius (matching Dec 18 eye_locks.py / lids.py)."""
     v_full_cur = full_ref_yup.copy()
     v_full_cur[skin_vidx] = blender_zup_to_gnm_yup_np(skin_l0_bl)
     v_full_cur = rigid_reattach_interior_parts(adapter, full_ref_yup, v_full_cur)
     ref_skin_bl = sculpted_skin_bl if sculpted_skin_bl is not None else skin_l0_bl
-    for eye_key in ("left_eye", "right_eye"):
+    for eye_key, side in (("left_eye", "left"), ("right_eye", "right")):
         if eye_key not in adapter.vertex_groups:
             continue
         em = adapter.vertex_groups[eye_key] > 0.5
         e_bl = gnm_yup_to_blender_zup_np(v_full_cur[em])
-        cx, cy, cz = float(e_bl[:, 0].mean()), float(e_bl[:, 1].mean()), float(e_bl[:, 2].mean())
+        c_bl, rad_m = fit_eye_globe_sphere(e_bl)
+        cx, cy, cz = float(c_bl[0]), float(c_bl[1]), float(c_bl[2])
+
+        # Gently bring GNM's 10.1 mm globe toward anatomical 12.2 mm adult human globe curvature
+        # so the visible anterior sclera matches Lotus-Normal's ~12.5-15 mm radius cleanly!
+        if 0.007 < rad_m < 0.0118:
+            scale_r = min(1.22, 0.0122 / rad_m)
+            e_bl = c_bl[None, :] + (e_bl - c_bl[None, :]) * scale_r
+            v_full_cur[em] = blender_zup_to_gnm_yup_np(e_bl)
+
+        # Center eyeball (X, Z) on the ordered exterior eyelid rim (avoids medial socket bias!)
+        rim_pts = None
+        if skin_quads_l0 is not None and skin_groups_l0 is not None:
+            rim_idx = extract_ordered_eyelid_rim(skin_l0_bl, skin_quads_l0, skin_groups_l0, c_bl, side=side)
+            if len(rim_idx) >= 12:
+                rim_pts = skin_l0_bl[rim_idx]
+        if rim_pts is not None:
+            # Midpoint of horizontal and vertical rim extents = true palpebral fissure center
+            target_x = 0.5 * (float(rim_pts[:, 0].min()) + float(rim_pts[:, 0].max()))
+            target_z = 0.5 * (float(rim_pts[:, 2].min()) + float(rim_pts[:, 2].max()))
+            dx_bl = float(np.clip(target_x - cx, -0.004, 0.004))
+            dz_bl = float(np.clip(target_z - cz, -0.003, 0.003))
+            v_full_cur[em, 0] += dx_bl
+            v_full_cur[em, 1] += dz_bl
+            cx += dx_bl
+            cz += dz_bl
+
+        e_bl = gnm_yup_to_blender_zup_np(v_full_cur[em])
         y_eye_front = float(e_bl[:, 1].min())  # frontmost apex in Blender Z-up (-Y is front)
-        # Measure nearby sculpted anterior eyelid margin around this eye
         near = ref_skin_bl[
             (np.abs(ref_skin_bl[:, 0] - cx) < 0.014)
             & (np.abs(ref_skin_bl[:, 2] - cz) < 0.010)
@@ -111,12 +211,169 @@ def _seat_eyeballs_flush(
         ]
         if len(near) >= 20:
             y_lid_p50 = float(np.median(near[:, 1]))
-            # Desired frontmost eyeball apex sits `recess_behind_lid_m` behind median lid plane (+Y_bl = recessed)
             target_front_y = y_lid_p50 + float(recess_behind_lid_m)
-            shift_y_bl = float(np.clip(target_front_y - y_eye_front, -0.0045, 0.0020))
-            # Blender -Y corresponds to glTF/Y-up +Z
+            shift_y_bl = float(np.clip(target_front_y - y_eye_front, -0.006, 0.0025))
             v_full_cur[em, 2] -= shift_y_bl
     return v_full_cur
+
+
+def _fit_flush_eyeball_globes(
+    skin_l0_bl: np.ndarray,
+    skin_quads_l0: np.ndarray,
+    skin_groups_l0: dict[str, np.ndarray],
+    v_full_eyes_yup: np.ndarray,
+    adapter: GNMBodyAdapter,
+    *,
+    clearance_m: float = 0.00035,
+    sculpted_skin_l2: np.ndarray | None = None,
+    exterior_mask_l2: np.ndarray | None = None,
+) -> dict[str, tuple[np.ndarray, float]]:
+    """Fit smooth anatomical eyeball spheres `(center_bl, radius_m)` flush against the sculpted eyelid rims.
+
+    Eliminates both hollow socket gaps (eyeball sitting too far behind the lid arch) and eyelid-margin
+    damage (`eye_push = 0` when `sculpted_skin_l2` is provided) by solving a 3D least-squares sphere
+    matching orbital yaw and seating it cleanly behind the actual anterior L2 exterior eyelid surface.
+    """
+    globes: dict[str, tuple[np.ndarray, float]] = {}
+    for pname, eye_key, side in (("EyeLeft", "left_eye", "left"), ("EyeRight", "right_eye", "right")):
+        if eye_key not in adapter.vertex_groups:
+            continue
+        em = adapter.vertex_groups[eye_key] > 0.5
+        e_bl = gnm_yup_to_blender_zup_np(v_full_eyes_yup[em])
+        c_init, _ = fit_eye_globe_sphere(e_bl)
+        rim_idx = extract_ordered_eyelid_rim(skin_l0_bl, skin_quads_l0, skin_groups_l0, c_init, side=side)
+        if len(rim_idx) < 12:
+            globes[pname] = (c_init, 0.0132)
+            continue
+        rp = skin_l0_bl[rim_idx]
+        cx0 = 0.5 * (float(rp[:, 0].min()) + float(rp[:, 0].max()))
+        cz0 = 0.5 * (float(rp[:, 2].min()) + float(rp[:, 2].max()))
+        A3 = np.column_stack([2.0 * rp[:, 0], 2.0 * rp[:, 1], 2.0 * rp[:, 2], np.ones(len(rp))])
+        sol3, _, _, _ = np.linalg.lstsq(A3, np.sum(rp ** 2, axis=1), rcond=None)
+        cx = float(np.clip(sol3[0], cx0 - 0.0040, cx0 + 0.0040))
+        cz = float(np.clip(sol3[2], cz0 - 0.0015, cz0 + 0.0015))
+        dx2 = (rp[:, 0] - cx) ** 2 + (rp[:, 2] - cz) ** 2
+        y_r = rp[:, 1]
+        A2 = np.column_stack([2.0 * y_r, np.ones(len(y_r))])
+        sol2, _, _, _ = np.linalg.lstsq(A2, dx2 + y_r ** 2, rcond=None)
+        cy_lsq = float(sol2[0])
+        r_lsq = float(np.sqrt(max(1e-6, float(sol2[1]) + cy_lsq ** 2)))
+        # Scale eyeball radius bounds cleanly to the actual character's palpebral fissure width
+        # (canonical adult eye opening ~28mm -> radius 13.2..15.0mm; scales naturally for petite/tall/stylized builds!)
+        fissure_w = max(0.016, float(rp[:, 0].max() - rp[:, 0].min()))
+        eye_scale = float(np.clip(fissure_w / 0.028, 0.72, 1.45))
+        r_sph = float(max(np.clip(r_lsq, 0.0132 * eye_scale, 0.0150 * eye_scale), np.sqrt(dx2.max()) + 0.0020 * eye_scale))
+        recess_m = max(float(clearance_m), 0.00030)
+        cy_req = y_r + r_sph * np.sqrt(np.maximum(0.0, 1.0 - dx2 / (r_sph ** 2))) + recess_m
+        cy_use = float(np.percentile(cy_req, 95))
+        # Guarantee zero penetration against actual sculpted anterior L2 exterior eyelid skin
+        # so `_enforce_globe_clearance` never pushes/damages a single eyelid margin vertex (`eye_push = 0`)!
+        if sculpted_skin_l2 is not None and len(sculpted_skin_l2) > 0:
+            ext_m = np.ones(len(sculpted_skin_l2), dtype=bool) if exterior_mask_l2 is None else (np.asarray(exterior_mask_l2) > 0.5)
+            near = sculpted_skin_l2[
+                ext_m
+                & (np.abs(sculpted_skin_l2[:, 0] - cx) < r_sph)
+                & (np.abs(sculpted_skin_l2[:, 2] - cz) < r_sph)
+                & (sculpted_skin_l2[:, 1] < cy_use + 0.0035)
+            ]
+            if len(near) > 0:
+                dx2_n = (near[:, 0] - cx) ** 2 + (near[:, 2] - cz) ** 2
+                in_r = dx2_n < (r_sph * 0.995) ** 2
+                if np.any(in_r):
+                    cy_l2_safe = float(np.max(near[in_r, 1] + np.sqrt(np.maximum(0.0, r_sph ** 2 - dx2_n[in_r])))) + recess_m
+                    cy_use = max(cy_use, cy_l2_safe)
+        globes[pname] = (np.array([cx, cy_use, cz], dtype=np.float64), r_sph)
+    return globes
+
+
+def _enforce_globe_clearance(
+    verts_bl: np.ndarray,
+    faces: np.ndarray,
+    eye_globes: dict[str, tuple[np.ndarray, float | tuple[float, float, float]]],
+    exterior_mask: np.ndarray,
+    *,
+    clearance_m: float = 0.00025,
+) -> tuple[np.ndarray, int]:
+    """Push any exterior skin vertex that penetrates an eyeball globe/ellipsoid smoothly out to
+    `1 + clearance` with local tangential fairing so zero 1-pixel stairstep ever forms on the eyelid margin."""
+    v_out = verts_bl.copy()
+    ext = np.asarray(exterior_mask) > 0.5
+    n_push = 0
+    pushed_all = np.zeros(len(v_out), dtype=bool)
+    for c_bl, r_spec in eye_globes.values():
+        if isinstance(r_spec, (tuple, list, np.ndarray)):
+            rx, ry, rz = float(r_spec[0]), float(r_spec[1]), float(r_spec[2])
+        else:
+            rx = ry = rz = float(r_spec)
+        radii = np.array([rx + float(clearance_m), ry + float(clearance_m), rz + float(clearance_m)], dtype=np.float64)
+        dvec = v_out - c_bl[None, :]
+        q_norm = np.linalg.norm(dvec / radii[None, :], axis=1)
+        hit = ext & (q_norm < 1.0) & (dvec[:, 1] < 0.004)
+        if np.any(hit):
+            n_push += int(hit.sum())
+            pushed_all |= hit
+            v_out[hit] = c_bl[None, :] + dvec[hit] / np.maximum(q_norm[hit, None], 1e-8)
+    if n_push > 0:
+        # Smooth only the pushed vertices + 1-ring exterior transition (purely along cam Y depth)
+        f = np.asarray(faces, dtype=np.int32)
+        if f.shape[1] == 4:
+            e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 3]], f[:, [3, 0]]])
+        else:
+            e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+        a, b = e[:, 0], e[:, 1]
+        ring = pushed_all.copy()
+        ring[a[pushed_all[b]]] = True
+        ring[b[pushed_all[a]]] = True
+        ring &= ext
+        for _ in range(2):
+            acc = np.zeros(len(v_out), dtype=np.float64)
+            cnt = np.zeros(len(v_out), dtype=np.float64)
+            dy = v_out[:, 1] - verts_bl[:, 1]
+            np.add.at(acc, a, dy[b])
+            np.add.at(acc, b, dy[a])
+            np.add.at(cnt, a, 1.0)
+            np.add.at(cnt, b, 1.0)
+            avg_dy = np.where(cnt > 0, acc / np.maximum(1.0, cnt), dy)
+            # Only move vertices forward (more negative Y) so clearance is never violated
+            v_out[ring, 1] = np.minimum(v_out[ring, 1], verts_bl[ring, 1] + 0.5 * (dy[ring] + avg_dy[ring]))
+    return v_out, n_push
+
+
+def _build_eye_lid_margins(
+    v_skin_l0_bl: np.ndarray,
+    skin_quads_l0: np.ndarray,
+    skin_groups_l0: dict[str, np.ndarray],
+    eye_globes: dict[str, tuple[np.ndarray, float | tuple[float, float, float]]],
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Generate outward-oriented 3-strip lacrimal wet-edge meniscus strips sealing oblique eye corners."""
+    out: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for pname, side, out_name in (
+        ("EyeLeft", "left", "LidMarginLeft"),
+        ("EyeRight", "right", "LidMarginRight"),
+    ):
+        if pname not in eye_globes:
+            continue
+        c_bl, r_val = eye_globes[pname]
+        r_m = float(np.mean(r_val)) if isinstance(r_val, (tuple, list, np.ndarray)) else float(r_val)
+        rim_idx = extract_ordered_eyelid_rim(v_skin_l0_bl, skin_quads_l0, skin_groups_l0, c_bl, side=side)
+        if len(rim_idx) < 8:
+            continue
+        strip = build_lacrimal_wet_edge_strip(v_skin_l0_bl[rim_idx], c_bl, r_m, side=side)
+        sv = np.asarray(strip["vertices_bl"], dtype=np.float64)
+        sq = np.asarray(strip["quads"], dtype=np.int32)
+        e1 = sv[sq[:, 1]] - sv[sq[:, 0]]
+        e2 = sv[sq[:, 2]] - sv[sq[:, 0]]
+        fn = np.cross(e1, e2)
+        fc = 0.25 * (sv[sq[:, 0]] + sv[sq[:, 1]] + sv[sq[:, 2]] + sv[sq[:, 3]])
+        # Orient every meniscus quad toward the anterior palpebral opening (prevents upper-lid
+        # meniscus quads from flipping upward into the brow skull and triggering face foldovers!)
+        p_fissure_front = c_bl + np.array([0.0, -1.35 * r_m, 0.0], dtype=np.float64)
+        flip = np.einsum("ij,ij->i", fn, p_fissure_front[None, :] - fc) < 0.0
+        if np.any(flip):
+            sq = sq.copy()
+            sq[flip] = sq[flip, ::-1]
+        out[out_name] = (sv, sq)
+    return out
 
 
 def export_clay_glb(
@@ -126,12 +383,14 @@ def export_clay_glb(
     *,
     adapter: GNMBodyAdapter | None = None,
     v_full_eyes_yup: np.ndarray | None = None,
+    eye_globes: dict[str, tuple[np.ndarray, float | tuple[float, float, float]]] | None = None,
+    lid_margins: dict[str, tuple[np.ndarray, np.ndarray]] | None = None,
     include_eyes: bool = True,
     limit: bool = False,
 ) -> Path:
-    v_bl = catmull_clark_limit(verts_bl, quads) if limit else verts_bl
+    v_bl = catmull_clark_limit(verts_bl, quads) if (limit and quads.shape[1] == 4) else verts_bl
     v_yup = blender_zup_to_gnm_yup_np(v_bl).astype(np.float32)
-    tris = quads_to_triangles(quads).astype(np.int32)
+    tris = quads_to_triangles_adaptive(v_bl, quads).astype(np.int32)
     mat_skin = trimesh.visual.material.PBRMaterial(
         name="ClaySkin",
         baseColorFactor=[194, 190, 184, 255],
@@ -144,230 +403,55 @@ def export_clay_glb(
     scene = trimesh.Scene()
     scene.add_geometry(mesh, node_name="Body", geom_name="Body")
 
-    if include_eyes and adapter is not None and v_full_eyes_yup is not None:
-        parts = adapter.split_parts(vertices_override=v_full_eyes_yup)
+    if include_eyes and (eye_globes is not None or (adapter is not None and v_full_eyes_yup is not None)):
         mat_eye = trimesh.visual.material.PBRMaterial(
             name="ClayEye",
             baseColorFactor=[200, 197, 192, 255],
             metallicFactor=0.0,
             roughnessFactor=0.45,
         )
-        for pname in ("EyeLeft", "EyeRight"):
-            if pname not in parts or len(parts[pname].quads) == 0:
-                continue
-            pm = parts[pname]
-            em = trimesh.Trimesh(vertices=pm.vertices.astype(np.float32), faces=quads_to_triangles(pm.quads), process=False)
-            em.visual = trimesh.visual.TextureVisuals(material=mat_eye)
-            scene.add_geometry(em, node_name=pname, geom_name=pname)
+        if eye_globes is not None:
+            for pname, (c_bl_seated, r_globe) in eye_globes.items():
+                sph = trimesh.creation.icosphere(subdivisions=4, radius=1.0)
+                if isinstance(r_globe, (tuple, list, np.ndarray)):
+                    r_vec = np.asarray(r_globe, dtype=np.float64).reshape(1, 3)
+                else:
+                    r_vec = np.full((1, 3), float(r_globe), dtype=np.float64)
+                sph_v_yup = blender_zup_to_gnm_yup_np(
+                    np.asarray(sph.vertices, dtype=np.float64) * r_vec + c_bl_seated[None, :]
+                ).astype(np.float32)
+                em = trimesh.Trimesh(vertices=sph_v_yup, faces=np.asarray(sph.faces, dtype=np.int32), process=False)
+                em.visual = trimesh.visual.TextureVisuals(material=mat_eye)
+                scene.add_geometry(em, node_name=pname, geom_name=pname)
+        else:
+            parts = adapter.split_parts(vertices_override=v_full_eyes_yup)
+            for pname in ("EyeLeft", "EyeRight"):
+                if pname not in parts or len(parts[pname].quads) == 0:
+                    continue
+                pm = parts[pname]
+                e_bl = gnm_yup_to_blender_zup_np(np.asarray(pm.vertices, dtype=np.float64))
+                c_bl, r_fit = fit_eye_globe_sphere(e_bl)
+                r_globe = float(np.clip(r_fit, 0.0124, 0.0140))
+                y_front = float(e_bl[:, 1].min())
+                c_bl_seated = np.array([float(c_bl[0]), y_front + r_globe, float(c_bl[2])], dtype=np.float64)
+                sph = trimesh.creation.icosphere(subdivisions=4, radius=r_globe)
+                sph_v_yup = blender_zup_to_gnm_yup_np(
+                    np.asarray(sph.vertices, dtype=np.float64) + c_bl_seated[None, :]
+                ).astype(np.float32)
+                em = trimesh.Trimesh(vertices=sph_v_yup, faces=np.asarray(sph.faces, dtype=np.int32), process=False)
+                em.visual = trimesh.visual.TextureVisuals(material=mat_eye)
+                scene.add_geometry(em, node_name=pname, geom_name=pname)
+
+    if include_eyes and lid_margins:
+        for lname, (lv_bl, lq) in lid_margins.items():
+            lv_yup = blender_zup_to_gnm_yup_np(np.asarray(lv_bl, dtype=np.float64)).astype(np.float32)
+            lt = quads_to_triangles(np.asarray(lq, dtype=np.int32)).astype(np.int32)
+            lm = trimesh.Trimesh(vertices=lv_yup, faces=lt, process=False)
+            lm.visual = trimesh.visual.TextureVisuals(material=mat_skin)
+            scene.add_geometry(lm, node_name=lname, geom_name=lname)
 
     scene.export(str(out_path), file_type="glb")
     return out_path
-
-
-def relax_lbs_joint_creases(
-    v_bl: np.ndarray,
-    q0: np.ndarray,
-    adapter: GNMBodyAdapter,
-    skin_vidx: np.ndarray,
-) -> np.ndarray:
-    """Volume-preserving Taubin smooth localized strictly to bent-elbow, raised-armpit, and deep bust folds."""
-    v = v_bl.copy()
-    a, b, D_e = edge_incidence(q0, len(v))
-    A_e = (D_e.T @ D_e).tocsr()
-    deg = np.maximum(1.0, A_e.diagonal().astype(np.float64))
-
-    # 1. Elbow-crook crease (`*_arm*` incl. `*_arm_twist_*` x `*_elbow*`) — fixes 0-vert miss!
-    u_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if ("_arm" in jn and "elbow" not in jn)]
-    e_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if "_elbow" in jn or "_forearm" in jn]
-    w_elb = np.zeros(len(v), dtype=np.float64)
-    if u_ids and e_ids:
-        wu = adapter.deform_weights_88[skin_vidx][:, u_ids].sum(axis=1).astype(np.float64)
-        we = adapter.deform_weights_88[skin_vidx][:, e_ids].sum(axis=1).astype(np.float64)
-        w_elb = smooth_ramp(0.03, 0.20, 4.0 * wu * we)
-
-    # 2. Armpit crease (`spine`/`shoulder` x `_arm`)
-    s_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if ("spine" in jn or "shoulder" in jn)]
-    w_ax = np.zeros(len(v), dtype=np.float64)
-    if s_ids and u_ids:
-        ws = adapter.deform_weights_88[skin_vidx][:, s_ids].sum(axis=1).astype(np.float64)
-        wu = adapter.deform_weights_88[skin_vidx][:, u_ids].sum(axis=1).astype(np.float64)
-        w_ax = smooth_ramp(0.04, 0.22, 4.0 * ws * wu)
-
-    # 3. Sharp acute folds on elbows, armpits, and inframammary chest crease
-    vn = compute_vertex_normals(v, q0)
-    ecos = np.einsum("ij,ij->i", vn[a], vn[b])
-    v_sharp = np.zeros(len(v), dtype=np.float64)
-    np.maximum.at(v_sharp, a, smooth_ramp(0.84, 0.45, ecos))
-    np.maximum.at(v_sharp, b, smooth_ramp(0.84, 0.45, ecos))
-    z_min, z_max = float(v[:, 2].min()), float(v[:, 2].max())
-    zf = (v[:, 2] - z_min) / max(0.3, z_max - z_min)
-    y_mid = float(np.median(v[:, 1]))
-    bust_band = (zf >= 0.62) & (zf <= 0.76) & (np.abs(v[:, 0]) < 0.18) & (v[:, 1] < y_mid + 0.02)
-    w_bust = feather_protection_mask(v_sharp * bust_band.astype(np.float64), q0, rings=3, decay=0.75)
-
-    # First run 24 Laplacian passes on the steepest inner-elbow & armpit LBS pinch vertices
-    # (opens baked 80-deg LBS folds cleanly before Taubin fairing!)
-    w_pinch = np.clip(np.maximum(w_elb, w_ax) * feather_protection_mask(v_sharp, q0, rings=3, decay=0.78), 0.0, 1.0)
-    for _ in range(24):
-        v = v - (0.40 * w_pinch)[:, None] * ((A_e @ v) / deg[:, None])
-
-    w_tot = np.clip(np.maximum.reduce([w_elb, 0.95 * w_ax, 0.85 * w_bust]), 0.0, 1.0)
-    for _ in range(42):
-        v = v - (0.45 * w_tot)[:, None] * ((A_e @ v) / deg[:, None])
-        v = v + (0.47 * w_tot)[:, None] * ((A_e @ v) / deg[:, None])
-    return v
-
-
-def polish_localized_creases(
-    v_bl: np.ndarray,
-    quads: np.ndarray,
-    *,
-    cavity_mask: np.ndarray,
-    elbow_axilla_mask: np.ndarray,
-    bust_crease_mask: np.ndarray,
-    hand_mask: np.ndarray,
-    iters: int = 5,
-) -> np.ndarray:
-    """Unfold acute concave V-creases (elbows, armpits, inframammary, finger webs) & polish cavity collars."""
-    v = v_bl.copy()
-    a, b, D = edge_incidence(quads, len(v))
-    A = (D.T @ D).tocsr()
-    deg = np.maximum(1.0, A.diagonal().astype(np.float64))
-    vn = compute_vertex_normals(v, quads)
-    ecos = np.einsum("ij,ij->i", vn[a], vn[b])
-    v_acute = np.zeros(len(v), dtype=np.float64)
-    np.maximum.at(v_acute, a, smooth_ramp(0.86, 0.45, ecos))
-    np.maximum.at(v_acute, b, smooth_ramp(0.86, 0.45, ecos))
-
-    # 1. Targeted Laplacian unfolding strictly on acute 140-deg concave folds in elbows, armpits, & under-bust
-    #    (Taubin alone preserves sharp creases; localized Laplacian opens V-folds without touching smooth skin!)
-    crease_env = np.clip(np.maximum(elbow_axilla_mask, 0.85 * bust_crease_mask), 0.0, 1.0)
-    w_unfold = feather_protection_mask(crease_env * v_acute, quads, rings=3, decay=0.78)
-    for _ in range(max(6, iters * 3)):
-        v = v - (0.38 * w_unfold)[:, None] * ((A @ v) / deg[:, None])
-
-    # 2. Gentle volume-preserving Taubin polish on narrow cavity collars & inter-finger webs
-    cav_collar = feather_protection_mask((cavity_mask > 0.5).astype(np.float64), quads, rings=2, decay=0.70)
-    cav_collar = cav_collar * (1.0 - (cavity_mask > 0.5).astype(np.float64))
-    web_zone = feather_protection_mask(hand_mask * v_acute, quads, rings=2, decay=0.68)
-    w_t = np.clip(np.maximum.reduce([0.45 * cav_collar, 0.70 * web_zone, 0.65 * w_unfold]), 0.0, 1.0)
-    for _ in range(iters):
-        v = v - (0.42 * w_t)[:, None] * ((A @ v) / deg[:, None])
-        v = v + (0.44 * w_t)[:, None] * ((A @ v) / deg[:, None])
-    return v
-
-
-def align_palms_along_camera_ray(
-    v_bl: np.ndarray,
-    q0: np.ndarray,
-    groups: dict[str, np.ndarray],
-    cam: CameraModel,
-    mask: np.ndarray,
-    n_ref_cam: np.ndarray,
-) -> np.ndarray:
-    """Tilt open palms cleanly onto `front_normal.png` strictly along the camera ray (Blender Y)."""
-    v = v_bl.copy()
-    h, w = mask.shape
-    dist_in = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 5)
-    vn_cam = unit_vectors(cam.world_normals_to_cam(compute_vertex_normals(v, q0)))
-    uv, _ = cam.project(v)
-
-    for side, xr in (("right", (0, int(0.24 * w))), ("left", (int(0.76 * w), w))):
-        fa = groups[f"{side}_forearm"] > 0.2
-        hd = groups[f"{side}_hand"] > 0.2
-        fa_pts = v[fa]
-        hd_pts = v[hd]
-        c_hd = hd_pts.mean(axis=0)
-        d_to_hd = np.linalg.norm(fa_pts - c_hd, axis=1)
-        p_wrist = fa_pts[d_to_hd < np.percentile(d_to_hd, 12)].mean(axis=0)
-        p_elbow = fa_pts[d_to_hd > np.percentile(d_to_hd, 88)].mean(axis=0)
-        axis_fa = p_wrist - p_elbow
-        L = float(np.linalg.norm(axis_fa))
-        u = axis_fa / max(1e-6, L)
-
-        sub = np.zeros_like(mask)
-        sub[int(0.16 * h):int(0.35 * h), xr[0]:xr[1]] = True
-        cy, cx = np.unravel_index(np.argmax(np.where(sub, dist_in, 0.0)), dist_in.shape)
-        r_px = max(8, int(round(0.015 * w)))
-        patch = (np.hypot(np.arange(h)[:, None] - cy, np.arange(w)[None, :] - cx) <= r_px) & mask
-        n_obs = n_ref_cam[patch].mean(axis=0)
-        n_obs /= max(1e-6, float(np.linalg.norm(n_obs)))
-
-        v_sel = hd & (np.hypot(uv[:, 0] - cx, uv[:, 1] - cy) <= r_px * 1.3) & (vn_cam[:, 2] > 0.30)
-        if int(v_sel.sum()) < 10:
-            continue
-        n_cur = vn_cam[v_sel].mean(axis=0)
-        n_cur /= max(1e-6, float(np.linalg.norm(n_cur)))
-
-        dkx = float(np.clip(n_obs[0] / max(0.35, n_obs[2]) - n_cur[0] / max(0.35, n_cur[2]), -1.15, 1.15))
-        dkz = float(np.clip(n_obs[1] / max(0.35, n_obs[2]) - n_cur[1] / max(0.35, n_cur[2]), -0.45, 0.45))
-
-        sel = fa | hd
-        rel_e = v[sel] - p_elbow[None, :]
-        t = (rel_e @ u) / max(1e-6, L)
-        w_r = smooth_ramp(0.20, 0.95, t)
-        rel_w = v[sel] - p_wrist[None, :]
-        dy_shift = np.clip(dkx * rel_w[:, 0] + dkz * rel_w[:, 2], -0.045, 0.045) * w_r
-        v[sel, 1] += dy_shift
-        print(
-            f"[Palm Ray-Align] {side:5s} hand: obs={np.round(n_obs, 3)} cur={np.round(n_cur, 3)} "
-            f"-> dkx={dkx:+.3f}, dkz={dkz:+.3f} (max |dy|={np.max(np.abs(dy_shift))*1000:.1f}mm)",
-            flush=True,
-        )
-    return v
-
-
-def align_feet_by_ankle_pitch(
-    v_bl: np.ndarray,
-    q0: np.ndarray,
-    cam: CameraModel,
-    mask: np.ndarray,
-    n_ref_cam: np.ndarray,
-) -> np.ndarray:
-    """Rigidly pitch feet smoothly around the ankle X-axis to match Front instep slope WITHOUT sole folding."""
-    z_min, z_max = float(v_bl[:, 2].min()), float(v_bl[:, 2].max())
-    bh = max(0.3, z_max - z_min)
-    zf = (v_bl[:, 2] - z_min) / bh
-    ankle_band = (zf >= 0.048) & (zf <= 0.072)
-    z_ank = float(np.median(v_bl[ankle_band, 2]))
-    y_ank = float(np.median(v_bl[ankle_band, 1]))
-    w_f = smooth_ramp(0.088, 0.036, zf)
-
-    h, w = mask.shape
-    foot_sel_base = zf < 0.048
-
-    def _pitch(deg: float) -> np.ndarray:
-        v = v_bl.copy()
-        ang = np.deg2rad(deg) * w_f
-        c, s = np.cos(ang), np.sin(ang)
-        dy = v[:, 1] - y_ank
-        dz = v[:, 2] - z_ank
-        # Right-hand rotation around +X: y' = c*y - s*z, z' = s*y + c*z
-        v[:, 1] = y_ank + c * dy - s * dz
-        v[:, 2] = z_ank + s * dy + c * dz
-        return v
-
-    best_deg = 0.0
-    best_err = 1e9
-    for deg in np.linspace(-18.0, 8.0, 27):
-        vt = _pitch(float(deg))
-        vn_cam = unit_vectors(cam.world_normals_to_cam(compute_vertex_normals(vt, q0)))
-        uv, _ = cam.project(vt)
-        ui = np.clip(np.rint(uv[:, 0]).astype(np.int32), 0, w - 1)
-        vi = np.clip(np.rint(uv[:, 1]).astype(np.int32), 0, h - 1)
-        sel = foot_sel_base & (vn_cam[:, 2] > 0.20) & mask[vi, ui]
-        if int(sel.sum()) < 20:
-            continue
-        ang_err = np.degrees(np.arccos(np.clip(np.sum(vn_cam[sel] * n_ref_cam[vi[sel], ui[sel]], axis=-1), -1.0, 1.0)))
-        # Keep mild regularization so toes stay natural in side profile
-        score = float(np.median(ang_err)) + 0.08 * abs(float(deg))
-        if score < best_err:
-            best_err = score
-            best_deg = float(deg)
-
-    v_out = _pitch(best_deg)
-    print(f"[Foot Ankle-Pitch] optimal pitch={best_deg:+.1f}deg (instep normal score={best_err:.2f}deg)", flush=True)
-    return v_out
 
 
 def detect_front_head_glr_anchors(
@@ -433,55 +517,37 @@ def detect_front_head_glr_anchors(
     return [(skin_lidx, c_mapped, w_clean)]
 
 
-def build_wide_appendage_ray_mask(
-    v_bl: np.ndarray,
-    q0: np.ndarray,
-    groups: dict[str, np.ndarray],
-) -> np.ndarray:
-    """Build a C2-smooth `[0, 1]` camera-ray blend mask strictly for hands, feet, and ears.
-
-    Starts at mid-forearm (`t=0.35..0.95`, strictly zero across the entire upper arm & elbow!)
-    so there is ZERO step discontinuity at the elbow and ZERO wrist cuff!
-    """
-    n = len(v_bl)
-    w_arm_hand = np.zeros(n, dtype=np.float64)
-    for side in ("left", "right"):
-        fa = groups[f"{side}_forearm"] > 0.15
-        hd = groups[f"{side}_hand"] > 0.15
-        fa_pts = v_bl[fa]
-        c_hd = v_bl[hd].mean(axis=0)
-        d_to_hd = np.linalg.norm(fa_pts - c_hd, axis=1)
-        p_wrist = fa_pts[d_to_hd < np.percentile(d_to_hd, 12)].mean(axis=0)
-        p_elbow = fa_pts[d_to_hd > np.percentile(d_to_hd, 88)].mean(axis=0)
-        axis_fa = p_wrist - p_elbow
-        L = max(1e-4, float(np.linalg.norm(axis_fa)))
-        u = axis_fa / L
-        sel = fa | hd
-        t = ((v_bl[sel] - p_elbow[None, :]) @ u) / L
-        # Strictly 0.0 across upper arm & elbow (`t <= 0.35`), smooth ramp mid-forearm -> wrist (`0.35..0.95`)!
-        w_arm_hand[sel] = np.maximum(w_arm_hand[sel], smooth_ramp(0.35, 0.95, t))
-
-    z_min, z_max = float(v_bl[:, 2].min()), float(v_bl[:, 2].max())
-    zf = (v_bl[:, 2] - z_min) / max(0.3, z_max - z_min)
-    w_foot = smooth_ramp(0.11, 0.035, zf)
-
-    w_ear = feather_protection_mask(groups.get("ears", np.zeros(n)), q0, rings=6, decay=0.82)
-    return np.clip(np.maximum.reduce([w_arm_hand, w_foot, w_ear]), 0.0, 1.0)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description="Build Mara Stage 0 (Front) via pure-quad Catmull-Clark GNM multires.")
-    ap.add_argument("--work-res", type=int, default=1800, help="Long-edge sensor resolution for Front maps")
+    ap.add_argument("--work-res", type=int, default=2240, help="Long-edge sensor resolution for Front maps")
     ap.add_argument("--levels", type=int, default=2, help="Catmull-Clark multires levels (2 = 508k verts)")
+    ap.add_argument("--max-edge-mm", type=float, default=0.0, help="Conformal refinement threshold (0 = pure Catmull-Clark L2 quads, zero diagonal waffle)")
     ap.add_argument("--trace-dir", type=Path, default=WS / "s0_gnm_v6", help="Sub-step output folder")
     ap.add_argument("--publish", action="store_true", help="Publish final GLB to MAIN steps/step_0_front.glb")
     ap.add_argument("--limit-surface", action="store_true", help="Apply exact Catmull-Clark limit surface on export")
+    ap.add_argument(
+        "--resume-from",
+        choices=("", "01_inplane_l0", "02_prealign_l1", "02b_overhang_l1"),
+        default="",
+        help="Resume from a cached .npz substep checkpoint inside --checkpoint-dir (or --trace-dir) for fast iteration",
+    )
+    ap.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=None,
+        help="Optional directory for .npz substep checkpoints (defaults to --trace-dir)",
+    )
+    ap.add_argument(
+        "--no-calibrate-ortho",
+        action="store_true",
+        help="Disable SO(3) camera-ray perspective-pitch normal-map calibration",
+    )
     args = ap.parse_args()
 
     t0 = time.monotonic()
     args.trace_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Load GNM Body v4 pure-quad SKIN topology + clean open-palm pose prior (`mannequin_pose_fitted.glb`)
+    # 1. Load GNM Body v4 pure-quad SKIN topology + clean posed base (`mannequin_pose_fitted.glb`, NO pose edits!)
     adapter = GNMBodyAdapter(DEFAULT_GNM_BODY_NPZ)
     skin_mask = adapter.vertex_groups["skin"] > 0.5
     skin_vidx = np.flatnonzero(skin_mask).astype(np.int32)
@@ -492,9 +558,15 @@ def main() -> None:
     groups = {k: np.asarray(v[skin_vidx], dtype=np.float64) for k, v in adapter.vertex_groups.items()}
 
     m_base = trimesh.load(str(WS / "mannequin_pose_fitted.glb"), force="mesh")
-    v0_raw = gnm_yup_to_blender_zup_np(np.asarray(m_base.vertices, dtype=np.float64))
-    v0_bl = relax_lbs_joint_creases(v0_raw, q0, adapter, skin_vidx)
-    full_ref_yup = load_full_gnm_reference_pose(adapter, skin_vidx, v0_bl)
+    v0_bl = gnm_yup_to_blender_zup_np(np.asarray(m_base.vertices, dtype=np.float64))
+    full_ref_yup, v_rest_skin_bl = load_full_gnm_reference_pose(adapter, skin_vidx, v0_bl)
+
+    mouth_sock_init = np.clip(groups.get("mouth_sock", np.zeros(len(v0_bl))), 0.0, 1.0)
+    skin_ext_init = np.clip(groups.get("skin_exterior", np.ones(len(v0_bl))), 0.0, 1.0)
+    cav_init = (mouth_sock_init > 0.5) | (skin_ext_init < 0.5)
+    v0_bl, n_lbs_unfolded = _unfold_lbs_joint_creases(v0_bl, v_rest_skin_bl, q0, cav_init)
+    if n_lbs_unfolded > 0:
+        print(f"[Base LBS Unfold] Gently relaxed {n_lbs_unfolded} pose-induced LBS crease edges", flush=True)
 
     # 2. Load calibrated Front camera + native high-res reference photo, mask, and normals
     solved = json.loads((WS / "solved_cameras.json").read_text())
@@ -515,14 +587,20 @@ def main() -> None:
     n_rgb_w = cv2.resize(n_rgb_full, (w, h), interpolation=cv2.INTER_AREA)
     cam_w = CameraModel.from_orbit_dict(cam_d, width=w, height=h)
 
-    n_dec = decode_normal_map(n_rgb_w, blur_sigma=0.35)
+    n_dec = decode_normal_map(n_rgb_w, blur_sigma=0.6)
     n_cam, signs, sign_sc = auto_orient_normal_map(n_dec, v0_bl, q0, cam_w, mask_w)
-    print(f"[Front Sensor] {w}x{h} (ortho_scale={cam_w.ortho_scale_m:.4f}m) | normal_signs={signs} (score={sign_sc:.3f})", flush=True)
+    cal_info: dict = {"applied": False}
+    if not args.no_calibrate_ortho:
+        n_cam, cal_info = calibrate_normal_map_to_ortho(n_cam, v0_bl, q0, cam_w, mask_w)
+    depth_near = None
+    dp = MAPS_DIR / "front_depth.png"
+    if dp.is_file():
+        d_raw = np.asarray(Image.open(dp).convert("L"), dtype=np.float32) / 255.0
+        depth_near = cv2.resize(d_raw, (w, h), interpolation=cv2.INTER_AREA).astype(np.float64)
+    print(f"[Front Sensor] {w}x{h} (ortho_scale={cam_w.ortho_scale_m:.4f}m) | normal_signs={signs} (score={sign_sc:.3f}) | ortho_cal={cal_info}", flush=True)
 
-    # Smooth ray-aligned palm tilt + rigid ankle-pitch foot alignment (zero sole folding!)
-    v0_bl = align_palms_along_camera_ray(v0_bl, q0, groups, cam_w, mask_w, n_cam)
-    v0_bl = align_feet_by_ankle_pitch(v0_bl, q0, cam_w, mask_w, n_cam)
-    v_eyes_0 = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v0_bl)
+    # Pure uniform cam_toward sculpting solves palm/wrist/foot depth continuously without wrist-shear seams!
+    v_eyes_0 = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v0_bl, skin_quads_l0=q0, skin_groups_l0=groups)
     export_clay_glb(v0_bl, q0, args.trace_dir / "00_base_l0.glb", adapter=adapter, v_full_eyes_yup=v_eyes_0)
 
     front_sensor = ViewSensor(
@@ -530,18 +608,28 @@ def main() -> None:
         cam_w,
         mask_w,
         normal_cam=n_cam,
-        depth_near=None,
+        depth_near=depth_near,
         view_weight=1.4,
         normal_weight=1.0,
         contour_weight=1.0,
-        depth_weight=0.0,
+        depth_weight=0.18 if depth_near is not None else 0.0,
         z_tol_m=0.016,
     )
     m0 = front_sensor.evaluate_quick_metrics(v0_bl, q0)
     print(f"[00_base_l0]     metrics={m0}", flush=True)
 
-    # 3. Detect 512px-normalized GLR facial anchors + build clean cavity & freedom masks
-    inplane_anchors = detect_front_head_glr_anchors(adapter, full_to_skin, groups, rgb_full, mask_full, w, h)
+    # 3. Detect 512px-normalized GLR facial anchors (skip when resuming from cached ckpt_01_inplane_l0.npz with anc_pin_l0!)
+    ckpt_dir = args.checkpoint_dir or args.trace_dir
+    ckpt01_p = ckpt_dir / "ckpt_01_inplane_l0.npz"
+    can_skip_glr = False
+    if args.resume_from and ckpt01_p.is_file():
+        with np.load(ckpt01_p, allow_pickle=False) as _d:
+            can_skip_glr = "anc_pin_l0" in _d.files
+    if can_skip_glr:
+        inplane_anchors = []
+        print(f"[GLR] Skipped detection (resuming from {args.resume_from} in {ckpt_dir})", flush=True)
+    else:
+        inplane_anchors = detect_front_head_glr_anchors(adapter, full_to_skin, groups, rgb_full, mask_full, w, h)
 
     freedom_base = compute_people_freedom_mask(v0_bl, groups, scope="whole_body")
     mouth_sock = np.clip(groups.get("mouth_sock", np.zeros(len(v0_bl))), 0.0, 1.0)
@@ -549,183 +637,141 @@ def main() -> None:
     observe_mask = np.clip(skin_ext * (1.0 - mouth_sock), 0.0, 1.0)
     cavity_mask = ((mouth_sock > 0.5) | (skin_ext < 0.5)).astype(np.float64)
 
-    # Damp ears strongly (0.82) during in-plane alignment so helix tips never stretch into elf-ear points!
-    hand_m = np.maximum(groups.get("left_hand", np.zeros(len(v0_bl))), groups.get("right_hand", np.zeros(len(v0_bl))))
+    # Keep mild ear damping (0.20) and full hand freedom so fingertips, forearm edges,
+    # ears, and head crown lock tightly onto `front_mask.png` (`IoU >= 0.993`, spill < 0.8%).
     ear_m = groups.get("ears", np.zeros(len(v0_bl)))
-    ip_freedom = (
-        freedom_base
-        * (1.0 - 0.35 * smooth_ramp(0.35, 0.90, hand_m))
-        * (1.0 - 0.82 * smooth_ramp(0.20, 0.75, ear_m))
-    )
+    ip_freedom = freedom_base * (1.0 - 0.20 * smooth_ramp(0.20, 0.75, ear_m))
 
-    # 4. Substep 01: Orthographic in-plane (right, up) silhouette + GLR facial landmark alignment
-    t1 = time.monotonic()
-    v_aligned = align_front_silhouette_in_plane(
+    # 4. Run the asset-agnostic universal Stage-0 sculpt pipeline (L0 inplane -> L1 C2 prealign ->
+    #    L1 C2 overhang rims -> L2 pure-quad Biharmonic Screened-Poisson -> L2 ray-only C2 polish)
+    v_eyes_1_holder: list[np.ndarray] = []
+
+    def _on_substep(step_name: str, v_step: np.ndarray, f_step: np.ndarray, _met: dict) -> None:
+        if step_name == "01_inplane_l0":
+            ve = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v_step, skin_quads_l0=q0, skin_groups_l0=groups)
+            v_eyes_1_holder[:] = [ve]
+            export_clay_glb(v_step, f_step, args.trace_dir / "01_inplane_l0.glb", adapter=adapter, v_full_eyes_yup=ve)
+        elif step_name == "02_prealign_l1":
+            export_clay_glb(v_step, f_step, args.trace_dir / "02_prealign_l1.glb")
+
+    cfg = SingleViewSculptConfig(
+        subdiv_levels=int(args.levels),
+        max_edge_mm=float(args.max_edge_mm),
+    )
+    res = sculpt_single_view_universal(
         v0_bl,
         q0,
-        front_sensor,
-        freedom=ip_freedom,
+        cam_w,
+        mask_w,
+        n_cam,
+        depth_near=depth_near,
         inplane_anchors=inplane_anchors,
-        cavity_mask=(cavity_mask > 0.5),
-        steps=16,
-        max_shift_m=0.030,
+        freedom_mask=ip_freedom,
+        cavity_mask=cavity_mask,
+        exterior_mask=skin_ext,
+        config=cfg,
+        checkpoint_dir=ckpt_dir,
+        resume_from=(args.resume_from or None),
+        on_substep=_on_substep,
+        verbose=True,
     )
-    v_aligned = follow_frozen_cavities(v0_bl, v_aligned, q0, cavity_mask > 0.5)
-    v_aligned = align_palms_along_camera_ray(v_aligned, q0, groups, cam_w, mask_w, n_cam)
-    front_sensor.clear_cache()
-    m1 = front_sensor.evaluate_quick_metrics(v_aligned, q0)
-    print(f"[01_inplane_l0]  metrics={m1} ({time.monotonic() - t1:.1f}s)", flush=True)
-    v_eyes_1 = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v_aligned)
-    export_clay_glb(v_aligned, q0, args.trace_dir / "01_inplane_l0.glb", adapter=adapter, v_full_eyes_yup=v_eyes_1)
-
-    # 5. Substeps 02..04: Progressive Catmull-Clark L0 -> L1 -> L2 Front Normal Stamping
-    # Smoothly feather cavity protection over 3 rings (`guard_l0`) so lip slits, nostrils, and
-    # eyelids NEVER develop a hard 0->1 zipper edge, while keeping ALL exterior skin at 1.0!
-    guard_l0 = feather_protection_mask(cavity_mask, q0, rings=3, decay=0.72)
-    sculpt_free = np.clip(1.0 - guard_l0, 0.0, 1.0)
-    sculpt_obs = np.clip(observe_mask * (1.0 - 0.90 * guard_l0), 0.0, 1.0)
-
-    # Also build elbow/armpit blend mask (including `*_arm_twist_*`!) for localized crease polish on L0..L2
-    u_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if ("_arm" in jn and "elbow" not in jn)]
-    e_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if "_elbow" in jn or "_forearm" in jn]
-    s_ids = [i for i, jn in enumerate(adapter.deform_joint_names) if ("spine" in jn or "shoulder" in jn)]
-    wu = adapter.deform_weights_88[skin_vidx][:, u_ids].sum(axis=1).astype(np.float64) if u_ids else np.zeros(len(v0_bl))
-    we = adapter.deform_weights_88[skin_vidx][:, e_ids].sum(axis=1).astype(np.float64) if e_ids else np.zeros(len(v0_bl))
-    ws_j = adapter.deform_weights_88[skin_vidx][:, s_ids].sum(axis=1).astype(np.float64) if s_ids else np.zeros(len(v0_bl))
-    elbow_axilla_l0 = np.clip(
-        np.maximum(smooth_ramp(0.03, 0.20, 4.0 * wu * we), smooth_ramp(0.04, 0.22, 4.0 * ws_j * wu)),
-        0.0,
-        1.0,
+    v_sculpt = res.verts_final
+    f_solve = res.faces_final
+    v1_aligned = res.verts_l1
+    q1 = res.quads_l1
+    ext_solve = res.exterior_mask_final
+    cav_solve = res.cavity_mask_final
+    p_metrics = res.metrics.get("03_poisson_l2", {})
+    v_eyes_1 = (
+        v_eyes_1_holder[0]
+        if v_eyes_1_holder
+        else _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, res.verts_l0_aligned, skin_quads_l0=q0, skin_groups_l0=groups)
     )
+    # Note: Do NOT overwrite `sculpt_view_mesh_poisson`'s smooth harmonic socket continuation with a
+    # rigid `follow_frozen_cavities` step (which previously tore a 1-2 mm step at the outer canthus)!
 
-    # C2-smooth camera-ray blend mask strictly across mid-forearm->hand, shin->foot, and ear root (zero elbow seam!)
-    ray_blend_l0 = build_wide_appendage_ray_mask(v_aligned, q0, groups)
-
-    level_opts = {
-        0: LevelOptions(
-            steps=14,
-            carrier_scale_m=0.017,
-            radius=0.18,
-            stiff=0.20,
-            photo=1.50,
-            range_gain=0.0,
-            edge_gain=0.018,
-            retention=0.030,
-            rate=0.66,
-            limit_m=0.065,
-            foldover_threshold=0.38,
-        ),
-        1: LevelOptions(
-            steps=9,
-            carrier_scale_m=0.009,
-            radius=0.11,
-            stiff=0.17,
-            photo=1.50,
-            range_gain=0.0,
-            edge_gain=0.0,
-            retention=0.035,
-            rate=0.64,
-            limit_m=0.008,
-            foldover_threshold=0.40,
-        ),
-        2: LevelOptions(
-            steps=6,
-            carrier_scale_m=0.006,
-            radius=0.08,
-            stiff=0.17,
-            photo=1.50,
-            range_gain=0.0,
-            edge_gain=0.0,
-            retention=0.035,
-            rate=0.60,
-            limit_m=0.0025,
-            foldover_threshold=0.42,
-        ),
-    }
-
-    # 5. Substeps 02..04: Progressive Catmull-Clark L0 -> L1 -> L2 with ZERO elbow-tube shrinking!
-    lvl_results = run_progressive_multires_sculpt(
-        v_aligned,
-        q0,
-        [front_sensor],
-        freedom=sculpt_free,
-        observe_mask=sculpt_obs,
-        cavity_mask=None,
-        base_verts_ref=v_aligned,
-        levels=args.levels,
-        level_options=level_opts,
-        strict_front_lock=True,
-        front_ray_dir=cam_w.cam_toward,
-        ray_blend_mask=ray_blend_l0,
-    )
-
-    # Seat eyeballs flush behind the FINAL sculpted eyelid rim (eliminates dark 4mm eye moat!)
+    # Fit smooth anatomical eyeball globes directly flush against the sculpted eyelid rims
     v_full_eyes = _seat_eyeballs_flush(
-        adapter, full_ref_yup, skin_vidx, lvl_results[0].vertices,
-        sculpted_skin_bl=lvl_results[-1].vertices, recess_behind_lid_m=0.0012,
+        adapter,
+        full_ref_yup,
+        skin_vidx,
+        v_sculpt[: len(v0_bl)],
+        sculpted_skin_bl=v_sculpt,
+        recess_behind_lid_m=0.00035,
+        skin_quads_l0=q0,
+        skin_groups_l0=groups,
     )
-
-    # Bust/inframammary crease band mask (for localized acute-fold unfolding only)
-    z0_a, z1_a = float(v_aligned[:, 2].min()), float(v_aligned[:, 2].max())
-    zf_a = (v_aligned[:, 2] - z0_a) / max(0.3, z1_a - z0_a)
-    y_mid_a = float(np.median(v_aligned[:, 1]))
-    bust_crease_l0 = (
-        smooth_ramp(0.61, 0.65, zf_a)
-        * smooth_ramp(0.75, 0.71, zf_a)
-        * smooth_ramp(0.19, 0.14, np.abs(v_aligned[:, 0]))
-        * smooth_ramp(y_mid_a + 0.02, y_mid_a - 0.02, v_aligned[:, 1])
+    eye_globes = _fit_flush_eyeball_globes(
+        v_sculpt[: len(v0_bl)],
+        q0,
+        groups,
+        v_full_eyes,
+        adapter,
+        clearance_m=0.00035,
+        sculpted_skin_l2=v_sculpt,
+        exterior_mask_l2=(ext_solve > 0.5) & (cav_solve <= 0.5),
     )
+    v_sculpt, n_push = _enforce_globe_clearance(
+        v_sculpt,
+        f_solve,
+        eye_globes,
+        (ext_solve > 0.5) & (cav_solve <= 0.5),
+        clearance_m=0.00025,
+    )
+    lid_margins = _build_eye_lid_margins(v_sculpt[: len(v0_bl)], q0, groups, eye_globes)
 
-    cav_cur = cavity_mask.copy()
-    ext_cur = skin_ext.copy()
-    elax_cur = elbow_axilla_l0.copy()
-    bust_cur = bust_crease_l0.copy()
-    hd_cur = hand_m.copy()
-    v_ref_cur = v_aligned.copy()
-    q_cur = q0
-    final_glb = args.trace_dir / "00_base_l0.glb"
-    for r in lvl_results:
-        if r.level > 0:
-            op_m, q_cur = catmull_clark_operator(len(cav_cur), q_cur, smooth=False)
-            cav_cur = op_m @ cav_cur
-            ext_cur = op_m @ ext_cur
-            elax_cur = op_m @ elax_cur
-            bust_cur = op_m @ bust_cur
-            hd_cur = op_m @ hd_cur
-            op_v, _ = catmull_clark_operator(len(v_ref_cur), lvl_results[r.level - 1].quads, smooth=True)
-            v_ref_cur = op_v @ lvl_results[r.level - 1].vertices
-        v_clean = follow_frozen_cavities(v_ref_cur, r.vertices, r.quads, cav_cur > 0.5)
-        v_clean = polish_localized_creases(
-            v_clean,
-            r.quads,
-            cavity_mask=cav_cur,
-            elbow_axilla_mask=elax_cur,
-            bust_crease_mask=bust_cur,
-            hand_mask=hd_cur,
-            iters=6 if r.level == args.levels else 4,
-        )
-        v_clean, n_push = enforce_eyeball_clearance(
-            v_clean, groups, v_full_eyes, adapter, skin_exterior_mask=ext_cur, clearance_m=0.0005
-        )
-        r.vertices = v_clean
-        step_name = f"0{2 + r.level}_sculpt_l{r.level}.glb"
-        out_p = args.trace_dir / step_name
-        use_lim = bool(args.limit_surface and r.level == args.levels)
-        export_clay_glb(
-            v_clean, r.quads, out_p,
-            adapter=adapter, v_full_eyes_yup=v_full_eyes, include_eyes=True, limit=use_lim,
-        )
-        final_glb = out_p
-        print(
-            f"[{step_name[:-4]:14s}] verts={len(v_clean)} inverted={r.inverted_tris} eye_push={n_push} "
-            f"min_area={r.min_area_ratio} metrics={r.view_metrics['front']} ({r.seconds:.1f}s)",
-            flush=True,
-        )
+    # Export trace checkpoints (`02_inplane_l1.glb`, `04_sculpt_l2.glb`)
+    export_clay_glb(v1_aligned, q1, args.trace_dir / "02_inplane_l1.glb", adapter=adapter, v_full_eyes_yup=v_eyes_1)
+    final_glb = args.trace_dir / "04_sculpt_l2.glb"
+    export_clay_glb(
+        v_sculpt,
+        f_solve,
+        final_glb,
+        adapter=adapter,
+        eye_globes=eye_globes,
+        lid_margins=lid_margins,
+        include_eyes=True,
+        limit=bool(args.limit_surface),
+    )
+    front_sensor.clear_cache()
+    m_fin = front_sensor.evaluate_quick_metrics(v_sculpt, f_solve)
+    print(
+        f"[04_sculpt_l2  ] verts={len(v_sculpt)} eye_push={n_push} poisson={p_metrics} metrics={m_fin}",
+        flush=True,
+    )
 
     if args.publish:
         dst = PUB_DIR / "steps/step_0_front.glb"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(final_glb, dst)
+        # Keep Sculpt Inspector manifest pinned to Stage 0 so `/sculpt.html` shows Stage 0 live!
+        mp = PUB_DIR / "manifest.json"
+        if mp.is_file():
+            m = json.loads(mp.read_text())
+            m["title"] = f"Mara (GNM Pure-Quad Stage 0 Front Lock — {args.trace_dir.name})"
+            m["sculpt_glb"] = "steps/step_0_front.glb"
+            m["default_stage_idx"] = 0
+            m["stages"] = [{
+                "key": "stage_0_front",
+                "label": f"0. Front Locked ({args.trace_dir.name})",
+                "focus_view": "front",
+                "glb": "steps/step_0_front.glb",
+            }]
+            for vw in m.get("views", []):
+                if vw.get("view_name") == "front":
+                    vw["diagnostics"] = {
+                        "iou": m_fin.get("iou"),
+                        "normal_deg_p50": m_fin.get("normal_deg_p50"),
+                        "normal_deg_p90": m_fin.get("normal_deg_p90"),
+                    }
+            mp.write_text(json.dumps(m, indent=2) + "\n")
+        idx_p = PUB_DIR.parent / "index.json"
+        if idx_p.is_file():
+            idx = json.loads(idx_p.read_text())
+            for ch in idx.get("characters", []):
+                if ch.get("id") == "mara" and "main" in ch:
+                    ch["main"]["label"] = f"Stage 0 Front Locked ({args.trace_dir.name})"
+            idx_p.write_text(json.dumps(idx, indent=2) + "\n")
         print(f"[Published MAIN] {dst}", flush=True)
 
     print(f"[DONE] Total elapsed {time.monotonic() - t0:.1f}s -> {final_glb}", flush=True)

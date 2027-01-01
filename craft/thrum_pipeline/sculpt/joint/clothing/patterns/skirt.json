@@ -1,0 +1,92 @@
+{
+ "name": "skirt",
+ "title": "Flared skirt of a summer dress",
+ "about": "Six gores that go on where the bodice's seams end. They follow the body to the hips and spread from there. Lengths in millimetres. What ends in _0, _a, _b, _c is measured on the wearer from the waist down to the hips; eases are what the skirt is wider than the wearer, all round.",
+ "layer": 1,
+ "design": {"ease_belly": 30, "ease_hip": 55, "sweep": 2.05, "above_knee": 65},
+ "let": [
+  ["low", "fork_y - knee_y - above_knee"],
+  ["looser_a", "1 + ease_belly / (front_a + back_a + 2 * (front_l_a + back_l_a))"],
+  ["looser_b", "1 + (ease_belly + ease_hip) / 2 / (front_b + back_b + 2 * (front_l_b + back_l_b))"],
+  ["looser_c", "1 + ease_hip / (front_c + back_c + 2 * (front_l_c + back_l_c))"],
+  ["front_wa", "front_a * looser_a"],
+  ["front_wb", "front_b * looser_b"],
+  ["front_wc", "front_c * looser_c"],
+  ["front_l_wa", "front_l_a * looser_a"],
+  ["front_l_wb", "front_l_b * looser_b"],
+  ["front_l_wc", "front_l_c * looser_c"],
+  ["back_l_wa", "back_l_a * looser_a"],
+  ["back_l_wb", "back_l_b * looser_b"],
+  ["back_l_wc", "back_l_c * looser_c"],
+  ["back_wa", "back_a * looser_a"],
+  ["back_wb", "back_b * looser_b"],
+  ["back_wc", "back_c * looser_c"],
+  ["flare", "max(20, (hip * sweep - (front_wc + back_wc + 2 * (front_l_wc + back_l_wc))) / 12)"],
+  ["fall", "low * low / hypot(low, flare)"],
+  ["front_hem", "front_wc + 2 * flare"],
+  ["front_lean", "max(0, (front_wc - front_wb) / (down_front_c + down_front_c - down_front_b - down_front_b))"],
+  ["front_sag", "front_0 / 6 * (front_wa - front_0) / (down_front_a + down_front_a)"],
+  ["front_dip", "(front_sag * 0.75 + front_mid + low - (down_front_c + down_front_c) / 2 - fall) / 0.75"],
+  ["front_l_hem", "front_l_wc + 2 * flare"],
+  ["front_l_lean", "max(0, (front_l_wc - front_l_wb) / (down_front_c + down_side_c - down_front_b - down_side_b))"],
+  ["front_l_sag", "front_l_0 / 6 * (front_l_wa - front_l_0) / (down_front_a + down_side_a)"],
+  ["front_l_dip", "(front_l_sag * 0.75 + front_l_mid + low - (down_front_c + down_side_c) / 2 - fall) / 0.75"],
+  ["back_l_hem", "back_l_wc + 2 * flare"],
+  ["back_l_lean", "max(0, (back_l_wc - back_l_wb) / (down_side_c + down_back_c - down_side_b - down_back_b))"],
+  ["back_l_sag", "back_l_0 / 6 * (back_l_wa - back_l_0) / (down_side_a + down_back_a)"],
+  ["back_l_dip", "(back_l_sag * 0.75 + back_l_mid + low - (down_side_c + down_back_c) / 2 - fall) / 0.75"],
+  ["back_hem", "back_wc + 2 * flare"],
+  ["back_lean", "max(0, (back_wc - back_wb) / (down_back_c + down_back_c - down_back_b - down_back_b))"],
+  ["back_sag", "back_0 / 6 * (back_wa - back_0) / (down_back_a + down_back_a)"],
+  ["back_dip", "(back_sag * 0.75 + back_mid + low - (down_back_c + down_back_c) / 2 - fall) / 0.75"]
+ ],
+ "panels": {
+  "front": {
+   "fabric": "lawn", "place": {"how": "hang"}, "rests": "skirt", "fold": true,
+   "points": {"hem_c": [0, "-down_front_c - fall - front_dip * 0.75"], "hem_b": ["front_hem / 2", "-down_front_c - fall"], "hip_b": ["front_wc / 2", "-down_front_c"], "top_b": ["front_0 / 2", 0], "top_c": [0, "-front_sag * 0.75"]},
+   "edges": [["hem_c", "hem_b", "hem", [["front_hem / 6", "-down_front_c - fall - front_dip * 0.75"], ["front_hem / 3", "-down_front_c - fall - front_dip * 0.40"]]],
+             ["hem_b", "hip_b", "low", [["(front_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * front_lean))", "-down_front_c - fall * 2 / 3"], ["(front_wc / 2 + fall / 3 * front_lean)", "-down_front_c - fall / 3"]]],
+             ["hip_b", "top_b", "hip", [["(2 * (front_0 / 2) - 9 * (front_wa / 2) + 18 * (front_wb / 2) - 5 * (front_wc / 2)) / 6", "(2 * (0) - 9 * (-down_front_a) + 18 * (-down_front_b) - 5 * (-down_front_c)) / 6"], ["(-5 * (front_0 / 2) + 18 * (front_wa / 2) - 9 * (front_wb / 2) + 2 * (front_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_front_a) - 9 * (-down_front_b) + 2 * (-down_front_c)) / 6"]]],
+             ["top_b", "top_c", "top", [["front_0 / 3", "-front_sag * 0.40"], ["front_0 / 6", "-front_sag * 0.75"]]]]
+  },
+  "front_l": {
+   "fabric": "lawn", "place": {"how": "hang"}, "rests": "skirt",
+   "points": {"hem_a": ["-front_l_hem / 2", "-down_front_c - fall"], "hem_b": ["front_l_hem / 2", "-down_side_c - fall"], "hip_b": ["front_l_wc / 2", "-down_side_c"], "top_b": ["front_l_0 / 2", 0], "top_a": ["-front_l_0 / 2", 0], "hip_a": ["-front_l_wc / 2", "-down_front_c"]},
+   "edges": [["hem_a", "hem_b", "hem", [["-front_l_hem / 6", "-down_front_c * 2 / 3 - down_side_c / 3 - fall - front_l_dip"], ["front_l_hem / 6", "-down_front_c / 3 - down_side_c * 2 / 3 - fall - front_l_dip"]]],
+             ["hem_b", "hip_b", "side_low", [["(front_l_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * front_l_lean))", "-down_side_c - fall * 2 / 3"], ["(front_l_wc / 2 + fall / 3 * front_l_lean)", "-down_side_c - fall / 3"]]],
+             ["hip_b", "top_b", "side_hip", [["(2 * (front_l_0 / 2) - 9 * (front_l_wa / 2) + 18 * (front_l_wb / 2) - 5 * (front_l_wc / 2)) / 6", "(2 * (0) - 9 * (-down_side_a) + 18 * (-down_side_b) - 5 * (-down_side_c)) / 6"], ["(-5 * (front_l_0 / 2) + 18 * (front_l_wa / 2) - 9 * (front_l_wb / 2) + 2 * (front_l_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_side_a) - 9 * (-down_side_b) + 2 * (-down_side_c)) / 6"]]],
+             ["top_b", "top_a", "top", [["front_l_0 / 6", "-front_l_sag"], ["-front_l_0 / 6", "-front_l_sag"]]],
+             ["top_a", "hip_a", "front_hip", [["(-5 * (-front_l_0 / 2) + 18 * (-front_l_wa / 2) - 9 * (-front_l_wb / 2) + 2 * (-front_l_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_front_a) - 9 * (-down_front_b) + 2 * (-down_front_c)) / 6"], ["(2 * (-front_l_0 / 2) - 9 * (-front_l_wa / 2) + 18 * (-front_l_wb / 2) - 5 * (-front_l_wc / 2)) / 6", "(2 * (0) - 9 * (-down_front_a) + 18 * (-down_front_b) - 5 * (-down_front_c)) / 6"]]],
+             ["hip_a", "hem_a", "front_low", [["-(front_l_wc / 2 + fall / 3 * front_l_lean)", "-down_front_c - fall / 3"], ["-(front_l_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * front_l_lean))", "-down_front_c - fall * 2 / 3"]]]]
+  },
+  "front_r": {"mirror": "front_l", "rests": "skirt"},
+  "back_l": {
+   "fabric": "lawn", "place": {"how": "hang"}, "rests": "skirt",
+   "points": {"hem_a": ["-back_l_hem / 2", "-down_side_c - fall"], "hem_b": ["back_l_hem / 2", "-down_back_c - fall"], "hip_b": ["back_l_wc / 2", "-down_back_c"], "top_b": ["back_l_0 / 2", 0], "top_a": ["-back_l_0 / 2", 0], "hip_a": ["-back_l_wc / 2", "-down_side_c"]},
+   "edges": [["hem_a", "hem_b", "hem", [["-back_l_hem / 6", "-down_side_c * 2 / 3 - down_back_c / 3 - fall - back_l_dip"], ["back_l_hem / 6", "-down_side_c / 3 - down_back_c * 2 / 3 - fall - back_l_dip"]]],
+             ["hem_b", "hip_b", "back_low", [["(back_l_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * back_l_lean))", "-down_back_c - fall * 2 / 3"], ["(back_l_wc / 2 + fall / 3 * back_l_lean)", "-down_back_c - fall / 3"]]],
+             ["hip_b", "top_b", "back_hip", [["(2 * (back_l_0 / 2) - 9 * (back_l_wa / 2) + 18 * (back_l_wb / 2) - 5 * (back_l_wc / 2)) / 6", "(2 * (0) - 9 * (-down_back_a) + 18 * (-down_back_b) - 5 * (-down_back_c)) / 6"], ["(-5 * (back_l_0 / 2) + 18 * (back_l_wa / 2) - 9 * (back_l_wb / 2) + 2 * (back_l_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_back_a) - 9 * (-down_back_b) + 2 * (-down_back_c)) / 6"]]],
+             ["top_b", "top_a", "top", [["back_l_0 / 6", "-back_l_sag"], ["-back_l_0 / 6", "-back_l_sag"]]],
+             ["top_a", "hip_a", "side_hip", [["(-5 * (-back_l_0 / 2) + 18 * (-back_l_wa / 2) - 9 * (-back_l_wb / 2) + 2 * (-back_l_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_side_a) - 9 * (-down_side_b) + 2 * (-down_side_c)) / 6"], ["(2 * (-back_l_0 / 2) - 9 * (-back_l_wa / 2) + 18 * (-back_l_wb / 2) - 5 * (-back_l_wc / 2)) / 6", "(2 * (0) - 9 * (-down_side_a) + 18 * (-down_side_b) - 5 * (-down_side_c)) / 6"]]],
+             ["hip_a", "hem_a", "side_low", [["-(back_l_wc / 2 + fall / 3 * back_l_lean)", "-down_side_c - fall / 3"], ["-(back_l_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * back_l_lean))", "-down_side_c - fall * 2 / 3"]]]]
+  },
+  "back_r": {"mirror": "back_l", "rests": "skirt"},
+  "back": {
+   "fabric": "lawn", "place": {"how": "hang"}, "rests": "skirt", "fold": true,
+   "points": {"hem_c": [0, "-down_back_c - fall - back_dip * 0.75"], "hem_b": ["back_hem / 2", "-down_back_c - fall"], "hip_b": ["back_wc / 2", "-down_back_c"], "top_b": ["back_0 / 2", 0], "top_c": [0, "-back_sag * 0.75"]},
+   "edges": [["hem_c", "hem_b", "hem", [["back_hem / 6", "-down_back_c - fall - back_dip * 0.75"], ["back_hem / 3", "-down_back_c - fall - back_dip * 0.40"]]],
+             ["hem_b", "hip_b", "low", [["(back_wc / 2 + flare - fall / 3 * (1.5 * flare / fall - 0.5 * back_lean))", "-down_back_c - fall * 2 / 3"], ["(back_wc / 2 + fall / 3 * back_lean)", "-down_back_c - fall / 3"]]],
+             ["hip_b", "top_b", "hip", [["(2 * (back_0 / 2) - 9 * (back_wa / 2) + 18 * (back_wb / 2) - 5 * (back_wc / 2)) / 6", "(2 * (0) - 9 * (-down_back_a) + 18 * (-down_back_b) - 5 * (-down_back_c)) / 6"], ["(-5 * (back_0 / 2) + 18 * (back_wa / 2) - 9 * (back_wb / 2) + 2 * (back_wc / 2)) / 6", "(-5 * (0) + 18 * (-down_back_a) - 9 * (-down_back_b) + 2 * (-down_back_c)) / 6"]]],
+             ["top_b", "top_c", "top", [["back_0 / 3", "-back_sag * 0.40"], ["back_0 / 6", "-back_sag * 0.75"]]]]
+  }
+ },
+ "seams": [
+  ["front.low.a", "front_l.front_low"], ["front.hip.a", "front_l.front_hip"],
+  ["front.low.b", "front_r.front_low"], ["front.hip.b", "front_r.front_hip"],
+  ["front_l.side_low", "back_l.side_low"], ["front_l.side_hip", "back_l.side_hip"],
+  ["front_r.side_low", "back_r.side_low"], ["front_r.side_hip", "back_r.side_hip"],
+  ["back_l.back_low", "back.low.b"], ["back_l.back_hip", "back.hip.b"],
+  ["back_r.back_low", "back.low.a"], ["back_r.back_hip", "back.hip.a"]
+ ],
+ "hems": {"front.hem.a": 14, "front.hem.b": 14, "back.hem.a": 14, "back.hem.b": 14, "front_l.hem": 14, "front_r.hem": 14, "back_l.hem": 14, "back_r.hem": 14}
+}

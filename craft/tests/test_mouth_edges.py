@@ -1,0 +1,102 @@
+"""An open photograph observes an edge only when the opposing row clears it."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from thrum_pipeline.sculpt.joint import mouth_edges as edges, mouth_seat as seat
+from thrum_pipeline.sculpt.joint.filmed import LOWER_TEETH, UPPER_TEETH, LOWER_LIP
+
+
+class Seat(unittest.TestCase):
+    def setUp(self):
+        self.rest = np.array([[-.006, .015, .07], [.006, .015, .071], [.006, .007, .071],
+                              [-.006, .007, .07], [.021, .03, .11]])
+        self.cast = self.rest + [.002, .004, .003]
+        self.cast[-1, 2] += .007
+        self.fit = SimpleNamespace(arches=SimpleNamespace(quads=np.array([[0, 1, 2, 3], [0, 1, 2, 4]]),
+                                                         number=np.array([21, 14])),
+                                   fine0=self.rest, up=np.zeros(6), bite=np.arange(6, dtype=float))
+
+    def test_seating_both_rows_preserves_rotated_and_rest_projections(self):
+        views = []
+        for a in (0., .86, -.68):
+            views.append(SimpleNamespace(R=Rotation.from_rotvec([.08, a, .015]).as_matrix(),
+                                         t=np.array([.01, .02, .7]), low=np.array([1., .32, 1., 12., 1., 0.])))
+        def projected(view):
+            p = self.cast[:4]+self.fit.up[:3]*.001
+            q = self.cast[:4] @ Rotation.from_rotvec(np.deg2rad(view.low[3:])).as_matrix().T+view.low[:3]*.001
+            return np.vstack((p,q)) @ view.R.T + view.t
+        before = [projected(v) for v in views]
+        self.assertAlmostEqual(seat.register(self.fit, views, self.cast), -3.)
+        for v, was in zip(views, before):
+            np.testing.assert_allclose(projected(v), was, atol=1e-10)
+        np.testing.assert_allclose(self.fit.bite, [0.,1.,-1.,3.,4.,5.], atol=1e-10)
+
+    def test_already_supported_not_pulled_out(self):
+        self.assertEqual(seat.register(self.fit, [], self.rest-[0, 0, .002]), 0.)
+        np.testing.assert_array_equal(self.fit.up, np.zeros(6))
+
+    def test_no_invented_front_edge(self):
+        self.fit.arches.number[:] = 15
+        with self.assertRaises(ValueError):
+            seat.register(self.fit, [], self.cast)
+
+
+class Film(unittest.TestCase):
+    def test_hinge_recovery_accounts_for_oblique_pitch(self):
+        pivot, tip, upper = np.array([.1, 9, -72]), np.array([0., 1, 0]), np.array([0., 0., 2.])
+        angles = np.radians([8., 14., 22.])
+        down = Rotation.from_euler("YXZ", [[4,-6,5], [12,2,-1], [-7,6,2]], degrees=True).as_matrix()[:, 1]*-1
+        opened = Rotation.from_euler("X", angles[:, None]).apply(tip-pivot)+pivot
+        observed = ((opened-upper)*down).sum(1)
+        theta, valid = edges.opened(down, observed, pivot, upper, tip)
+        self.assertTrue(valid.all())
+        np.testing.assert_allclose(theta, angles)
+        np.testing.assert_allclose(edges.rotated(down, theta) @ (tip-pivot), ((opened-pivot)*down).sum(1))
+        self.assertFalse(edges.opened(down, observed+100, pivot, upper, tip)[1].any())
+
+    def test_covered_crowns_are_not_constraints(self):
+        m = np.zeros((48,48), np.uint8)
+        m[24:31, 4:44] = LOWER_TEETH
+        m[13:24, 4:12] = UPPER_TEETH
+        m[21:24, 36:44] = LOWER_LIP
+        m[24:31, 19:29] = 0
+        m[25, 19:29] = LOWER_TEETH
+        x,y = edges.visible(m, np.array([0,0,48]), np.array([24,24]), 2)
+        self.assertTrue(len(x) > 5)
+        self.assertTrue(np.all((x>=-6) & (x<6) & (abs(x)>2)))
+        self.assertTrue(np.isnan(edges.sample(x,y,0,1.5)))
+        self.assertTrue(np.isfinite(edges.sample(x,y,-4.,1.5)))
+
+    def test_unsupported_single_view_rejected(self):
+        with TemporaryDirectory() as home:
+            fn = Path(home)/"shot_clean.npz"
+            np.savez(fn, cameras=np.eye(3)[None])
+            with self.assertRaisesRegex(ValueError, "multiview"):
+                edges.read(fn)
+
+    def test_edge_rows_constrain_shape_but_not_placement(self):
+        class Teeth:
+            def slice(self, k):
+                i = edges.ALL.index(k)
+                return slice(i,i+1)
+        p = np.zeros((len(edges.ALL), 3))
+        J = np.zeros((len(edges.ALL), 3, len(edges.NAMES)))
+        J[:, :, :3] = np.eye(3)[None]
+        for k, x in zip(edges.LOWER, [-20,-16,-12,-8,-3,3,8,12,16,20], strict=True):
+            p[edges.ALL.index(k),0] = x
+        pivot = np.array([0,0,-80.])
+        x = np.arange(-14.,14.1,.25)
+        data = [edges.Edge(i,x,-(x < -10).astype(float),4.,10.,
+                           np.array([1.,0.,0.]),np.array([0.,-1.,0.])) for i in range(5)]
+        raster = edges.Evidence(pivot, [data])
+        rows = list(raster.terms(Teeth(), p, J))
+        self.assertEqual(len(rows),5)
+        self.assertLess(rows[0][2],0)
+        for i, a, _ in rows:
+            self.assertAlmostEqual(np.sum(a[i%len(edges.NAMES)==1]), 0., places=6)
+        self.assertFalse(list(edges.Evidence(pivot, [data[:2]]).terms(Teeth(), p, J)))

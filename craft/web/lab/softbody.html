@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flesh</title>
+<style>
+:root{color-scheme:dark;--ink:#ece7e1;--dim:#a39c93;--line:#3a3633;--field:#242220;--mark:#e8b27d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1d1c1b;color:var(--ink);font:14px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+aside{position:fixed;top:0;right:0;bottom:0;width:288px;padding:18px 18px 22px;overflow:auto;background:linear-gradient(90deg,transparent,#1d1c1bcc 18%,#1d1c1b 40%)}
+h1{font-size:15px;font-weight:600;margin:0 0 10px}
+h2{font-size:12px;font-weight:600;color:var(--dim);margin:18px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:7px;padding:5px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--mark);border-color:var(--mark);color:#221a12}
+button:focus-visible,label:focus-within{outline:2px solid var(--mark);outline-offset:2px}
+label{display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer}
+input[type=range]{width:100%;accent-color:var(--mark)}
+input[type=checkbox]{accent-color:var(--mark);width:15px;height:15px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}td{padding:2px 0;color:var(--dim)}td+td{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+#say{position:fixed;left:18px;bottom:16px;color:var(--dim);max-width:46ch}
+.tag{position:fixed;top:14px;color:var(--dim);font-size:13px}
+@media(max-width:760px){aside{top:auto;width:100%;height:44%;background:#1d1c1bee}}
+</style>
+</head>
+<body>
+<canvas></canvas>
+<div class="tag" id="left" style="left:18px"></div><div class="tag" id="right"></div>
+<aside id="panel"></aside>
+<div id="say">Loading</div>
+<script type="module" src="./softbody/page.js"></script>
+</body>
+</html>

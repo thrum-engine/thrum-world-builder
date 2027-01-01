@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Character</title>
+<link rel="icon" href="/mark.svg">
+<style>
+  :root{color-scheme:dark;--ink:#e9e6e1;--dim:#a29d95;--line:#3a3835;--panel:#1c1b1ae6;--on:#d8a27a}
+  *{box-sizing:border-box}
+  body{margin:0;height:100dvh;overflow:hidden;background:#171615;color:var(--ink);font:14px/1.4 ui-sans-serif,system-ui,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  aside{position:fixed;top:16px;right:16px;width:248px;max-height:calc(100dvh - 32px);overflow:auto;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  h1{font-size:15px;margin:0 0 2px}
+  p{margin:0 0 12px;color:var(--dim)}
+  fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:10px 0}
+  legend{float:left;width:100%;padding:0 0 6px;color:var(--dim)}
+  legend+*{clear:both}
+  .row{display:flex;flex-wrap:wrap;gap:6px}
+  button{flex:1 1 auto;min-height:32px;padding:4px 10px;color:inherit;background:#2a2826;border:1px solid var(--line);border-radius:6px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--dim)}
+  button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#1c1410}
+  :focus-visible{outline:2px solid var(--on);outline-offset:2px}
+  label{display:grid;grid-template-columns:82px 1fr;align-items:center;gap:8px;min-height:28px}
+  input[type=range]{width:100%;accent-color:var(--on)}
+  output{position:fixed;left:16px;bottom:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+  @media(max-width:640px){aside{top:auto;bottom:8px;right:8px;left:8px;width:auto;max-height:42dvh}output{top:12px;bottom:auto}}
+</style>
+<canvas aria-label="Character, drag to turn, scroll to zoom, hold Shift and drag to press the skin"></canvas>
+<aside>
+  <h1 id="name">Loading…</h1>
+  <p id="note">Drag to turn, scroll to zoom. Shift-drag presses the skin.</p>
+  <fieldset><legend>Movement</legend><div class="row" id="clips"></div></fieldset>
+  <fieldset><legend>View</legend><div class="row" id="shots"></div></fieldset>
+  <fieldset><legend>Surface</legend><div class="row" id="looks"></div></fieldset>
+  <fieldset><legend>Light</legend><label>Direction<input id="light" type="range" min="-180" max="180" value="-38"></label></fieldset>
+  <fieldset><legend>Face</legend><div id="faces"></div></fieldset>
+</aside>
+<output id="stats"></output>
+<script type="module" src="./actor.js"></script>
+</html>

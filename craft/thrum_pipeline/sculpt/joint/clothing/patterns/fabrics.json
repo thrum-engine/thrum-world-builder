@@ -1,0 +1,19 @@
+{
+ "about": "lip: how thick its edge is when finished, in metres; weight kg/m2; along, across, bias: newtons for each metre of width at full strain; slack: how much softer when squeezed; fold: newton metres; give: how far long spans may stretch; tight: 1 for fabric that is worn stretched; calm: how many times its own mass it moves with, without weighing more (the air beside a loose sheet has to move with it, which is about as heavy as the sheet); rub: friction on skin while it slides; stick: while it lies still, the same if it is not given",
+ "jersey": {"weight": 0.17, "along": 420, "across": 190, "bias": 60, "slack": 6, "fold": 3.2e-6, "give": 0.03, "thick": 0.0009, "lip": 0.0019, "gap": 0.0032, "tight": 0, "calm": 2.5, "rub": 0.10},
+ "rib": {"weight": 0.42, "along": 700, "across": 170, "bias": 60, "slack": 2, "fold": 9e-5, "give": 0.6, "thick": 0.0018, "lip": 0.0028, "gap": 0.0030, "tight": 1, "calm": 3, "rub": 0.45},
+ "interlock": {"weight": 0.21, "along": 520, "across": 300, "bias": 90, "slack": 5, "fold": 6.5e-6, "give": 0.006, "thick": 0.0010, "lip": 0.0021, "gap": 0.0032, "tight": 0, "calm": 2.4, "rub": 0.10},
+ "binding": {"weight": 0.44, "along": 800, "across": 260, "bias": 80, "slack": 2, "fold": 9e-5, "give": 0.6, "thick": 0.0018, "lip": 0.0026, "gap": 0.0030, "tight": 1, "calm": 3, "rub": 0.45},
+ "twill": {"weight": 0.21, "along": 4200, "across": 3200, "bias": 160, "slack": 6, "fold": 1.8e-5, "give": 0.004, "thick": 0.0007, "lip": 0.0017, "gap": 0.0028, "tight": 0, "calm": 2.2, "rub": 0.12},
+ "chino": {"weight": 0.23, "along": 3800, "across": 2200, "bias": 170, "slack": 6, "fold": 2.0e-5, "give": 0.006, "thick": 0.0008, "lip": 0.0019, "gap": 0.0028, "tight": 0, "calm": 2.2, "rub": 0.35, "stick": 0.6},
+ "waistband": {"weight": 0.60, "along": 3600, "across": 2400, "bias": 600, "slack": 2, "fold": 4e-4, "give": 0.6, "thick": 0.0020, "lip": 0.0022, "gap": 0.0018, "tight": 1, "calm": 6, "rub": 0.55},
+ "elastic": {"weight": 0.75, "along": 3600, "across": 1050, "bias": 400, "slack": 2, "fold": 4e-4, "give": 0.6, "thick": 0.0022, "lip": 0.0024, "gap": 0.0018, "tight": 1, "calm": 8, "rub": 0.55},
+ "soft": {"weight": 0.19, "along": 260, "across": 130, "bias": 50, "slack": 6, "fold": 3e-6, "give": 0.6, "thick": 0.0008, "lip": 0.0013, "gap": 0, "tight": 1, "calm": 2.5, "rub": 0.30},
+ "lawn": {"weight": 0.11, "along": 3000, "across": 2600, "bias": 90, "slack": 5, "fold": 3.0e-6, "give": 0.004, "thick": 0.0006, "lip": 0.0016, "gap": 0.0028, "tight": 0, "calm": 2.2, "rub": 0.12},
+ "sleek": {"weight": 0.21, "along": 260, "across": 130, "bias": 60, "slack": 4, "fold": 2e-6, "give": 0.6, "thick": 0.0006, "lip": 0.0011, "gap": 0, "tight": 1, "calm": 2.5, "rub": 0.30},
+ "airy": {"weight": 0.15, "along": 200, "across": 110, "bias": 50, "slack": 4, "fold": 2e-6, "give": 0.6, "thick": 0.0006, "lip": 0.0010, "gap": 0, "tight": 1, "calm": 2.5, "rub": 0.30},
+ "grip": {"weight": 0.40, "along": 1500, "across": 900, "bias": 250, "slack": 2, "fold": 6e-5, "give": 0.6, "thick": 0.0012, "lip": 0.0015, "gap": 0, "tight": 1, "calm": 4, "rub": 0.45},
+ "net": {"weight": 0.09, "along": 4500, "across": 4500, "bias": 2000, "slack": 4, "fold": 2.0e-6, "give": 0.6, "thick": 0.0004, "lip": 0.0008, "gap": 0, "tight": 1, "calm": 2.5, "rub": 0.3},
+ "bind": {"weight": 0.36, "along": 900, "across": 420, "bias": 200, "slack": 2, "fold": 4e-5, "give": 0.6, "thick": 0.0012, "lip": 0.0016, "gap": 0, "tight": 1, "calm": 4, "rub": 0.45},
+ "trim": {"weight": 0.45, "along": 3000, "across": 1050, "bias": 300, "slack": 2, "fold": 2e-4, "give": 0.6, "thick": 0.0012, "lip": 0.0013, "gap": 0, "tight": 1, "calm": 6, "rub": 0.55}
+}

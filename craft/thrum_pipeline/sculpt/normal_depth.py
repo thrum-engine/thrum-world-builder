@@ -68,8 +68,180 @@ def decode_normal_map(rgb: np.ndarray, *, blur_sigma: float = 0.85) -> np.ndarra
     if blur_sigma > 0.0:
         arr = cv2.GaussianBlur(arr, (0, 0), float(blur_sigma))
     arr[..., 0] = -arr[..., 0]
+    # Enforce physical camera-facing hemisphere (matching web/sculpt.js max(0.02, ...)):
+    # diffusion normal estimators can occasionally emit negative B (< 128) on foreshortened
+    # limbs/feet, which no visible front-facing triangle can physically match.
+    arr[..., 2] = np.maximum(0.02, arr[..., 2])
     norm = np.linalg.norm(arr, axis=-1, keepdims=True)
     return (arr / np.maximum(1e-6, norm)).astype(np.float32)
+
+
+def encode_normal_map(
+    n_cam: np.ndarray,
+    *,
+    mask: np.ndarray | None = None,
+    sign_x: float = -1.0,
+    sign_y: float = 1.0,
+) -> np.ndarray:
+    """Encode unit `(H, W, 3)` camera-space normals back into uint8 RGB PNG pixels.
+
+    Defaults (`sign_x=-1.0, sign_y=1.0`) match `decode_normal_map` and `/sculpt.html`'s
+    `uNormalSign = (-1, 1)` convention (`RGB = 127.5 * (1 - nx, 1 + ny, 1 + nz)`).
+    """
+    n = np.asarray(n_cam, dtype=np.float64)
+    n = n / np.maximum(1e-8, np.linalg.norm(n, axis=-1, keepdims=True))
+    r = np.clip((n[..., 0] * float(sign_x) * 0.5 + 0.5) * 255.0, 0.0, 255.0)
+    g = np.clip((n[..., 1] * float(sign_y) * 0.5 + 0.5) * 255.0, 0.0, 255.0)
+    b = np.clip((n[..., 2] * 0.5 + 0.5) * 255.0, 0.0, 255.0)
+    rgb = np.rint(np.stack([r, g, b], axis=-1)).astype(np.uint8)
+    if mask is not None:
+        rgb[~(np.asarray(mask) > 0)] = 0
+    return rgb
+
+
+def calibrate_normal_map_to_ortho(
+    n_cam: np.ndarray,
+    verts_bl: np.ndarray,
+    faces: np.ndarray,
+    cam: Any,
+    mask: np.ndarray,
+    *,
+    use_yaw: bool = True,
+    max_pitch_slope_deg_m: float = 16.0,
+    max_pitch0_deg: float = 12.0,
+    max_yaw0_deg: float = 8.0,
+    min_gain_deg: float = 0.25,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Asset-agnostic SO(3) camera-ray perspective-pitch & yaw-bias calibration for normal maps.
+
+    Single-view normal predictors trained on perspective photos (such as Lotus-Normal) systematically
+    predict camera-ray-relative normals whose vertical pitch tilts linearly from top to bottom of the
+    frame (`dpitch(y_m) = slope * y_m + pitch0`, equivalent to a pinhole camera at `D = 1 / tan(-slope)`)
+    even on orthographic turnaround renders. Left uncalibrated, that vertical tilt forces orthographic
+    surface integration to lean tall assets forward (~10 deg) and contradicts adjacent turnaround views.
+
+    Fits a robust Huber-IRLS 2-parameter vertical pitch model (`slope_deg_m`, `pitch0_deg`) plus an
+    optional 1-parameter global yaw bias (`yaw0_deg`, inspired by Dec 18 `field_basis.py`) strictly
+    against the upright reference geometry, verifies it improves median angular agreement by at least
+    `min_gain_deg`, and applies the exact inverse per-row SO(3) rotation without blurring micro-detail.
+    """
+    from .sparse_multires import (
+        compute_vertex_normals,
+        quads_to_triangles,
+        rasterize_triangle_id_and_depth,
+        unit_vectors,
+    )
+
+    h, w = mask.shape
+    v_ref = np.asarray(verts_bl, dtype=np.float64)
+    f_arr = np.asarray(faces, dtype=np.int32)
+    t_ref = quads_to_triangles(f_arr).astype(np.int32) if f_arr.shape[1] == 4 else f_arr
+    vn_ref = compute_vertex_normals(v_ref, f_arr)
+    uv, zc = cam.project(v_ref)
+    _, zb = rasterize_triangle_id_and_depth(v_ref, t_ref, cam)
+    z_er = cv2.erode(zb, np.ones((3, 3), np.uint8), iterations=1)
+
+    def _bilerp(img: np.ndarray, pts: np.ndarray) -> np.ndarray:
+        ih, iw = img.shape[:2]
+        u = np.clip(pts[:, 0], 0.0, max(0.0, iw - 1.001))
+        v = np.clip(pts[:, 1], 0.0, max(0.0, ih - 1.001))
+        u0 = np.floor(u).astype(np.int32)
+        v0 = np.floor(v).astype(np.int32)
+        u1 = np.minimum(u0 + 1, iw - 1)
+        v1 = np.minimum(v0 + 1, ih - 1)
+        fu = (u - u0).astype(np.float64)
+        fv = (v - v0).astype(np.float64)
+        if img.ndim == 3:
+            fu = fu[:, None]
+            fv = fv[:, None]
+        return (
+            (1.0 - fu) * (1.0 - fv) * img[v0, u0]
+            + fu * (1.0 - fv) * img[v0, u1]
+            + (1.0 - fu) * fv * img[v1, u0]
+            + fu * fv * img[v1, u1]
+        )
+
+    z_samp = _bilerp(np.nan_to_num(z_er, nan=1e6, posinf=1e6).astype(np.float64), uv)
+    dz = np.abs(z_samp - zc)
+    in_m = _bilerp(mask.astype(np.float64), uv) > 0.85
+    vis = in_m & (dz < 0.015) & ((vn_ref @ cam.cam_toward) > 0.40)
+    n_vis = int(vis.sum())
+    if n_vis < 80:
+        return np.asarray(n_cam, dtype=np.float32).copy(), {
+            "applied": False,
+            "samples": n_vis,
+            "slope_deg_m": 0.0,
+            "pitch0_deg": 0.0,
+            "yaw0_deg": 0.0,
+        }
+
+    nm_c = unit_vectors(cam.world_normals_to_cam(vn_ref[vis]))
+    nr_c = unit_vectors(_bilerp(np.asarray(n_cam, dtype=np.float64), uv[vis]))
+    med_before = float(np.median(np.degrees(np.arccos(np.clip(np.sum(nm_c * nr_c, axis=1), -1.0, 1.0)))))
+
+    dpitch = np.degrees(
+        np.arctan2(nr_c[:, 1], np.maximum(0.10, nr_c[:, 2]))
+        - np.arctan2(nm_c[:, 1], np.maximum(0.10, nm_c[:, 2]))
+    )
+    ppm = float(cam.px_per_m_ortho) if getattr(cam, "camera_mode", "ortho") == "ortho" else float(max(h, w)) / 1.5
+    v_up_m = (h * 0.5 - uv[vis, 1]) / max(1.0, ppm)
+
+    # Robust Huber-IRLS linear fit: dpitch(v_up_m) = slope * v_up_m + pitch0
+    A = np.column_stack([v_up_m, np.ones_like(v_up_m)])
+    w_irls = np.ones_like(v_up_m)
+    coef = np.zeros(2, dtype=np.float64)
+    for _ in range(6):
+        coef, *_ = np.linalg.lstsq(A * w_irls[:, None], dpitch * w_irls, rcond=None)
+        w_irls = 1.0 / np.sqrt(1.0 + ((dpitch - A @ coef) / 6.0) ** 2)
+
+    slope = float(np.clip(coef[0], -float(max_pitch_slope_deg_m), float(max_pitch_slope_deg_m)))
+    pitch0 = float(np.clip(coef[1], -float(max_pitch0_deg), float(max_pitch0_deg)))
+
+    # Apply exact per-row SO(3) un-pitch Rx(-(slope*y_m + pitch0)) first, then fit exact un-yaw Ry(-yaw0)
+    ys_m = (h * 0.5 - np.arange(h, dtype=np.float64)) / max(1.0, ppm)
+    th_p = np.radians(-(slope * ys_m + pitch0))[:, None]
+    cp, sp = np.cos(th_p), np.sin(th_p)
+    nc = np.asarray(n_cam, dtype=np.float64)
+    nx0, ny0, nz0 = nc[:, :, 0], nc[:, :, 1], nc[:, :, 2]
+    ny1 = ny0 * cp + nz0 * sp
+    nz1 = -ny0 * sp + nz0 * cp
+    n_unp = np.stack([nx0, ny1, np.maximum(0.02, nz1)], axis=-1)
+    n_unp = n_unp / np.maximum(1e-8, np.linalg.norm(n_unp, axis=-1, keepdims=True))
+
+    if use_yaw:
+        nr_p = unit_vectors(_bilerp(n_unp, uv[vis]))
+        dyaw = np.degrees(
+            np.arctan2(nr_p[:, 0], np.maximum(0.10, nr_p[:, 2]))
+            - np.arctan2(nm_c[:, 0], np.maximum(0.10, nm_c[:, 2]))
+        )
+        yaw0 = float(np.clip(np.median(dyaw), -float(max_yaw0_deg), float(max_yaw0_deg)))
+    else:
+        yaw0 = 0.0
+
+    th_y = np.radians(-yaw0)
+    cy, sy = np.cos(th_y), np.sin(th_y)
+    nx2 = n_unp[:, :, 0] * cy + n_unp[:, :, 2] * sy
+    nz2 = -n_unp[:, :, 0] * sy + n_unp[:, :, 2] * cy
+    out = np.stack([nx2, n_unp[:, :, 1], np.maximum(0.02, nz2)], axis=-1)
+    out = out / np.maximum(1e-8, np.linalg.norm(out, axis=-1, keepdims=True))
+
+    nr_after = unit_vectors(_bilerp(out, uv[vis]))
+    med_after = float(np.median(np.degrees(np.arccos(np.clip(np.sum(nm_c * nr_after, axis=1), -1.0, 1.0)))))
+    applied = (med_before - med_after) >= float(min_gain_deg)
+    implied_d = round(float(1.0 / np.tan(np.radians(-slope))), 2) if slope < -0.5 else None
+    implied_zc = round(float(pitch0 / (-slope)), 2) if slope < -0.5 else None
+    info = {
+        "applied": bool(applied),
+        "samples": n_vis,
+        "slope_deg_m": round(slope if applied else 0.0, 2),
+        "pitch0_deg": round(pitch0 if applied else 0.0, 2),
+        "yaw0_deg": round(yaw0 if applied else 0.0, 2),
+        "implied_distance_m": implied_d if applied else None,
+        "implied_z_cam_m": implied_zc if applied else None,
+        "med_before_deg": round(med_before, 2),
+        "med_after_deg": round(med_after if applied else med_before, 2),
+    }
+    return (out.astype(np.float32) if applied else np.asarray(n_cam, dtype=np.float32).copy()), info
 
 
 def decode_depth_map(rgb: np.ndarray, *, blur_sigma: float = 0.7) -> tuple[np.ndarray, bool]:

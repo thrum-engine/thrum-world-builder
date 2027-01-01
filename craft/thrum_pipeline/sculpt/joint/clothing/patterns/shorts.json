@@ -1,0 +1,61 @@
+{
+ "name": "shorts",
+ "title": "Shorts with an elastic waistband",
+ "about": "Four leg panels gathered onto one closed strip of elastic that is cut shorter than the waist it goes round.",
+ "layer": 1,
+ "design": {
+  "ease": 0.07,
+  "gather": 0.75,
+  "band": 35,
+  "tight": 0.8,
+  "inseam": 0.26,
+  "sit": 0.1,
+  "room": 24,
+  "low": 40,
+  "leg_ease": 0.15,
+  "leg_in": 0.07
+ },
+ "let": [
+  ["band_y", "waist_y - sit * (waist_y - hip_y)"],
+  ["top_y", "band_y - band / 2"],
+  ["quarter", "hip * (1 + ease) / 4"],
+  ["top", "waist / 4 + (quarter - waist / 4) * gather"],
+  ["rise", "top_y - crotch_y + low"],
+  ["to_hip", "max(top_y - hip_y, 0.62 * rise)"],
+  ["drop", "rise + thigh_length * inseam"],
+  ["lift", "hip * 0.040"],
+  ["leg", "thigh * (1 + leg_ease)"],
+  ["leg_s", "quarter * (1 - leg_in)"],
+  ["elastic", "waist * tight"],
+  ["elastic_f", "elastic * waist_front / waist / 2"],
+  ["fork", {"match": ["front_l.rise + back_l.rise", "seat - 2 * (waist_y - top_y) + room"], "between": [20, 420]}]
+ ],
+ "panels": {
+  "front_l": {
+   "fabric": "twill", "place": {"how": "leg", "bone": "LeftUpLeg", "side": "front", "y": "top_y"}, "rests": "leg_l",
+   "points": {"top_c": [0, 0], "fork": ["-fork * 0.3", "-rise"], "hem_i": ["leg_s - leg * 0.45", "-drop"], "hem_s": ["leg_s", "-drop"], "hip_s": ["quarter", "-to_hip"], "top_s": ["top", 0]},
+   "edges": [["top_c", "fork", "rise", [[0.62, 0.085], [0.93, 0.12]]], ["fork", "hem_i", "inseam"], ["hem_i", "hem_s", "hem"], ["hem_s", "hip_s", "side_low"], ["hip_s", "top_s", "side_top", [[0.35, -0.03], [0.7, -0.05]]], ["top_s", "top_c", "top"]]
+  },
+  "front_r": {"mirror": "front_l", "place": {"how": "leg", "bone": "RightUpLeg", "side": "front", "y": "top_y"}, "rests": "leg_r"},
+  "back_r": {
+   "fabric": "twill", "place": {"how": "leg", "bone": "RightUpLeg", "side": "back", "y": "top_y"}, "rests": "leg_r",
+   "points": {"top_c": ["lift * 0.7", "lift"], "fork": ["-fork * 0.7", "-rise - 8"], "hem_i": ["leg_s - leg * 0.55", "-drop"], "hem_s": ["leg_s", "-drop"], "hip_s": ["quarter", "-to_hip"], "top_s": ["top", 0]},
+   "edges": [["top_c", "fork", "rise", [[0.60, 0.10], [0.88, 0.17]]], ["fork", "hem_i", "inseam"], ["hem_i", "hem_s", "hem"], ["hem_s", "hip_s", "side_low"], ["hip_s", "top_s", "side_top", [[0.35, -0.03], [0.7, -0.05]]], ["top_s", "top_c", "top"]]
+  },
+  "back_l": {"mirror": "back_r", "place": {"how": "leg", "bone": "LeftUpLeg", "side": "back", "y": "top_y"}, "rests": "leg_l"},
+  "waistband": {
+   "fabric": "elastic", "place": {"how": "ring", "y": "top_y", "tilt": 0.0}, "rests": "trunk",
+   "points": {"b0": ["-elastic / 2", 0], "b1": ["-elastic_f", 0], "b2": [0, 0], "b3": ["elastic_f", 0], "b4": ["elastic / 2", 0],
+              "t4": ["elastic / 2", "band"], "t3": ["elastic_f", "band"], "t2": [0, "band"], "t1": ["-elastic_f", "band"], "t0": ["-elastic / 2", "band"]},
+   "edges": [["b0", "b1", "back_r"], ["b1", "b2", "front_r"], ["b2", "b3", "front_l"], ["b3", "b4", "back_l"], ["b4", "t4", "end"], ["t4", "t3", "top1"], ["t3", "t2", "top2"], ["t2", "t1", "top3"], ["t1", "t0", "top4"], ["t0", "b0", "start"]]
+  }
+ },
+ "seams": [
+  ["front_l.rise", "front_r.rise"], ["back_l.rise", "back_r.rise"],
+  ["front_l.inseam", "back_l.inseam"], ["front_r.inseam", "back_r.inseam"],
+  ["front_l.side_low", "back_l.side_low"], ["front_l.side_top", "back_l.side_top"], ["front_r.side_low", "back_r.side_low"], ["front_r.side_top", "back_r.side_top"],
+  ["waistband.back_r", "back_r.top"], ["waistband.front_r", "front_r.top"], ["waistband.front_l", "front_l.top"], ["waistband.back_l", "back_l.top"],
+  ["waistband.end", "waistband.start"]
+ ],
+ "hems": {"front_l.hem": 25, "front_r.hem": 25, "back_l.hem": 25, "back_r.hem": 25}
+}

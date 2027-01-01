@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mouth study</title>
+<link rel="icon" href="/mark.svg">
+<style>
+  :root{color-scheme:dark;--ink:#e9e6e1;--dim:#a29d95;--line:#3a3835;--panel:#1c1b1ae6;--on:#d8a27a}
+  *{box-sizing:border-box}
+  body{margin:0;height:100dvh;overflow:hidden;background:#171615;color:var(--ink);font:14px/1.4 ui-sans-serif,system-ui,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  canvas.sheet{z-index:3;object-fit:contain;background:#171615;cursor:pointer}
+  aside{position:fixed;top:16px;right:16px;width:264px;max-height:calc(100dvh - 32px);overflow:auto;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  h1{font-size:15px;margin:0 0 2px}
+  h2{font-size:13px;font-weight:500;margin:0 0 6px;color:var(--dim)}
+  p{margin:0 0 12px;color:var(--dim)}
+  section{border-top:1px solid var(--line);padding:10px 0}
+  .row{display:flex;flex-wrap:wrap;gap:6px}
+  button{flex:1 1 auto;min-height:32px;padding:4px 10px;color:inherit;background:#2a2826;border:1px solid var(--line);border-radius:6px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--dim)}
+  button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#1c1410}
+  :focus-visible{outline:2px solid var(--on);outline-offset:2px}
+  .line{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:8px;min-height:30px}
+  .line.one{grid-template-columns:1fr auto}
+  input[type=range]{width:100%;accent-color:var(--on)}
+  input[type=checkbox]{accent-color:var(--on);width:18px;height:18px}
+  select{width:100%;min-height:28px;color:inherit;background:#2a2826;border:1px solid var(--line);border-radius:6px;font:inherit}
+  output{position:fixed;left:16px;bottom:14px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-line}
+  body.bare aside,body.bare output{display:none}
+  @media(max-width:640px){aside{top:auto;bottom:8px;right:8px;left:8px;width:auto;max-height:42dvh}output{top:12px;bottom:auto}}
+</style>
+<canvas aria-label="Mouth of the character, drag to turn, scroll to come closer"></canvas>
+<aside>
+  <h1>Mouth</h1>
+  <p id="about">Loading</p>
+  <section><h2>Who</h2><div class="row" id="who"></div></section>
+  <section><h2>Pose</h2><div class="row" id="pose"></div></section>
+  <section><h2>View</h2><div class="row" id="view"></div></section>
+  <section><h2>Proof</h2><div class="row"><button type="button" id="beside">Beside the pictures the teeth came from</button></div></section>
+  <section id="more"></section>
+</aside>
+<output id="say"></output>
+<script type="module" src="./mouth/page.js"></script>

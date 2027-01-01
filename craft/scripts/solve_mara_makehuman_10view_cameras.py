@@ -35,9 +35,7 @@ from thrum_pipeline.sculpt.sparse_multires import (
 OUT = ROOT / "workspace/mara-makehuman-10view"
 VIEWS_DIR = OUT / "views"
 MAPS_DIR = OUT / "maps"
-ART_DIR = Path(
-    "/Users/RNEL/.gemini/antigravity/brain/b169bd81-0190-47d5-97a8-be4cb0bdf6e4/showcase/mara_makehuman_10view"
-)
+ART_DIR = OUT / "inspection"
 
 VIEW_ORDER = [
     "front",

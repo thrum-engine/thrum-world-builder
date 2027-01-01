@@ -27,10 +27,12 @@ from .multires_transfer import (
 )
 from .normal_depth import (
     calibrate_depth_irls,
+    calibrate_normal_map_to_ortho,
     compute_skin_vertex_normals_torch,
     compute_visible_skin_vertices,
     decode_depth_map,
     decode_normal_map,
+    encode_normal_map,
     verify_normal_map_sign,
 )
 from .people_locks import (
@@ -73,6 +75,7 @@ __all__ = [
     "attach_multires_layers_blender",
     "build_lacrimal_wet_edge_strip",
     "calibrate_depth_irls",
+    "calibrate_normal_map_to_ortho",
     "catmull_clark_limit",
     "catmull_clark_operator",
     "compute_limit_chain",
@@ -81,6 +84,7 @@ __all__ = [
     "compute_visible_skin_vertices",
     "decode_depth_map",
     "decode_normal_map",
+    "encode_normal_map",
     "enforce_eyeball_clearance",
     "evaluate_sculpt_3d_against_ground_truth",
     "export_multires_clay_glb",

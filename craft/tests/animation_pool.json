@@ -1,0 +1,27 @@
+{
+  "performer": "rehearsal-seven",
+  "movements": [
+    "Walk",
+    "Jog",
+    "Run",
+    "Jump",
+    "Wave",
+    "PickUp",
+    "Turn"
+  ],
+  "members": [
+    {
+      "subject": "rehearsal-new",
+      "tag": "v2",
+      "sheets": "workspace/performance/sheets/rehearsal-new",
+      "speech": true,
+      "label": "Rehearsal"
+    },
+    {
+      "subject": "ciara-new",
+      "tag": "v1",
+      "sheets": "workspace/playground/ciara/sheets",
+      "label": "Ciara"
+    }
+  ]
+}

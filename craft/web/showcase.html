@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Character showcase</title>
+<meta name="description" content="A digital person, drawn live in the browser. Look closely, test how her skin responds, hear her speak, change the light.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./showcase.css">
+</head>
+<body class="loading">
+<canvas tabindex="0" aria-label="A digital person, drawn live. Drag or use the arrow keys to turn the view, scroll or press plus and minus to zoom."></canvas>
+<div id="photo"><img alt="Reference portrait" draggable="false"></div>
+<button id="line" class="line" type="button" role="slider" aria-label="How much of the photograph is shown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" tabindex="-1"><span>Photograph</span><i aria-hidden="true"></i><span>Live</span></button>
+<button id="cut" class="line" type="button" role="slider" aria-label="Where the finished picture begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="-1"><span></span><i aria-hidden="true"></i><span>Finished</span></button>
+<div id="hand" aria-hidden="true"></div>
+
+<header>
+  <h1>Showcase</h1>
+  <p>A digital human, drawn live in your browser.</p>
+  <button id="tour" type="button" disabled>Show me around</button>
+</header>
+<div id="sheet">
+  <nav id="chapters" aria-label="What to see"></nav>
+  <section id="chapter" aria-labelledby="say">
+    <p id="say"></p>
+    <figure id="portrait-pose" hidden><img alt=""><figcaption>Reference photograph</figcaption></figure>
+    <div id="options"></div>
+    <p id="about" aria-live="polite"></p>
+  </section>
+</div>
+
+<p id="caption" aria-live="polite"></p>
+<p id="hint"></p>
+<div id="state" role="status"><p></p><div><i></i></div></div>
+<button id="sound" type="button" aria-pressed="false">Sound on</button>
+<noscript><p id="off">Enable JavaScript to see the live character.</p></noscript>
+<script type="module" src="./lab/showcase/main.js"></script>
+</body>
+</html>
