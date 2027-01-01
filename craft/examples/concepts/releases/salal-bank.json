@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "decision": "approved",
+  "license": "MIT",
+  "label": "Bankside salal",
+  "biome": "temperate",
+  "version": "1.0.0",
+  "source": "Original measured leaf and procedural branching from the approved salal and bark studio maps. Two variations with three levels of detail each.",
+  "rebuild": "cd world-builder/craft && export THRUM_OFFLINE=1 PYTHONPATH=. && .venv/bin/python thrum.py asset release examples/concepts/flora-salal.json workspace/concepts/release-salal --approval examples/concepts/releases/salal-bank.json --dest workspace/publish/salal-bank",
+  "stock": {
+    "salal": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+    "bark": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e"
+  },
+  "reviewed": {
+    "id": "salal-bank",
+    "family": "flora",
+    "source_sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+    "files": {
+      "a-lod1.glb": "277fe9723564af69cd675b7d81f6d5a979bc54bbdab89ee173d18cc193bdf45d",
+      "a-lod2.glb": "0842fb4251d82fcfc93ab408f9f198b20e8697335080cb5a4912269c73c728b1",
+      "a.glb": "87bed9a8d2a88724ba3d84b7195c6f3daa141063de592103fac8d2467124c73b",
+      "b-lod1.glb": "6d459ea8eeeb8d593f3f54ea4cc1c0fb881ab1c44ac7648b8ea901e3fb7c9cf2",
+      "b-lod2.glb": "1cb28991475890395691f05e6146a82d66446fe873ca364010ed85bee7f3aa39",
+      "b.glb": "eb7065ca081f26b8833cd4a5f32da059a0178aa68392d2aeec1507d7fefa4031",
+      "scene.json": "a4277127853e46f411fea4b709a4a2b7c71baa37eb9f39469ee3eee11bd630a0",
+      "preview.png": "91b02eea55a7b4c392d4ca95bbf2cf370edc5c950c17022bd48c1b036e460691"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "fit": ["measure.py", "../geometry/isolate.py"],
+  "build": ["assemble.py", "paint.py", "mesh.py", "caps.py", "../geometry/finish.py"]
+}

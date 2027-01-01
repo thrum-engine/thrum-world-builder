@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "worlds": {
+    "port": {
+      "props": [
+        {"id":"chart-radio","kit":"shelter","member":"radio","at":{"anchor":"customs-r04","offset":[-1.026,3.9,3.035]},"yaw":171,"solid":false},
+        {"id":"chart-pressure","kit":"shelter","member":"barometer","at":{"anchor":"customs-r04","offset":[0.99,4.69,3.6]},"yaw":180},
+        {"id":"chart-mail","kit":"shelter","member":"dispatch","at":{"anchor":"customs-r04","offset":[-0.99,4.837,3.6]},"yaw":180},
+        {"id":"chart-tea","kit":"shelter","member":"tea","at":{"anchor":"customs-r04","offset":[1.173,3.9,2.801]},"yaw":168,"solid":false}
+      ]
+    }
+  }
+}

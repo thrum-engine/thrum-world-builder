@@ -1,0 +1,23 @@
+{
+  "fit": ["measure.py", "matte.py", "surface.py", "../geometry/isolate.py"],
+  "build": [
+    "produce.py",
+    "landscapes/assets.lock.json",
+    "landscapes/factory/scripts/grove/species/ref-plant/*.mjs",
+    "landscapes/factory/scripts/grove/mesh.mjs",
+    "landscapes/factory/scripts/grove/shoot-junction.mjs",
+    "landscapes/factory/scripts/grove/shoot.mjs",
+    "landscapes/factory/scripts/grove/gltf.mjs",
+    "landscapes/factory/scripts/grove/leaf-fit.mjs",
+    "landscapes/factory/scripts/grove/leaf-space.mjs",
+    "landscapes/factory/scripts/grove/materials.mjs",
+    "landscapes/factory/scripts/grove/math.mjs",
+    "landscapes/factory/scripts/grove/files.mjs",
+    "landscapes/factory/scripts/grove/species-registry.mjs",
+    "landscapes/factory/scripts/world/terrain.mjs",
+    "landscapes/factory/environments/grove/sources/bark.png",
+    "landscapes/factory/environments/grove/sources/rights.json",
+    "landscapes/factory/environments/grove/sources/inputs.json",
+    "landscapes/factory/environments/grove/sources/LICENSE"
+  ]
+}

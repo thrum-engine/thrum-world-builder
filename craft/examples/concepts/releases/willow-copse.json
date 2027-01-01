@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "decision": "approved",
+  "license": "MIT",
+  "label": "Young bank willow",
+  "biome": "temperate",
+  "version": "1.0.0",
+  "source": "Original measured leaf and procedural branching from the approved willow and bark studio maps. Two open crowns with three levels of detail each.",
+  "rebuild": "cd world-builder/craft && export THRUM_OFFLINE=1 PYTHONPATH=. && .venv/bin/python thrum.py asset release examples/concepts/flora-willow.json workspace/concepts/release-willow --approval examples/concepts/releases/willow-copse.json --dest workspace/publish/willow-copse",
+  "stock": {
+    "willow": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+    "bark": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e"
+  },
+  "reviewed": {
+    "id": "willow-copse",
+    "family": "flora",
+    "source_sha256": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+    "files": {
+      "a-lod1.glb": "e8fc1c08175f24dcf51e81007327d912fc58b25dc460efaa307f5c745351015e",
+      "a-lod2.glb": "4dc03a5843b5c043b4da9dfe3a4cd76ea80b9b0c260a0d42741d0954e68d7c0e",
+      "a.glb": "50fc9ad9855d46efddf6b9aec446106d673ba960e2301b34d83f4ea6547a8736",
+      "b-lod1.glb": "8766ec20663b57e5f8a5cc965bcb91cdd6243e480b44a7ff28406313757693ce",
+      "b-lod2.glb": "257235498d5a120bb8a2909cc02138a7407e81562cf20e0ca19f1f7cec192d13",
+      "b.glb": "210dbd08aa15d08fb4d46001de1d01bd61e5dcaa72e6d6a8894b21981333a263",
+      "scene.json": "5db4884afeb3b70c83b4147c592dd79214cf71ad8d3aaf24df64b21ae4e60e21",
+      "preview.png": "9a64eb91860bbbb65a8b604286e5310270456ca18137c91aec8187e34d74e90a"
+    }
+  }
+}

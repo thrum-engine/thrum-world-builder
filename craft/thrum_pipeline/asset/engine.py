@@ -238,12 +238,16 @@ def emit(folder: Path, target: Path):
         )
     for i, room in enumerate(meta["rooms"]):
         append(level, dict(name=f"Room{i:02d}", translation=mapped(room["target"])))
-    w = meta["design"]["width"]
-    from ..buildings.city.plan import Plan
+    if "site" in meta:
+        start = mapped(meta["site"]["start"])
+        camera_at = mapped(meta["site"]["front"])
+    else:
+        from ..buildings.city.plan import Plan
 
-    p = Plan(meta["design"], 0, meta["mode"])
-    append(level, dict(name="Start", translation=[p.shop_entry, 0.0, 2.7]))
-    camera_at = [w * 0.5, meta["height"] * 0.51, 1.77 * meta["height"]]
+        p = Plan(meta["design"], 0, meta["mode"])
+        start = [p.shop_entry, 0.0, 2.7]
+        camera_at = [p.w * 0.5, meta["height"] * 0.51, 1.77 * meta["height"]]
+    append(level, dict(name="Start", translation=start))
     level["cameras"] = [
         dict(
             name="Front",

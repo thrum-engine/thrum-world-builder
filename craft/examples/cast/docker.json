@@ -1,0 +1,37 @@
+{
+  "id": "docker",
+  "label": "Quay porter",
+  "biome": "wetland",
+  "builder": "worker",
+  "body": {
+    "frame": "male",
+    "height": 1.78,
+    "years": 41,
+    "athletic": 0.64,
+    "mix": [
+      0.63,
+      0.24,
+      0.13
+    ],
+    "smile": 0.19
+  },
+  "tone": "704126",
+  "overlay": "clean",
+  "groom": "short",
+  "hair": "251910",
+  "headwear": "sunhat",
+  "hat_color": "caac74",
+  "scarf": "64342c",
+  "dyes": {
+    "shell": "d3c4a4",
+    "trousers": "554139",
+    "facing": "476969"
+  },
+  "wardrobe": {
+    "top": "field-shirt",
+    "footwear": "deck-shoes",
+    "scarf": false
+  },
+  "equipment": [],
+  "stride": 1.16
+}

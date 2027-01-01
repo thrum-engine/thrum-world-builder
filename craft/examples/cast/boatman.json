@@ -1,0 +1,37 @@
+{
+  "id": "boatman",
+  "label": "Ferry keeper",
+  "biome": "wetland",
+  "builder": "worker",
+  "body": {
+    "frame": "male",
+    "height": 1.82,
+    "years": 58,
+    "athletic": 0.47,
+    "mix": [
+      0.28,
+      0.2,
+      0.52
+    ],
+    "smile": 0.13
+  },
+  "tone": "b47755",
+  "overlay": "stubble",
+  "groom": "beard",
+  "hair": "534940",
+  "headwear": "sou'wester",
+  "hat_color": "e29c29",
+  "scarf": "64342c",
+  "dyes": {
+    "shell": "bf7b1a",
+    "trousers": "272d32",
+    "facing": "64352a"
+  },
+  "wardrobe": {
+    "top": "field-jacket",
+    "footwear": "waders",
+    "scarf": true
+  },
+  "equipment": [],
+  "stride": 1.17
+}

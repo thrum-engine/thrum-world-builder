@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kit": "ferryhouse",
+  "elevated": true,
+  "seed": 8449,
+  "ppm": 322,
+  "history": {"age_years":17,"splash_m":0.48,"shelter":0.28},
+  "cover": [{"at":[0,0],"shelter":0.91}],
+  "column": {"kind":"coast","low_m":-2.43,"mean_m":-1.93,"high_m":-1.31,"surge_m":-0.38,"bed_m":-1.41,"threshold_m":-1.41,"connected":true},
+  "old_marks": ["TideMoss","Salt","Mineral"],
+  "surfaces": [
+    {"name":"cedar","material":"timber","slots":["Pitch","WetWood","TideWood","WaterHistory"],"size_m":[0.25,0.25],"y_m":[-4.2,-0.335],"triangles":24,"bleed_m":[-0.479],"shells":true,"focus":true},
+    {"name":"collar","material":"iron","slots":["Iron","WaterHistory"],"size_m":[0.258,0.258],"y_m":[-0.479,-0.401],"triangles":8}
+  ],
+  "views": [
+    {"name":"last-surge","eye":[-3.93,-0.84,3.54],"target":[-2.997,-0.871,2.597],"lens":36,"exposure":0.55},
+    {"name":"strand","eye":[-3.472,-1.243,2.744],"target":[-3.11,-1.311,2.59],"lens":54,"exposure":0.3}
+  ]
+}

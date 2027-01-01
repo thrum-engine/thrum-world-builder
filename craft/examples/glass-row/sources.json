@@ -1,0 +1,99 @@
+[
+  {
+    "brief": {
+      "id": "glaziers",
+      "title": "Glaziers",
+      "intent": "Five attached workshops on a raised terrace. Enter from the quay.",
+      "archetype": "district"
+    },
+    "views": [
+      {
+        "slot": "frontage",
+        "origin": "Game capture",
+        "file": "../buildings/ashwick/elevation.jpg",
+        "sha256": "dc345bb1959af15fc66b0cc63f6a36fc5355c7002e4b026dd3f1bf9100b7d3ac"
+      }
+    ],
+    "recipe": {
+      "family": "frontage",
+      "id": "glaziers",
+      "options": {},
+      "span_m": 32.2,
+      "budget": {
+        "draws": 1,
+        "triangles": 34000,
+        "bytes": 5300000
+      }
+    }
+  },
+  {
+    "brief": {
+      "id": "bankside",
+      "title": "Bankside",
+      "intent": "Low planted clumps along the cutbank.",
+      "archetype": "flora"
+    },
+    "views": [
+      {
+        "slot": "leaf-top",
+        "origin": "Model output",
+        "file": "../../../landscapes/factory/environments/grove/sources/salal.png",
+        "sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e"
+      }
+    ],
+    "recipe": {
+      "family": "flora",
+      "id": "bankside",
+      "options": {
+        "form": "shrub",
+        "height_m": 1.02,
+        "texture": 512,
+        "variants": 2
+      },
+      "span_m": 0.075,
+      "budget": {
+        "draws": 3,
+        "triangles": 42000,
+        "bytes": 4600000
+      }
+    }
+  },
+  {
+    "brief": {
+      "id": "sound-jar",
+      "title": "Sound Jar",
+      "intent": "A salt-worn glazed cargo vessel.",
+      "archetype": "prop"
+    },
+    "views": [
+      {
+        "slot": "isolated",
+        "origin": "Game capture",
+        "control": "jar"
+      }
+    ],
+    "recipe": {
+      "family": "turned",
+      "id": "sound-jar",
+      "options": {
+        "bands": [
+          {
+            "from": 0,
+            "material": "clay",
+            "to": 0.104
+          }
+        ],
+        "hollow": true,
+        "material": "glaze",
+        "texture": 1024,
+        "wall_m": 0.012
+      },
+      "span_m": 0.44,
+      "budget": {
+        "draws": 1,
+        "triangles": 16000,
+        "bytes": 4000000
+      }
+    }
+  }
+]

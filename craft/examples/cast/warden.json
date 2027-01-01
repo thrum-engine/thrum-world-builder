@@ -1,0 +1,39 @@
+{
+  "id": "warden",
+  "label": "Marsh warden",
+  "biome": "wetland",
+  "builder": "worker",
+  "body": {
+    "frame": "female",
+    "height": 1.72,
+    "years": 37,
+    "athletic": 0.32,
+    "mix": [
+      0.22,
+      0.42,
+      0.36
+    ],
+    "smile": 0.22
+  },
+  "tone": "a66b49",
+  "overlay": "freckles",
+  "groom": "braid",
+  "hair": "36241b",
+  "headwear": "watchcap",
+  "hat_color": "b24220",
+  "scarf": "aa8343",
+  "dyes": {
+    "shell": "36554e",
+    "trousers": "364349",
+    "facing": "b17a44"
+  },
+  "wardrobe": {
+    "top": "field-jacket",
+    "footwear": "waders",
+    "scarf": true
+  },
+  "equipment": [
+    "glasses"
+  ],
+  "stride": 1.11
+}

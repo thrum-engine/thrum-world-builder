@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "covered_walk",
+  "seed": "walkway-before-dawn",
+  "cues": [
+    {
+      "id": "shelter",
+      "loop": true,
+      "seconds": 2.67,
+      "level": -25,
+      "volume": 0.47,
+      "layers": [
+        {"voice": "rain", "params": {"density": 0.37, "canopy": 0.22}},
+        {"voice": "wind", "gain": 0.52, "params": {"foliage": 0.09}}
+      ]
+    },
+    {"id": "pavers", "voice": "foot", "params": {"surface": "stone"}, "takes": 3,
+     "seconds": 0.39, "level": -21, "volume": 0.42}
+  ],
+  "mixes": [
+    {"id": "passage", "seconds": 4.33, "tracks": [
+      {"cue": "shelter", "pan": -0.3},
+      {"cue": "pavers_1", "at": 1.12, "pan": 0.45},
+      {"cue": "pavers_2", "at": 1.71, "pan": 0.11},
+      {"cue": "pavers_3", "at": 2.24, "pan": -0.16}
+    ]}
+  ]
+}

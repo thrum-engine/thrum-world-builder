@@ -1,0 +1,39 @@
+{
+  "id": "guide",
+  "label": "Wetland guide",
+  "biome": "wetland",
+  "builder": "worker",
+  "body": {
+    "frame": "female",
+    "height": 1.69,
+    "years": 35,
+    "athletic": 0.34,
+    "mix": [
+      0.49,
+      0.23,
+      0.28
+    ],
+    "smile": 0.3
+  },
+  "tone": "874f30",
+  "overlay": "freckles",
+  "groom": "braid",
+  "hair": "231c18",
+  "headwear": "sunhat",
+  "hat_color": "caac74",
+  "scarf": "aa8343",
+  "dyes": {
+    "shell": "789068",
+    "trousers": "3f483f",
+    "facing": "bc6638"
+  },
+  "wardrobe": {
+    "top": "field-shirt",
+    "footwear": "waders",
+    "scarf": false
+  },
+  "equipment": [
+    "glasses"
+  ],
+  "stride": 1.08
+}

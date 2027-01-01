@@ -1,0 +1,82 @@
+{
+  "id": "ferryhouse",
+  "label": "Cedar ferry house",
+  "sign": "FERRY",
+  "width": 6.4,
+  "depth": 5.6,
+  "eave": 2.95,
+  "rise": 1.84,
+  "pier_depth": 4.2,
+  "tide": {
+    "low_m": -2.43,
+    "mean_m": -1.93,
+    "high_m": -1.31,
+    "surge_m": -0.38,
+    "embed_m": 0.4
+  },
+  "paint": "Marine",
+  "use": "landing",
+  "seed": 284,
+  "water_history": {
+    "seed": 8449,
+    "ppm": 322,
+    "history": {
+      "age_years": 17,
+      "splash_m": 0.48,
+      "shelter": 0.28
+    },
+    "surfaces": [
+      {
+        "name": "cedar",
+        "material": "timber",
+        "slots": [
+          "Pitch",
+          "WetWood",
+          "TideWood"
+        ],
+        "size_m": [
+          0.25,
+          0.25
+        ],
+        "y_m": [
+          -4.2,
+          -0.335
+        ],
+        "triangles": 24,
+        "bleed_m": [
+          -0.479
+        ],
+        "shells": true,
+        "focus": true
+      },
+      {
+        "name": "collar",
+        "material": "iron",
+        "slots": [
+          "Iron"
+        ],
+        "size_m": [
+          0.258,
+          0.258
+        ],
+        "y_m": [
+          -0.479,
+          -0.401
+        ],
+        "triangles": 8
+      }
+    ],
+    "old_marks": [
+      "TideMoss",
+      "Salt",
+      "Mineral"
+    ],
+    "covered_shelter": 0.91,
+    "bank": {
+      "kind": "coast",
+      "bed_m": -1.41,
+      "threshold_m": -1.41,
+      "connected": true
+    }
+  }
+}

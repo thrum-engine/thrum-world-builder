@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "size": [
+    960,
+    540
+  ],
+  "visits": {
+    "gorge": {
+      "scene": "Gorge",
+      "costs": false,
+      "frames": [
+        {
+          "id": "square",
+          "title": "At the landing",
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        },
+        {
+          "id": "market",
+          "title": "The cargo",
+          "play": [
+            {
+              "key": [
+                "W"
+              ],
+              "ticks": 205
+            },
+            {
+              "ticks": 12
+            }
+          ],
+          "points": [
+            [
+              0.66,
+              0.82
+            ],
+            [
+              0.693,
+              0.72
+            ],
+            [
+              0.51,
+              0.47
+            ]
+          ],
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        },
+        {
+          "id": "door",
+          "title": "Green door",
+          "play": [
+            {
+              "key": [
+                "W"
+              ],
+              "ticks": 122
+            },
+            {
+              "ticks": 12
+            }
+          ],
+          "points": [
+            [
+              0.5,
+              0.4
+            ]
+          ],
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        },
+        {
+          "id": "inside",
+          "title": "Inside",
+          "play": [
+            {
+              "key": [
+                "E"
+              ],
+              "ticks": 1
+            },
+            {
+              "ticks": 110
+            },
+            {
+              "key": [
+                "W"
+              ],
+              "ticks": 127
+            },
+            {
+              "ticks": 125,
+              "renderEvery": 25
+            }
+          ],
+          "points": [
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.45,
+              0.76
+            ]
+          ],
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        },
+        {
+          "id": "reading",
+          "title": "At the desk",
+          "play": [
+            {
+              "key": [
+                "W",
+                "A"
+              ],
+              "ticks": 42
+            },
+            {
+              "key": [
+                "W"
+              ],
+              "ticks": 36
+            },
+            {
+              "ticks": 80,
+              "renderEvery": 25
+            }
+          ],
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        },
+        {
+          "id": "outside",
+          "title": "Back through the doorway",
+          "play": [
+            {
+              "key": [
+                "S"
+              ],
+              "ticks": 36
+            },
+            {
+              "key": [
+                "D",
+                "S"
+              ],
+              "ticks": 42
+            },
+            {
+              "key": [
+                "S"
+              ],
+              "ticks": 190
+            },
+            {
+              "ticks": 91,
+              "renderEvery": 10
+            }
+          ],
+          "meter": {
+            "median": [
+              0.085,
+              0.84
+            ],
+            "minContrast": 0.1,
+            "maxClipped": 0.13
+          }
+        }
+      ],
+      "resources": [
+        "Tide"
+      ]
+    }
+  }
+}

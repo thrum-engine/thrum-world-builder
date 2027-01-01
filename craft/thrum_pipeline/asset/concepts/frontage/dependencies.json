@@ -1,0 +1,4 @@
+{
+  "fit": ["measure.py", "survey.py", "layout.py", "returns.py"],
+  "build": ["*.py", "craft/thrum_pipeline/buildings/**/*.py"]
+}

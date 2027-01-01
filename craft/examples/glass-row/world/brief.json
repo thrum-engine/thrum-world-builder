@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "title": "Glass Row",
+  "decision": "draft",
+  "look": [
+    "A weathered glassworkers’ terrace, green doors, iron railings and wrapped goods.",
+    "Check the frame at eye height, then walk inside. The desk should remain legible as the eyes adjust."
+  ],
+  "keep": [
+    "Retain the front rhythm of the locked elevation.",
+    "Protect a walkable corridor to the green door."
+  ],
+  "worlds": {
+    "gorge": {
+      "experience": "A raised trade square on a flash-flood river. Walk from the landing to the writing desk inside the middle workshop.",
+      "forces": [
+        "Place commercial doors above the flood crest, cargo on stable dry stone, shrubs off the paved approach."
+      ],
+      "roles": [
+        {
+          "id": "terrace",
+          "need": "Five attached doorways",
+          "concept": "glaziers",
+          "find": {
+            "kind": "building",
+            "access": "enterable",
+            "max_size_m": [
+              34,
+              28,
+              12
+            ]
+          }
+        },
+        {
+          "id": "vessel",
+          "need": "Glazed storage jar",
+          "concept": "sound-jar",
+          "find": {
+            "member": "body",
+            "max_size_m": [
+              0.5,
+              0.9,
+              0.5
+            ]
+          }
+        },
+        {
+          "id": "understory",
+          "need": "Low shrubs with wind weights",
+          "concept": "bankside",
+          "find": {
+            "pivot": "ground",
+            "max_size_m": [
+              1.9,
+              1.3,
+              1.9
+            ]
+          }
+        },
+        {
+          "id": "market",
+          "need": "Two short rows of small stalls",
+          "find": {
+            "sockets": [
+              "vendor",
+              "lamp"
+            ]
+          }
+        }
+      ],
+      "visits": [
+        "gorge"
+      ]
+    }
+  }
+}

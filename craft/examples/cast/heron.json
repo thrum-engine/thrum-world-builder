@@ -1,0 +1,27 @@
+{
+  "id": "heron",
+  "label": "Great blue heron",
+  "biome": "wetland",
+  "builder": "wader",
+  "neck_length": 1.0,
+  "scale": 1.0,
+  "bill_length": 0.214,
+  "leg": "78604d",
+  "bill": "e5a84c",
+  "culmen": "b18044",
+  "crest": true,
+  "plumage": {
+    "mantle": "8797a2",
+    "belly": "3e4650",
+    "head": "e4e0d1",
+    "thigh": "9b704d",
+    "neck": "ad9f93",
+    "crown": "19232c",
+    "bib": "e1dbca",
+    "stripe": "514c45",
+    "shoulder": "18242e",
+    "primary": "40505e",
+    "secondary": "54697c",
+    "coverts": "95a0ad"
+  }
+}

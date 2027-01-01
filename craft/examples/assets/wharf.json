@@ -1,0 +1,133 @@
+{
+  "id": "wharf",
+  "label": "Quay market and mooring kit",
+  "paint": "Lagoon",
+  "canopy": "Oxide",
+  "sign": "FRESH FISH",
+  "seed": 291,
+  "variants": {
+    "tea": {
+      "goods": "tea",
+      "canopy": "Petrol",
+      "paint": "Navy",
+      "sign": "QUAY TEA"
+    },
+    "sailcloth": {
+      "goods": "sailcloth",
+      "canopy": "Ochre",
+      "paint": "Claret",
+      "sign": "SAILCLOTH"
+    }
+  },
+  "water_history": {
+    "seed": 163,
+    "ppm": 248,
+    "history": {
+      "age_years": 12,
+      "splash_m": 0.71,
+      "shelter": 0.17
+    },
+    "surfaces": [
+      {
+        "name": "post",
+        "material": "timber",
+        "tile": 0,
+        "size_m": [
+          0.28
+        ],
+        "taper_m": 0.034,
+        "y_m": [
+          0,
+          0.961
+        ],
+        "triangles": 140,
+        "bleed_m": [
+          0.092,
+          0.641,
+          0.851
+        ],
+        "rub": {
+          "centre_turn": 0.75,
+          "span_turn": 0.73,
+          "at_m": 0.337,
+          "width_m": 0.177
+        }
+      },
+      {
+        "name": "foot",
+        "material": "iron",
+        "tile": 1,
+        "size_m": [
+          0.456,
+          0.448
+        ],
+        "y_m": [
+          0,
+          0.052
+        ],
+        "triangles": 8
+      },
+      {
+        "name": "heel-band",
+        "material": "iron",
+        "tile": 1,
+        "size_m": [
+          0.298
+        ],
+        "y_m": [
+          0.092,
+          0.143
+        ],
+        "triangles": 28
+      },
+      {
+        "name": "neck-band",
+        "material": "iron",
+        "tile": 1,
+        "size_m": [
+          0.298
+        ],
+        "y_m": [
+          0.641,
+          0.692
+        ],
+        "triangles": 28
+      },
+      {
+        "name": "head-band",
+        "material": "iron",
+        "tile": 1,
+        "size_m": [
+          0.298
+        ],
+        "y_m": [
+          0.851,
+          0.902
+        ],
+        "triangles": 28
+      }
+    ],
+    "columns": {
+      "port": {
+        "kind": "coast",
+        "low_m": -0.86,
+        "mean_m": -0.64,
+        "high_m": -0.27,
+        "surge_m": 0.2,
+        "bed_m": -1.48895,
+        "threshold_m": -1.50822,
+        "connected": true
+      },
+      "estuary": {
+        "kind": "coast",
+        "low_m": -1.42,
+        "mean_m": -0.92,
+        "high_m": -0.3,
+        "surge_m": 0.63,
+        "bed_m": -1.88721,
+        "threshold_m": -1.88687,
+        "connected": true
+      }
+    }
+  }
+}

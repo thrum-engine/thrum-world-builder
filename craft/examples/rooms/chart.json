@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "world": "port",
+  "building": {"id":"customs-r04","kit":"quayside","model":"quayside.glb"},
+  "fixtures": ["chart-radio","chart-pressure","chart-mail","chart-tea"],
+  "walk": [[0,3,-0.4],[0,3,1.56]],
+  "views": {
+    "workshop": {"eye":[0.05,4.59,-0.25],"target":[0,4.22,3.15],"lens":23},
+    "charts": {"eye":[0.55,4.63,1.74],"target":[-0.18,3.91,3.19],"lens":23},
+    "dispatch": {"eye":[-0.43,4.43,1.96],"target":[-1.1,4.05,3.32],"lens":26},
+    "evening": {"eye":[-0.02,4.32,1.04],"target":[0.23,4.24,3.34],"lens":22,"dusk":true}
+  }
+}

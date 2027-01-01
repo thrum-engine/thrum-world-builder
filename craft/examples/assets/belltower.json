@@ -1,0 +1,13 @@
+{
+  "id": "belltower",
+  "label": "Harbour clock and watch bell",
+  "profile": "tower",
+  "sign": "PORT OFFICE",
+  "width": 6.4,
+  "depth": 5.6,
+  "plaster": "Ochre",
+  "paint": "Marine",
+  "roof": "Patina",
+  "time": "10:10",
+  "seed": 1744
+}

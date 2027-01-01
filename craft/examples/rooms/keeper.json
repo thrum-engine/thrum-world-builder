@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "world": "lowwater",
+  "building": {"id":"ferry","kit":"ferryhouse","model":"ferryhouse-raised.glb"},
+  "fixtures": ["tide-lamp","pressure","mail","lifejackets","shelter-plate","receiver","flask","dry-blankets","boot-mat"],
+  "walk": [[0.065,0,2.75], [0,0,0], [0,0,-1.2]],
+  "views": {
+    "arrival": {"eye":[0.05,1.56,2.18],"target":[0,1.41,-2.14],"lens":21},
+    "counter": {"eye":[0.16,1.62,0.12],"target":[0,1.62,-2.09],"lens":22},
+    "receiver": {"eye":[-0.65,1.54,-0.99],"target":[-1.17,1.278,-2.12],"lens":31},
+    "storm": {"eye":[0.43,1.55,0.62],"target":[0,1.59,-2.23],"lens":25,"dusk":true},
+    "equipment": {"eye":[0.78,1.55,0.78],"target":[3.08,1.62,-0.13],"lens":32},
+    "entry": {"eye":[0.18,1.57,-1.03],"target":[-0.78,0.8,1.54],"lens":20}
+  }
+}

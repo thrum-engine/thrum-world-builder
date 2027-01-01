@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "decision": "approved",
+  "license": "MIT",
+  "label": "Court maple",
+  "biome": "temperate",
+  "version": "1.0.0",
+  "source": "Original measured leaf and procedural branching from the approved maple and bark studio maps. One compact, turning crown with three levels of detail.",
+  "rebuild": "cd world-builder/craft && export THRUM_OFFLINE=1 PYTHONPATH=. && .venv/bin/python thrum.py asset release examples/concepts/flora-maple.json workspace/concepts/release-maple --approval examples/concepts/releases/maple-court.json --dest workspace/publish/maple-court",
+  "stock": {
+    "maple": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+    "bark": "f69841b212a4904945b783910895361b08ff517450cf978aa34c89b1b9f9414e"
+  },
+  "reviewed": {
+    "id": "maple-court",
+    "family": "flora",
+    "source_sha256": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+    "files": {
+      "a-lod1.glb": "7d4dc1f430b20a393f05e6009bcad2641f60936ff788d15ba1308b475f835d3b",
+      "a-lod2.glb": "56d6426863aafb1428cfa479fef0a1fdda969c20f71b9bc830f203ac3945334a",
+      "a.glb": "92d75973ebe198178b1d57a532f696154910de3adcbee74753ff38b8f43757fa",
+      "scene.json": "33edf7116b7cee3e8e8b0c492eb45f7f913f2c4933c3ef3dee8c642390b1eb75",
+      "preview.png": "7587da0f54148ed2357dfa9232ef71f0cade842afd12a02cdcbbf8792bacaee0"
+    }
+  }
+}

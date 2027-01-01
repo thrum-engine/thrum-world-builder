@@ -1,0 +1,27 @@
+{
+  "id": "egret",
+  "label": "Great egret",
+  "biome": "wetland",
+  "builder": "wader",
+  "neck_length": 1.086,
+  "scale": 0.84,
+  "bill_length": 0.207,
+  "leg": "262c30",
+  "bill": "f7b529",
+  "culmen": "db9225",
+  "crest": false,
+  "plumage": {
+    "mantle": "e8e7e0",
+    "belly": "dbdfdf",
+    "head": "f2efe4",
+    "thigh": "cbcdcb",
+    "neck": "ecebe6",
+    "crown": "f1eee5",
+    "bib": "f0f1eb",
+    "stripe": "e5e6e2",
+    "shoulder": "dcdfdd",
+    "primary": "c0c6c7",
+    "secondary": "d4d7d4",
+    "coverts": "ebebe7"
+  }
+}

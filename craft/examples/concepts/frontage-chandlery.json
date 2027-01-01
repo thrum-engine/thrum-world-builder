@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "chandlery",
+  "family": "frontage",
+  "source": "../../workspace/waterside/quay5/review/street.png",
+  "sha256": "c70d50aacbab76c90ad37ef25035473d2ae545e7d47f3c9a9fa0eb99293e3d3f",
+  "span_m": 6.4,
+  "budget": {
+    "triangles": 7500,
+    "draws": 1,
+    "bytes": 1450000,
+    "texture_pixels": 2800000
+  }
+}

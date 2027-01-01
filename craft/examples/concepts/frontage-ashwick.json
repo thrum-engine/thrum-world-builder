@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "ashwick",
+  "family": "frontage",
+  "source": "../buildings/ashwick/elevation.jpg",
+  "sha256": "dc345bb1959af15fc66b0cc63f6a36fc5355c7002e4b026dd3f1bf9100b7d3ac",
+  "span_m": 32.2,
+  "budget": {
+    "triangles": 34000,
+    "draws": 1,
+    "bytes": 5300000,
+    "texture_pixels": 5600000
+  }
+}

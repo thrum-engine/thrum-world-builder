@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "maple-court",
+  "family": "flora",
+  "source": "../../../landscapes/factory/environments/grove/sources/maple.png",
+  "sha256": "9a3de66108578a69643143b6c73ef9ce45f1bd251cfd36a8970ba4db97405852",
+  "intent": "A warm golden small tree for the edge of a broadleaf stand. Preserve the lobes and long red petioles.",
+  "span_m": 0.16,
+  "options": {
+    "height_m": 2.4,
+    "form": "tree",
+    "droop": 0.15,
+    "arrangement": "opposite",
+    "seed": 41,
+    "texture": 1024,
+    "variants": 1
+  },
+  "budget": {
+    "triangles": 127000,
+    "bytes": 9000000,
+    "texture_pixels": 3000000,
+    "draws": 3
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "decision": "approved",
+  "license": "MIT",
+  "label": "Sound blueware storage jar",
+  "biome": "urban",
+  "version": "1.0.0",
+  "source": "Original lathed ceramic and brushwork in scripts/concept_controls.py. The approved gneiss texture supplies kiln grain. Rebuilt from a single studio photograph of that control.",
+  "rebuild": "cd world-builder/craft && export THRUM_OFFLINE=1 PYTHONPATH=. && .venv/bin/python -P scripts/concept_controls.py workspace/concepts/jar-control && .venv/bin/python thrum.py asset release examples/concepts/sound-jar.json workspace/concepts/release-jar --approval examples/concepts/releases/sound-jar.json --dest workspace/publish/sound-jar",
+  "stock": {
+    "gneiss": "1ff937c2eb7c9ca67ee5cac7df7560559ea5c6d602c1fbeb8ebfdad5a4ac1725"
+  },
+  "original": {
+    "scripts/concept_controls.py": "d55bdf326cbb36da0b8cdfd6f3088d26a2102d52f2d109fca8f281dc8cc3f3bb"
+  },
+  "reviewed": {
+    "id": "sound-jar",
+    "family": "turned",
+    "source_sha256": "4155d9f3794cf400ff314420294275be798383067bf2d3783e267eb4cfb1edbb",
+    "files": {
+      "scene.json": "f79ccf3e1652d8cc1dad23e84f531ed202b419e4065a6c572e3fd91d0e391c91",
+      "sound-jar-distant.glb": "629936d16cb59d0f451069943de46e091055644688fd85f8b2ee177edcf1637a",
+      "sound-jar-near.glb": "6a3b4f6e74a144c791e2700f049334cce6612417e942a0045ee7f6d7544d1f08",
+      "sound-jar-street.glb": "352bcd3d7eaab4eb4efc682a6124abe37ac5b61303e3cbc7552e97323b62a4e6",
+      "preview.png": "5d7892e72f7597544dd0d9e87821d1541df519ab997c60672166ce71f39f1c76"
+    }
+  }
+}

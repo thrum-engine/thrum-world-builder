@@ -1,0 +1,10 @@
+{
+  "4155d9f3794cf400ff314420294275be798383067bf2d3783e267eb4cfb1edbb": {
+    "generators": {
+      "scripts/concept_controls.py": "d55bdf326cbb36da0b8cdfd6f3088d26a2102d52f2d109fca8f281dc8cc3f3bb"
+    },
+    "stock": {
+      "gneiss": "1ff937c2eb7c9ca67ee5cac7df7560559ea5c6d602c1fbeb8ebfdad5a4ac1725"
+    }
+  }
+}

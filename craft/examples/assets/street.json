@@ -1,0 +1,12 @@
+{
+  "seed": 174,
+  "gap_m": 0.25,
+  "designs": {
+    "loft": {"style": "gallery", "sign": "SAIL LOFT"},
+    "inn": {"style": "arcade", "sign": "INN", "balcony": "juliet", "paint": "Navy"},
+    "mill": {"style": "timber", "sign": "MILL", "width": 7.2},
+    "office": {"style": "customs", "sign": "CUSTOMS"},
+    "clock": {"style": "tower", "sign": "PORT OFFICE"}
+  },
+  "row": ["mill", "loft", "inn", "office", "clock", "inn/shell", "loft", "mill/shell"]
+}

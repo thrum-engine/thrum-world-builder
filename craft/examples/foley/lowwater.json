@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "id": "lowwater",
+  "seed": "tide-17",
+  "cues": [
+    {"id":"mangrove_water", "voice":"water", "params":{"swell":0.09,"density":0.71}, "loop":true, "seconds":14.21, "level":-24.5, "volume":0.52},
+    {"id":"palm_wind", "voice":"wind", "params":{"foliage":0.91}, "loop":true, "seconds":17.43, "level":-24, "volume":0.38},
+    {"id":"rain", "voice":"rain", "params":{"density":0.83,"canopy":0.72}, "loop":true, "seconds":11.67, "level":-24, "volume":0.46},
+    {"id":"insects", "voice":"insects", "loop":true, "seconds":13.37, "level":-25.5, "volume":0.23},
+    {"id":"frogs", "voice":"colony", "params":{"density":0.43}, "loop":true, "seconds":17.81, "level":-26, "volume":0.30},
+    {"id":"waterbirds", "voice":"colony", "params":{"density":0.49,"birds":true}, "loop":true, "seconds":21.13, "level":-27, "volume":0.33},
+    {"id":"harbour_wash", "voice":"water", "params":{"swell":0.94,"density":0.36}, "loop":true, "seconds":16.53, "level":-23.5, "volume":0.48},
+    {"id":"port_activity", "voice":"workyard", "loop":true, "seconds":18.29, "level":-23, "volume":0.35},
+    {"id":"skiff", "voice":"skiff", "loop":true, "seconds":6.83, "level":-21, "volume":0.48},
+    {"id":"cart", "voice":"cart", "loop":true, "seconds":5.91, "level":-21, "volume":0.43},
+    {"id":"mooring_bell", "voice":"bell", "seconds":3.47, "level":-21, "volume":0.52},
+    {"id":"timber_creak", "voice":"creak", "seconds":0.94, "level":-19, "volume":0.52},
+    {"id":"rope", "voice":"rope", "seconds":0.76, "level":-19, "volume":0.52},
+    {"id":"door", "voice":"door", "seconds":1.17, "level":-19, "volume":0.54},
+    {"id":"latch", "voice":"latch", "seconds":0.36, "level":-19, "volume":0.46},
+    {"id":"brass_winch", "voice":"ratchet", "seconds":1.68, "level":-19, "volume":0.52},
+    {"id":"heron", "voice":"heron", "seconds":0.44, "level":-19, "volume":0.39},
+    {"id":"frog", "voice":"frog", "seconds":0.38, "level":-19, "volume":0.37},
+    {"id":"step_wood", "voice":"foot", "params":{"surface":"wood"}, "takes":3, "seconds":0.42, "level":-19, "volume":0.45},
+    {"id":"step_mud", "voice":"foot", "params":{"surface":"mud"}, "takes":3, "seconds":0.46, "level":-19, "volume":0.45},
+    {"id":"step_stone", "voice":"foot", "params":{"surface":"stone"}, "takes":3, "seconds":0.39, "level":-19, "volume":0.45},
+    {"id":"step_water", "voice":"foot", "params":{"surface":"water"}, "takes":3, "seconds":0.49, "level":-19, "volume":0.45}
+  ],
+  "mixes": [
+    {"id":"mangroves","seconds":15,"tracks":[
+      {"cue":"mangrove_water","pan":-0.18}, {"cue":"palm_wind","pan":0.27},
+      {"cue":"insects","pan":-0.41}, {"cue":"frogs","pan":0.59}, {"cue":"waterbirds","pan":-0.63},
+      {"cue":"step_mud_1","at":1.47}, {"cue":"step_mud_3","at":2.04}, {"cue":"step_water_2","at":2.63},
+      {"cue":"step_water_1","at":3.21}, {"cue":"timber_creak","at":4.05,"pan":0.43,"gain":0.67},
+      {"cue":"rain","at":6.5,"gain":0.72}, {"cue":"rope","at":8.16,"pan":-0.28},
+      {"cue":"skiff","at":9.2,"pan":-0.17,"gain":0.62}
+    ]},
+    {"id":"harbour","seconds":15,"tracks":[
+      {"cue":"harbour_wash","pan":0.23}, {"cue":"palm_wind","gain":0.63,"pan":-0.28},
+      {"cue":"port_activity","pan":-0.45}, {"cue":"mooring_bell","at":1.06,"pan":0.66,"gain":0.62},
+      {"cue":"step_stone_1","at":3.04}, {"cue":"step_stone_3","at":3.56}, {"cue":"step_wood_2","at":4.14},
+      {"cue":"step_wood_1","at":4.7}, {"cue":"brass_winch","at":5.4,"pan":0.56,"gain":0.84},
+      {"cue":"cart","at":7.23,"pan":-0.58,"gain":0.53}, {"cue":"door","at":9.03}, {"cue":"latch","at":11.21}
+    ]}
+  ]
+}

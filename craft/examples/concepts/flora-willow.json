@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "willow-copse",
+  "family": "flora",
+  "source": "../../../landscapes/factory/environments/grove/sources/willow.png",
+  "sha256": "87580a904f7c1f405d7edccd4c83f79e9b0cfebdaa4a91c1dd44650eba59af42",
+  "intent": "A young riverbank tree with drooping outer sprays, a divided crown and a fluted base.",
+  "span_m": 0.045,
+  "options": {
+    "height_m": 3.3,
+    "form": "tree",
+    "droop": 0.38,
+    "arrangement": "alternate",
+    "seed": 41,
+    "texture": 1024,
+    "variants": 2
+  },
+  "budget": {
+    "triangles": 127000,
+    "bytes": 9000000,
+    "texture_pixels": 3000000,
+    "draws": 3
+  }
+}

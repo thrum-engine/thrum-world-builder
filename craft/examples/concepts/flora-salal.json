@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "salal-bank",
+  "family": "flora",
+  "source": "../../../landscapes/factory/environments/grove/sources/salal.png",
+  "sha256": "6a4e342027e5c48d5e16499495c8ebc6de0c0b1b7a690de26b90c24203b3b47e",
+  "intent": "A low mass of leathery evergreen leaves on several woody canes for the shaded edge of a forest path.",
+  "span_m": 0.075,
+  "options": {
+    "height_m": 0.74,
+    "form": "shrub",
+    "droop": 0.15,
+    "arrangement": "alternate",
+    "seed": 41,
+    "texture": 1024,
+    "variants": 2
+  },
+  "budget": {
+    "triangles": 42000,
+    "bytes": 4800000,
+    "texture_pixels": 3000000,
+    "draws": 3
+  }
+}

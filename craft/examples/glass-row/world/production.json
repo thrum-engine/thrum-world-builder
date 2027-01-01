@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "worlds": {
+    "gorge": {
+      "paving": {
+        "verge": 0.45,
+        "feather": 0.65
+      },
+      "soils": {
+        "base": "grass",
+        "layers": [
+          {
+            "soil": "mud",
+            "map": "wetland"
+          },
+          {
+            "soil": "sand",
+            "map": "alluvium"
+          },
+          {
+            "soil": "gravel",
+            "map": "path"
+          },
+          {
+            "soil": "rock",
+            "steep": [
+              28,
+              48
+            ]
+          },
+          {
+            "soil": "quaystone",
+            "map": "yard"
+          }
+        ]
+      },
+      "horizon": {
+        "distance": 175,
+        "relief": 39,
+        "forest": 1
+      },
+      "marks": [
+        {
+          "id": "start",
+          "at": [
+            29.7,
+            -4
+          ]
+        }
+      ],
+      "buildings": {
+        "places": [
+          {
+            "id": "redrow",
+            "at": [
+              28,
+              -24
+            ],
+            "kit": "glaziers",
+            "enter": true
+          }
+        ]
+      },
+      "patches": [
+        {
+          "id": "river-edge",
+          "kit": "bankside",
+          "bounds": [
+            -7,
+            -39,
+            55,
+            17
+          ],
+          "spacing": 1.55,
+          "density": 0.9,
+          "minimum": 24,
+          "maximum": 220,
+          "lod": 1,
+          "ranges": {
+            "wet_fraction": [
+              0,
+              0.16
+            ],
+            "slope": [
+              0,
+              0.58
+            ]
+          },
+          "clumps": {
+            "size": 7,
+            "contrast": 0.85
+          }
+        }
+      ],
+      "settle": {
+        "schema": 1,
+        "surfaces": [
+          {
+            "id": "apron",
+            "ground": true
+          }
+        ],
+        "dry_at": "surge",
+        "lanes": [
+          {
+            "points": [
+              [
+                29.7,
+                -3
+              ],
+              [
+                29.7,
+                -19.8
+              ]
+            ],
+            "width_m": 1.55
+          }
+        ],
+        "items": [
+          {
+            "id": "catch",
+            "kit": "sound-jar",
+            "member": "body",
+            "on": "apron",
+            "at": [
+              31.22,
+              -16.14
+            ],
+            "search_m": 1.2,
+            "yaw": -23
+          },
+          {
+            "id": "small",
+            "kit": "sound-jar",
+            "member": "body",
+            "on": "apron",
+            "at": [
+              31.47,
+              -16.48
+            ],
+            "search_m": 1.2,
+            "yaw": 30
+          },
+          {
+            "id": "return",
+            "kit": "wharf",
+            "member": "crate",
+            "on": "apron",
+            "at": [
+              31.9,
+              -16.94
+            ],
+            "search_m": 1.5,
+            "yaw": 9.33
+          }
+        ]
+      },
+      "props": [
+        {
+          "id": "shade",
+          "kit": "wharf",
+          "member": "stall",
+          "at": [
+            21,
+            -14.5
+          ],
+          "yaw": 8,
+          "row": {
+            "count": 2,
+            "step": [
+              3.28,
+              0,
+              0
+            ],
+            "members": [
+              "stall-tea",
+              "stall-sailcloth"
+            ],
+            "ground": true
+          },
+          "attach": {
+            "lamp": {
+              "member": "lantern"
+            }
+          }
+        },
+        {
+          "id": "wares",
+          "kit": "wharf",
+          "member": "stall",
+          "at": [
+            35,
+            -15.08
+          ],
+          "yaw": -12,
+          "row": {
+            "count": 2,
+            "step": [
+              3.28,
+              0,
+              0
+            ],
+            "members": [
+              "stall-sailcloth",
+              "stall"
+            ],
+            "ground": true
+          },
+          "attach": {
+            "lamp": {
+              "member": "lantern"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

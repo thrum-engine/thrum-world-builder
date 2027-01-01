@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sound-jar",
+  "family": "turned",
+  "source": "../../workspace/concepts/jar-control/photo.png",
+  "sha256": "4155d9f3794cf400ff314420294275be798383067bf2d3783e267eb4cfb1edbb",
+  "span_m": 0.44,
+  "intent": "A salt-worn glazed food jar for a harbour trader.",
+  "options": {
+    "material": "glaze",
+    "hollow": true,
+    "wall_m": 0.012,
+    "texture": 1024,
+    "bands": [{"from": 0, "to": 0.104, "material": "clay"}]
+  },
+  "budget": {"draws": 1, "triangles": 16000, "bytes": 2400000, "texture_pixels": 4800000}
+}

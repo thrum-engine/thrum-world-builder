@@ -1,0 +1,22 @@
+{
+  "id": "merchant-row",
+  "label": "Merchant galleries and customs hall",
+  "profile": "gallery",
+  "sign": "SAIL LOFT",
+  "width": 6.4,
+  "depth": 5.6,
+  "plaster": "Peach",
+  "paint": "Pine",
+  "roof": "Burnt",
+  "seed": 744,
+  "variants": {
+    "customs": {
+      "profile": "customs",
+      "sign": "CUSTOMS",
+      "plaster": "Mint",
+      "paint": "Claret",
+      "roof": "Barrel",
+      "seed": 971
+    }
+  }
+}

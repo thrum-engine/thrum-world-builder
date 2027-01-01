@@ -1,0 +1,34 @@
+{
+  "id": "harbour-rig",
+  "label": "Coastal traders and quay rigging",
+  "seed": 3279,
+  "fleet": {
+    "schooner": {
+      "name": "LARK",
+      "rig": "schooner",
+      "length_m": 13.2,
+      "beam_m": 4.1,
+      "draft_m": 1.1,
+      "mast_height_m": 13.6,
+      "paint": "Marine",
+      "canvas": "Linen"
+    },
+    "cutter": {
+      "name": "LUCIA",
+      "rig": "cutter",
+      "length_m": 9.2,
+      "beam_m": 3.2,
+      "draft_m": 0.76,
+      "mast_height_m": 9.2,
+      "paint": "Lagoon",
+      "canvas": "Terracotta"
+    }
+  },
+  "gear": {
+    "span_m": 6,
+    "pole_height_m": 5.4,
+    "net_width_m": 3.4,
+    "trade": "FISH",
+    "paint": "Marine"
+  }
+}
