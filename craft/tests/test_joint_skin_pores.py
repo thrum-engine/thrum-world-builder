@@ -81,6 +81,19 @@ class Pores(unittest.TestCase):
             self.assertEqual(json.loads((folder / "skin.json").read_text())["shade_soft_mm"], 0)
 
 
+    def test_the_relief_of_the_heads_is_made_as_deep_as_hers_where_both_are_known(self) -> None:
+        rng = np.random.default_rng(0)
+        heads = rng.normal(0, 0.012, (300, 300)).astype(np.float32)
+        hers = rng.normal(0, 0.006, heads.shape).astype(np.float32)
+        seen, plain = np.ones_like(heads), np.ones_like(heads)
+        seen[:, 200:], plain[:60] = 0, 0
+        heads[:, 200:] *= 5  # nothing is known there
+        hers[:60] *= 20  # the lips
+        hers[150:153] += 0.2  # a crease
+        self.assertAlmostEqual(P.as_deep(heads, hers, seen, plain), 0.5, delta=0.03)
+        self.assertEqual(P.as_deep(hers, heads, seen, plain), 1.0)
+        self.assertEqual(P.as_deep(heads, hers, np.zeros_like(seen), plain), 1.0)
+
     def test_a_freckle_is_no_pore(self) -> None:
         y, x = np.mgrid[:200, :200]
         dot = lambda a, b: np.exp(-((x - a) ** 2 + (y - b) ** 2) / (2 * 2.5**2))[..., None]
