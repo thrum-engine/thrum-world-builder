@@ -53,3 +53,29 @@ test('unmeasured speech releases a previous camera observation',()=>{
   q.now.forEach((v,i)=>assert.ok(v.distanceTo(ref.now[i])<1e-10))
 })
 
+test('camera height is a fraction of the projected gap, independent of jaw angle and scale',()=>{
+  for(const s of [.78,1,1.22])for(const a of [0,.16,.28])for(const pitch of [-.08,.12]){
+    const q=make(s,a)
+    const forward=new T.Vector3(0,-Math.cos(pitch),Math.sin(pitch))
+    const project=p=>forward.dot(new T.Vector3(0,p.x,p.y).applyMatrix3(q.jaw.turn).add(q.jaw.move))
+    const tip=q.rest.at(-1)
+    q.seat=tip.y+.002*s
+    const base=project(new T.Vector2(q.places.low_edge,q.seat))
+    const top=forward.dot(new T.Vector3(0,...q.places.edge))
+    const blade=.4
+    q.step({TongueLow:1,measured:[0,...forward.toArray()],blade},1)
+    for(const k of [9,10])assert.ok(Math.abs((base-project(q.now[k]))/(base-top)-blade)<1e-8)
+    assert.ok(Math.abs(q.now.at(-1).y-q.seat)<1e-10)
+    assert.ok(q.now.at(-1).x<=q.places.low_edge)
+    for(let i=1;i<q.now.length;i++)assert.ok(q.now[i].y>q.now[i-1].y)
+  }
+})
+
+test('invisible or implausible blade estimates retain the low contact constraint',()=>{
+  const q=make(),ref=make()
+  ref.step({TongueLow:1},1)
+  for(const blade of [0,-.2,1.2,NaN,null]){
+    q.step({TongueLow:1,measured:[0,0,-1,0],blade},1)
+    q.now.forEach((v,i)=>assert.ok(v.distanceTo(ref.now[i])<1e-10))
+  }
+})

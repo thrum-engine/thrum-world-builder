@@ -91,3 +91,43 @@ test('filmed stops keep tongue time ordered and an unrelated pause clears the di
   assert.equal(track.articulation(.75),.75)
 })
 
+test('a narrow clear strip suppresses tip contact but never pulls the blade down',()=>{
+  const take=line()
+  take.shut=[]
+  take.face.tongueClear=[[.46,.60]]
+  const plain=new Track({...take,face:{}})
+  const measured=new Track(take)
+  assert.ok(plain.at(.47).TongueUp>.99)
+  assert.equal(measured.at(.47).TongueUp,0)
+  assert.equal(measured.tipLimit,null)
+  assert.equal(measured.blade,null)
+  assert.equal(measured.at(.89).TongueUp,plain.at(.89).TongueUp)
+  take.face.capture.detail=false
+  assert.equal(new Track(take).at(.47).TongueUp,plain.at(.47).TongueUp)
+})
+
+test('height is sampled in exposure time and held when an observation fades',()=>{
+  const take=line()
+  take.face.tongueLow=[[.40,.48],[.96,1.04]]
+  take.face.tongueBlade=[[.40,.3],[.44,.45],[.48,.5],[.96,.2],[1.04,.4]]
+  const track=new Track(take)
+  assert.ok(Math.abs(track.blade(.42)-.375)<1e-8)
+  assert.equal(track.blade(.54),.5)
+  assert.equal(track.blade(.90),.2)
+  assert.equal(track.blade(1.04),.4)
+  assert.equal(track.tipLimit(.44),0)
+  assert.equal(track.tipLimit(.80),1)
+  take.face.tongueLow=[[.40,.48],[.56,.60]]
+  take.face.tongueBlade=[[.40,.3],[.48,.4],[.56,.6],[.60,.7]]
+  assert.ok(Math.abs(new Track(take).blade(.52)-.5)<1e-8)
+})
+
+test('incomplete or unsynchronised height tracks cannot move a tongue',()=>{
+  for(const rows of [[[.2,.7],[.3,.4]],[[.2,.4],[.4,1.2]],[[.2,.4],[.2,.5],[.4,.4]],
+                     [[.2,.4],null],[[.2,.7],[.4,.3],[.6,.6]]]){
+    const take=line()
+    take.face.tongueLow=[[.2,.4]]
+    take.face.tongueBlade=rows
+    assert.equal(new Track(take).blade,null)
+  }
+})

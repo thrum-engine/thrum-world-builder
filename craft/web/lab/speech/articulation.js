@@ -79,11 +79,12 @@ export function articulation(take,pauses=[]){
 // The visible lower blade rules out contact at the upper teeth or the
 // alveolar ridge. Allow the same approach time as a phone gesture on
 // each side of a measured interval. The back is free to form a /k/.
-export function tipLimit(face,reach){
-  const spans=face?.tongueLow
-  if(!spans?.length||face.capture?.clock!=='camera'||face.capture.detail===false)return null
+export function tipLimit(face,reach,spans=face?.tongueLow){
+  if(!Array.isArray(spans)||!spans.length||face?.capture?.clock!=='camera'||face.capture.detail===false)return null
   let last=-Infinity
-  for(const [a,b] of spans){
+  for(const span of spans){
+    if(!Array.isArray(span)||span.length!==2)return null
+    const [a,b]=span
     if(!(Number.isFinite(a)&&Number.isFinite(b)&&a<b&&a>last))return null
     last=b
   }
@@ -96,5 +97,46 @@ export function tipLimit(face,reach){
     }
     const f=near/reach
     return f*f*(3-2*f)
+  }
+}
+
+// Heights refer to the open strip between the two incisal edges. They
+// carry no weight outside a sighting except for the approach and release
+// controlled by tipLimit. Hold the nearest endpoint over those ramps.
+// Bridge short gaps smoothly when two ramps overlap.
+export function bladeAt(face,reach){
+  const rows=face?.tongueBlade
+  if(!Array.isArray(rows)||!rows.length||!tipLimit(face,reach))return null
+  let i=0,last=-Infinity
+  const ends=new Set()
+  for(const [a,b] of face.tongueLow){
+    if(rows[i]?.[0]!==a)return null
+    while(i<rows.length){
+      const row=rows[i++]
+      if(!Array.isArray(row)||row.length!==2)return null
+      const [t,h]=row
+      if(!(Number.isFinite(t)&&t>last&&t<=b&&h>0&&h<=1&&Number.isFinite(h)))return null
+      last=t
+      if(t===b)break
+    }
+    if(last!==b)return null
+    ends.add(i)
+  }
+  if(i!==rows.length)return null
+  return t=>{
+    if(t<=rows[0][0])return rows[0][1]
+    for(let i=1;i<rows.length;i++){
+      const [b,v]=rows[i]
+      if(t<=b){
+        const [a,u]=rows[i-1]
+        let f=(t-a)/(b-a)
+        if(ends.has(i)){
+          if(b-a>=2*reach)return f<.5?u:v
+          f=f*f*(3-2*f)
+        }
+        return u+(v-u)*f
+      }
+    }
+    return rows[rows.length-1][1]
   }
 }

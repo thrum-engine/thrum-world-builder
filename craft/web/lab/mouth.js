@@ -300,6 +300,7 @@ ${Red.first}`)
     now.talk=g('Talk')
     now.open=clamp(w.JawOpen??0)
     now.measured=stage.others.speech?.now?.mouth
+    now.blade=stage.others.speech?.now?.blade
     now.loose=now.open*(1-now.talk) // an open jaw nobody speaks with. Speech shapes the lips itself, and moods bring their own
     for(const n of ['TongueUp','TongueTeeth','TongueBack','TongueFront','TongueLow'])now[n]=g(n)
     return now

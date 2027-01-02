@@ -86,15 +86,37 @@ export class Tongue{
     // lower arch over the front half of this actor's palate, keeping
     // the posterior tongue free for the next velar closure.
     const start=axis[1],end=(start+rest[K-1].y)/2
+    // In a calibrated view use the *visible* separation above the
+    // lower incisors. The tip remains behind the mandibular teeth.
+    // Constrain the blade a little farther back, in jaw coordinates.
+    const film=want.measured,seen=want.blade
+    let rise=0,along=0,guide=0,bite=0
+    const tip=rest[K-1],seat=Math.max(this.seat??tip.y,tip.y)
+    if(level.TongueLow>0&&film&&Number.isFinite(seen)&&seen>0&&seen<=1){
+      const a=film[1],b=film[2],c=film[3],top=places.edge
+      rise=-(a*e[3]+b*e[4]+c*e[5])
+      along=-(a*e[6]+b*e[7]+c*e[8])
+      const row=(e[0]*a+e[1]*b+e[2]*c)*x+(a*M.x+b*M.y+c*M.z)-rise*places.low_edge
+      bite=row-along*seat
+      const separation=bite-(a*x+b*top[0]+c*top[1])
+      if(rise>.5&&separation>0)guide=seen*separation
+    }
     for(let k=0;k<K;k++){
       const y=W[k].x-M.y,z=W[k].y-M.z,q=x-M.x,p=now[k],r=rest[k]
       p.set(e[3]*q+e[4]*y+e[5]*z,e[6]*q+e[7]*y+e[8]*z)
       if(level.TongueLow>0&&end>start&&Number.isFinite(places.low_edge)){
-        const weight=level.TongueLow*smooth(start,end,r.y)
-        const tip=rest[K-1],s=clamp((r.y-start)/(tip.y-start))
-        const reach=Math.max(0,(this.seat??tip.y)-tip.y)
-        const height=places.low_edge+Math.min(0,tip.x-places.low_edge)*s
-        p.x+=weight*(Math.min(r.x,height)-p.x)
+        const weight=level.TongueLow*smooth(start,guide>0?rest[K-3].y:end,r.y)
+        const s=clamp((r.y-start)/(tip.y-start))
+        const reach=seat-tip.y
+        let height=places.low_edge+Math.min(0,tip.x-places.low_edge)*s
+        if(guide>0){
+          const z=r.y+s*reach
+          // The two nodes on the blade share a projected tangent.
+          // Preserve the rest depth of the free tip at the tooth.
+          const h=places.low_edge+(guide-along*(z-seat))/rise
+          height=k===K-1?Math.min(r.x,places.low_edge):h
+        }else height=Math.min(r.x,height)
+        p.x+=weight*(height-p.x)
         p.y+=weight*(r.y+s*reach-p.y)
       }
     }

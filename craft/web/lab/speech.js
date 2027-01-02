@@ -125,7 +125,7 @@ export async function attach(stage){
     if(p.felt){const e=face();e?.feel(e.mood&&e.mood!=='Calm'?e.mood:null,e.strength)} // the visitor's own choice again
     if(cut)stage.caption('')
     Object.assign(now,{talking:false,sound:'',loud:0,line:null,take:null,time:0,ends:0,head:null,film:0,alone:0})
-    now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blink=0
+    now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blade=null;now.blink=0
     p.done(!cut)
   }
 
@@ -254,6 +254,7 @@ export async function attach(stage){
     for(const k of TONGUE)layer[k]=g[k]
     const film=ex&&filmed(track.take)?.is
     layer.TongueLow=film&&track.tipLimit?(1-track.tipLimit(t))*part.movement:0
+    now.blade=film&&track.blade?track.blade(t):null
     if(film)follow(film,g,t,ex,dt)
     else{
       now.head=null;now.film=now.alone=0;letGo()
@@ -289,7 +290,7 @@ export async function attach(stage){
     step(dt,time){
       if(alone&&(stage.others.expressions||stage.others.mouth)){alone.dispose();alone=null}
       if((playing||shown)&&!face()&&!stage.others.mouth)borrow()
-      now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blink=0
+      now.gaze.fill(0);now.shoulder.fill(0);now.skull.fill(0);now.mouth=null;now.blade=null;now.blink=0
       const m=moment()
       if(ear&&(m||stage.time-ear.at>.15))endEar()
       if(m)move(m,dt)

@@ -1,4 +1,4 @@
-import {articulation,tipLimit} from './articulation.js'
+import {articulation,tipLimit,bladeAt} from './articulation.js'
 
 // From sounds and their times to movement: what jaw, lips and tongue do through a whole line, in millimetres, for any voice and any face.
 // Pure numbers, no drawing, so it also runs in Node.
@@ -89,6 +89,10 @@ export class Track{
     this.pauses=gaps
     this.articulation=articulation(take,gaps)
     this.tipLimit=tipLimit(take.face,TIP_TIME)
+    // A red strip narrower than the blade detector's two plateaux
+    // can exclude contact, but does not locate the lower surface.
+    this.tipContact=take.face?.tongueClear&&tipLimit(take.face,TIP_TIME,take.face.tongueClear)
+    this.blade=bladeAt(take.face,TIP_TIME)
     const early=new Map()
     gaps.forEach(([a,b],g)=>{
       if(g===gaps.length-1)return ask(a+.10,b,REST)
@@ -138,8 +142,8 @@ export class Track{
     const read=(names,t)=>{const x=clamp((t-this.from)*RATE,0,this.n-1.001),i=Math.floor(x),f=x-i;for(const k of names)out[k]=this[k][i]+f*(this[k][i+1]-this[k][i])}
     read(SHAPES,t+LEAD);read(TIMED,t)
     if(this.articulation)read(GESTURES,this.articulation(t))
-    if(this.tipLimit){
-      const limit=this.tipLimit(t)
+    if(this.tipLimit||this.tipContact){
+      const limit=Math.min(this.tipLimit?.(t)??1,this.tipContact?.(t)??1)
       out.TongueUp=Math.min(out.TongueUp,limit)
       out.TongueTeeth=Math.min(out.TongueTeeth,limit)
     }
