@@ -351,6 +351,11 @@ if __name__ == "__main__":
     if args.receipt:
         from ....contract import ROOT
         from . import comparison, receipt
+        if args.captured or args.voice:
+            # The contact checks use the same split vertices as the exported
+            # mesh. A fresh studio has no previously generated triangle table.
+            from ..speech.surface import lips
+            lips(ROOT/"web/public/lab/speech/lips.json", log=lambda _: None)
         if films := comparison.prepare(ROOT, result):
             result["motion_movies"] = films
         receipt.write(args.receipt, receipt.collect(ROOT/"web", result, voice=args.voice))

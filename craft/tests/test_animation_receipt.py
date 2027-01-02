@@ -84,6 +84,12 @@ class Receipt(unittest.TestCase):
         self.put(base/"speech.json",dict(takes=[dict(file="one.wav",face=dict(file="one.face.bin"))]))
         for f in ["one.wav","one.face.bin","old.face.bin"]:
             self.put(base/f,{})
+        self.products()
+        checked = dict(self.check, captures=1)
+        with self.assertRaisesRegex(FileNotFoundError, "lips.json"):
+            receipt.collect(self.root, checked)
+        self.put(self.lab/"speech/lips.json", dict(upper_lip=[], lower_lip=[]))
+        self.assertIn("public/lab/speech/lips.json", receipt.collect(self.root, checked)["files"])
         names={p.name for p in receipt.speech(self.root,self.actor,True)}
         self.assertEqual(names,{"one.mp4","alternate.mp4","one.wav","one.face.bin","speech.json","index.json"})
 

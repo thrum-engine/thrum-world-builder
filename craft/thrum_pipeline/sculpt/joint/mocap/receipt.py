@@ -75,6 +75,7 @@ def collect(web: Path, verified: dict, *, voice: bool = False) -> dict:
         if json.loads((mouth/"fitted.json").read_text()).get("registration", {}).get("master"):
             files.append(mouth/"portrait.json")
     if "captures" in verified or voice:
+        files.append(lab/"speech/lips.json")
         files.extend(speech(web, actor, "captures" in verified))
     digests = {}
     for path in sorted(set(files)):

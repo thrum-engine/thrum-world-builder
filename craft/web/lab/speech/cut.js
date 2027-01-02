@@ -1,10 +1,10 @@
 // Draws the mouth cut open from front to back: lips, teeth and the edge the lower lip should reach. For finding out why a contact misses.
 //     const {cuts}=await import('/lab/speech/cut.js'); await cuts(talk,[{take:'boxes-moira',t:.85,x:0}])
 
-import {Gauge} from './measure.js'
+import {gaugeFor} from './measure.js'
 
 export async function cuts(talk,shots,{k=18,w=430,h=430}={}){
-  const {stage,part}=talk,{T,joints,skeleton}=stage,G=new Gauge(stage,await (await fetch('/lab/speech/lips.json')).json(),stage.others.expressions.face.space.about.places)
+  const {stage,part}=talk,{T,joints,skeleton}=stage,G=await gaugeFor(stage,stage.others.expressions.face.space.about.places)
   const cv=document.getElementById('cuts')??document.body.appendChild(Object.assign(document.createElement('canvas'),{id:'cuts'})),c=cv.getContext('2d'),out=[]
   cv.width=w*shots.length;cv.height=h
   cv.style.cssText=`position:fixed;left:0;top:0;z-index:99;opacity:1;transition:none;width:${w*shots.length/2}px;height:auto`

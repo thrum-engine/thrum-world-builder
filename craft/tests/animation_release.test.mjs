@@ -1,3 +1,4 @@
+import {gaugeFor} from '../web/lab/speech/measure.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {entry,selectAnimation,animationRoot,films,checkAnimation} from '../web/lab/animation.js'
@@ -41,6 +42,12 @@ test('one open viewer keeps one release for the model, delayed movement and spee
   assert.deepEqual(a.partners,['b-v5'])
   assert.equal(a.root,'/.local-reference/showcase/'+doc.release)
   assert.equal(animationRoot(actor.id),a.root)
+  const requests=[]
+  await assert.rejects(gaugeFor({id:actor.id},{},url=>{
+    requests.push(url)
+    return new Response(null,{status:404})
+  }),/Missing lip triangles/)
+  assert.deepEqual(requests,[a.root+'/lab/speech/lips.json'])
   assert.equal(films(actor.id),a.root+'/films/')
   assert.equal(animationRoot('b-v5'),'')
   assert.equal(await selectAnimation(actor.id,'127.0.0.1',()=>assert.fail('switched versions')),a)

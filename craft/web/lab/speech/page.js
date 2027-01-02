@@ -8,7 +8,7 @@ import * as T from 'three'
 import {cast,guessTier,makeRenderer,openStage} from '../stage.js'
 import {Rig} from '../camera.js'
 import {Features} from '../features.js'
-import {Gauge,audit} from './measure.js'
+import {gaugeFor,audit} from './measure.js'
 
 const el=id=>document.getElementById(id),params=new URLSearchParams(location.search),canvas=el('view'),strip=el('strip')
 const make=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
@@ -130,7 +130,7 @@ part=stage.others.speech??null
 if(part){
   const at=stage.others.expressions?.face.space.about.places??part.places
   lips=[0,1,2].map(k=>(P.getComponent(at.rimUp3,k)+P.getComponent(at.rimLow3,k))/2)
-  try{gauge=new Gauge(stage,await (await fetch('/lab/speech/lips.json')).json(),at)}catch(e){console.warn('no measuring',e)}
+  try{gauge=await gaugeFor(stage,at)}catch(e){console.warn('no measuring',e)}
 }
 draw()
 rig.fit(shots[shot]?.()??shots.Face(),false)

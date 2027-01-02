@@ -1,6 +1,15 @@
 // Do the lips really meet? Measures the surface that is drawn, triangle by triangle, against the moments the recording says they are shut.
 // It knows nothing of how the movement was made, so it can catch mistakes in it.
 
+import {animationRoot} from '../animation.js'
+
+export async function gaugeFor(stage,places,request=fetch){
+  const path=animationRoot(stage.id)+'/lab/speech/lips.json'
+  const reply=await request(path)
+  if(!reply.ok)throw Error('Missing lip triangles for '+stage.id)
+  return new Gauge(stage,await reply.json(),places)
+}
+
 const mm=1000,hyp=Math.hypot
 // Least distance between two flat segments; 0 if they cross.
 function between(a,b){
@@ -67,7 +76,7 @@ const pct=(a,q)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.l
 
 // Runs lines frame by frame, without sound, and compares what the lips do with when the recording says they are shut.
 export async function audit(play,{takes=null,moods=null,rate=60,touch=.25}={}){
-  const {stage,features}=play,sp=stage.others.speech,ex=stage.others.expressions,tri=await (await fetch('/lab/speech/lips.json')).json(),places=ex.face.space.about.places,G=new Gauge(stage,tri,places)
+  const {stage,features}=play,sp=stage.others.speech,ex=stage.others.expressions,G=await gaugeFor(stage,ex.face.space.about.places)
   const out={who:stage.id,with:[...features.list.values()].filter(f=>f.state==='on').map(f=>f.topic),shut:[],tuck:[],rate}
   play.hold(true)
   let clock=stage.time
