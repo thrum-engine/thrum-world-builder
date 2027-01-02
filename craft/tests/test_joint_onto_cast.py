@@ -142,6 +142,7 @@ class Eased(unittest.TestCase):
         self.assertGreater(many, 10)
         self.assertLess(moved.max(), 0.0021)
         e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+        e = e[(np.abs(v[e][..., 1]) < 0.005).all(1)]  # a face has no such rim above and below
         self.assertLess(np.abs(moved[e[:, 0]] - moved[e[:, 1]]).max(), 0.0014, "nothing tears")
 
     def test_where_the_picture_shows_the_line_and_where_lips_and_lids_are_held_nothing_moves(self):

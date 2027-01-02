@@ -270,7 +270,7 @@ def eased(x: np.ndarray, T: np.ndarray, cam: dict, high: int, lines: list[np.nda
         r = p[b] - p[a]
         k = np.exp(-0.5 * (r**2).sum(1) / 0.45**2)
         M = np.column_stack([np.ones(len(b)), r])
-        by[a] = np.linalg.solve(M.T @ (M * k[:, None]) + np.diag([0, 1e-3, 1e-3]), M.T @ (k * flat[b]))[0] - flat[a]
+        by[a] = np.clip(np.linalg.solve(M.T @ (M * k[:, None]) + np.diag([0, 1e-3, 1e-3]), M.T @ (k * flat[b]))[0], flat[b].min(), flat[b].max()) - flat[a]
     by = np.clip(flat - q + w * by, -EASED, EASED)
     if hidden.any():
         e = np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
