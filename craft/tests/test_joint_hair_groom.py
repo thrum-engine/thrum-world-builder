@@ -151,7 +151,7 @@ class Circling(unittest.TestCase):
 
             def at(self, x: np.ndarray) -> np.ndarray:
                 a = np.zeros((len(x), 13))
-                a[:, 0], a[:, 1], a[:, 12] = -5, 20, 50
+                a[:, 0], a[:, 1], a[:, 12] = 5, 20, 50
                 a[:, 6:9], a[:, 9:12] = (1, 0, 0), (1, 0, 0)
                 from_ = x - [0, -200, 0]
                 turning = np.stack([np.zeros(len(x)), -from_[:, 2], from_[:, 1]], 1) - 0.4 * from_
