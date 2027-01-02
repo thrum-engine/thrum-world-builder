@@ -147,7 +147,7 @@ class Roots(unittest.TestCase):
                 R = groom.recipe("nobody", seen)
                 self.assertEqual(R["curl"]["swing"][1], (0, 0.0))
                 self.assertAlmostEqual(R["curl"]["swing"][2][1], 15.0)
-                self.assertEqual(R["section"]["many"], 150)
+                self.assertEqual(R["section"]["many"], 90)
                 home = Path(d) / "workspace/studies/hair/nobody"
                 home.mkdir(parents=True)
                 (home / "recipe.json").write_text(json.dumps({"comb": {"parting": 20.0}, "curl": {"length": 30.0}}))

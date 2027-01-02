@@ -49,7 +49,7 @@ RECIPE = {
     "hairline": {"deep": 11.0, "few": 0.2, "short": 0.6},  # mm over which hair begins; share of the hairs that grow at its very edge, and how many of these are short and fine
     "density": {"roots": 90, "more": 14000},  # hairs drawn on a square centimetre of scalp; how many more at most where nothing comes over them
     "curl": {"coil": 1.25, "starts": (45.0, 160.0), "alike": 0.8, "twist": 0.6},  # how round a wave is, over which mm from the root it begins, how much neighbours wave together, how far a section turns about itself
-    "section": {"flat": 0.36, "wisps": 16, "wisp": 1.9, "gathers": (50.0, 150.0), "tip": 0.42},  # hair that was curled as one: how flat, of how many wisps, how wide these are, where it comes together, how much of its width is left at the end
+    "section": {"flat": 0.22, "wisps": 26, "wisp": 1.9, "gathers": (50.0, 150.0), "tip": 0.7},  # hair that was curled as one: how flat, of how many wisps, how wide these are, where it comes together, how much of its width is left at the end
     "texture": {"frizz": 0.10, "astray": 0.025, "fly": 0.012, "loose": 0.12, "out": (4.0, 22.0)},  # mm a hair strays by itself; shares of hairs that keep to no section, that fly, and of wisps that hang loose, and how far these stand off
     "light": {"sun": 0.8, "room": 1.0, "white": 0.05, "uneven": (0.10, 0.09, 0.10)},  # of the lamp and the room as they shine on her skin; what a hair sends back white from its outside; doublings by which light and dark change along a hair, from hair to hair, from section to section
 }
@@ -67,8 +67,9 @@ def recipe(character: str, seen: dict) -> dict:
     swing = [known[0] if s is None else s for s in swing]
     size = lambda k, usual: float(np.median([w for w in seen[k][1:] if w] or [usual]))
     wave, section = size("wave", 70.0), size("section", 16.0)
+    # About as many as a curling iron makes of a head. Of more there are so many layers that they run through one another, and of none of them more than a sliver is seen.
     out["curl"] = {"swing": [(110, 0.35 * swing[0]), (0, swing[0]), (-120, swing[1]), (-240, swing[2])], "length": 1.12 * wave, **out["curl"]}
-    out["section"] = {"wide": section, "many": int(np.clip(150 * (16 / section) ** 2, 80, 700)), **out["section"]}
+    out["section"] = {"wide": section, "many": int(np.clip(90 * (16 / section) ** 2, 50, 420)), **out["section"]}
     return out
 
 
