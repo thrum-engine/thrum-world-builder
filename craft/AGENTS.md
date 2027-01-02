@@ -34,6 +34,8 @@ build as ready.
   [docs/provenance.md](docs/provenance.md) and
   [docs/provider-terms.md](docs/provider-terms.md) for existing licence and
   provider notes.
+- **Never expose a bare render from the character studio.** Don't open, show, copy or send one. Bare clay, normals and
+  depth maps are fine to look at while you inspect a sculpt.
 - **Be practical with paid APIs and GPUs.** Cache per-render outputs right away,
   batch active GPU experiments while a pod is warm, and shut rented pods down
   cleanly as soon as a GPU block ends.
@@ -52,12 +54,12 @@ repository root. For scripts inside `scripts/`, run `.venv/bin/python -P` so
 | Full Python unit suite | `THRUM_OFFLINE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'` |
 | Sculpt empirical gate | `THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.verify.sculpt_fidelity.audit_cli --help` |
 
-## Key references
+## Where to look
 
-- **Resume building and street assets** with [docs/asset-production.md](docs/asset-production.md). It records the two briefs, offline replay, Thrum engine proof, known fidelity gaps and next experiment. Use [thrum-building-build](../skills/thrum-building-build/SKILL.md) for concept to package and [inspect-3d](../skills/inspect-3d/SKILL.md) to inspect the result.
-- **Resume Character Creation Playground** with [docs/handoff-playground.md](docs/handoff-playground.md) (`thrum_pipeline/playground/` & `web/playground.{html,css,js}`, launched via `.venv/bin/python -m thrum_pipeline.playground` on `http://127.0.0.1:5210`). Records the blank-slate prompt-first UX/IA decisions, pluggable providers (Nano Banana 3, MiniMax H3 via RunPod v2 + SSH tunnel, OpenAI ImageGen, Custom HTTP, offline Studio Simulator), RunPod spend/quota & `stopAt` safety leases, 10-point Wave 1→2 compiler, 3D handoff export (`workspace/sculpt-ready/<id>/`), holdout guards (`sanaa`/`lev`), and next live-test steps.
-- [docs/handoff-mara-stage0.md](docs/handoff-mara-stage0.md) — **Active sculpt resume handoff:** Mara 10-view MakeHuman Stage 0 (`GNM v12` pure-quad Catmull-Clark on `MAIN`), current metrics, open items, exact resume commands, and ruled-out pitfalls.
-- [docs/sculpt-architecture.md](docs/sculpt-architecture.md) — shared sculpting backbone, people fork, and exit gates.
-- `proof/80-surface/` — Dec 18–20 connected surface solver (`pipeline/depth/shell/`), `recipe.json`, `HANDOFF.md`, and merge/patch forensics.
-- `proof/83-body/` — full-body local defect studies (`CHIN.md`, `ARM-OVERLAP.md`, `HAND-OUTLINE.md`).
-- `proof/98-sculpt/` — progressive Catmull-Clark multires, Blender `Multires` transfer, and fairing.
+- [docs/asset-production.md](docs/asset-production.md): how a building goes from a concept to a Thrum package.
+- [docs/sculpt-architecture.md](docs/sculpt-architecture.md): how sculpts are built and when one is good enough.
+- [docs/hair.md](docs/hair.md), [docs/faces.md](docs/faces.md) and [docs/build.md](docs/build.md): the earlier portrait heads.
+- The character studio starts with `.venv/bin/python -m thrum_pipeline.playground` on `http://127.0.0.1:5210`. Try
+  changes to it with `.venv/bin/python -m thrum_pipeline.playground.trial`, which plays a whole run for free.
+- The sculpt viewer starts with `npm run dev -- --port 5173 --strictPort`.
+- Open work is in [../docs/ROADMAP.md](../docs/ROADMAP.md).

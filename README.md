@@ -14,7 +14,7 @@ and portable `glTF` 2.0 packages for [Thrum](https://github.com/thrum-engine/thr
 *River Bend at sunset · built with `landscapes/` and rendered in Thrum on Chrome WebGPU.*
 
 Read **[VISION.md](VISION.md)** for the repository's north star and boundaries, **[AGENTS.md](AGENTS.md)** for agent
-entrypoints and guardrails, and **[docs/ROADMAP.md](docs/ROADMAP.md)** for active milestones.
+entrypoints and guardrails, and **[docs/ROADMAP.md](docs/ROADMAP.md)** for open work.
 
 ---
 
@@ -117,19 +117,14 @@ thrum-world-builder/
 ├── AGENTS.md               # Unified agent routing, runtimes, and guardrails
 ├── contracts/              # Canonical JSON contracts & thrum-assets lock mirror
 ├── docs/
-│   ├── ROADMAP.md          # Unified milestones & active resume handoffs
+│   ├── ROADMAP.md          # Milestones and open work
 │   └── CONTRACTS.md        # Coordinates, units, asset-vs-engine boundary, holdouts
 ├── skills/                 # Agent skills (landscapes + craft)
 ├── landscapes/             # Procedural worlds, biomes & botanicals (Node 24 + Git LFS)
 └── craft/                  # Characters, Playground, sculpt & buildings (Python 3.13/bpy + Three.js)
 ```
 
-The agent skills live under [`skills/`](skills/). [`AGENTS.md`](AGENTS.md) says what each is for.
-
-### Active Resume Handoffs
-- [`craft/docs/handoff-mara-stage0.md`](craft/docs/handoff-mara-stage0.md) — Mara 10-view `GNM v12` Stage 0 sculpt
-- [`craft/docs/handoff-playground.md`](craft/docs/handoff-playground.md) — Character Creation Playground & RunPod MiniMax H3
-- [`craft/docs/asset-production.md`](craft/docs/asset-production.md) — Architectural building & street asset pipeline
+The agent skills live under [`skills/`](skills/). Each one's description says what it is for.
 
 ---
 

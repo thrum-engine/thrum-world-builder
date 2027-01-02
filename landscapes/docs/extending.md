@@ -43,7 +43,7 @@ Every species owns one self-contained module under `factory/scripts/grove/specie
    Add `--all-variants` for a sheet and continuity test per form. Geometry checks always run on every level. Sheets read back the exported LOD 0. Put the three most important details first in `tags.inspect`. Each sheet records three full silhouettes, three details and their field widths at the target. Check `sheets[].misses` for empty authored views replaced with a measured surface detail. A fallback cannot prove that the intended joint looks right.
 4. **Publish ready-to-use kit to `thrum-assets`** (once reviewed):
    ```sh
-   node factory/scripts/grove/publish-asset.mjs <id> --out ../thrum-assets
+   node factory/scripts/grove/publish-asset.mjs <id>
    ```
    This validates glTF, topology, bearing, wood collars, and continuity, optimizes lossless PNG-9 textures, writes `assets/<biome>/<id>/` (`<id>.gltf`, `<id>.bin`, `textures/`, `manifest.json`, `preview.png`), and rebuilds `../thrum-assets/index.json`. `catalog.mjs` automatically uses `../thrum-assets` (or `THRUM_ASSETS`) as a verified pre-built cache and falls back to procedural generation whenever `thrum-assets` is absent or stale.
 

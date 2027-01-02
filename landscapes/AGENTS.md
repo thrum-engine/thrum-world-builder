@@ -33,7 +33,3 @@ Use [temporary runs](docs/development.md#temporary-runs) for experiments, clean 
 Use `node factory/scripts/grove/cli.mjs --game <dir> describe` for the installed vocabulary, units and flags. `describe schema feature` includes examples. `describe assets <id>` checks live library bytes. Discovery doesn't import game code. Treat selected species modules as executable code when building.
 
 Start with `edit <world> show` and `blueprint <world>`. Review a proposed batch with `edit <world> apply <file> --dry-run --map`. Use the reviewed revision when changing an existing addition. Run `check` against the resulting ground and the game's own budgets.
-
-## TODO · Resume visual work
-
-- [ ] Keep renderer issues with Thrum. The Delivery Lead acknowledged the Medium waterline, shadows, clouds and haze findings.

@@ -33,10 +33,10 @@ Choose the approach — judgment for art direction, scripts for repetition. Open
 
 ## Reproducibility and publishing
 
-Another agent must be able to rebuild and vary the asset offline from local Git LFS ingredients in `factory/environments/grove/sources/`. Leave the selected inputs, recipe, seeds, versions, rebuild command, and evidence with the asset. Once verified, publish finished ready-to-use kits (quantized glTF 2.0 + shared lossless PBR textures + preview sheet + MIT notice) to `../thrum-assets` with:
+Another agent must be able to rebuild and vary the asset offline from local Git LFS ingredients in `factory/environments/grove/sources/`. Leave the selected inputs, recipe, seeds, versions, rebuild command, and evidence with the asset. Once verified, publish finished ready-to-use kits (quantized glTF 2.0 + shared lossless PBR textures + preview sheet + MIT notice) to the `thrum-assets` checkout with:
 
 ```sh
-node factory/scripts/grove/publish-asset.mjs <id> --out ../thrum-assets
+node factory/scripts/grove/publish-asset.mjs <id>
 ```
 
-Keep raw procedural ingredients out of `../thrum-assets`, keep uncertain-provenance material out of public libraries, and carry the MIT notice into distributions using the pack.
+Keep raw procedural ingredients out of `thrum-assets`, keep uncertain-provenance material out of public libraries, and carry the MIT notice into distributions using the pack.

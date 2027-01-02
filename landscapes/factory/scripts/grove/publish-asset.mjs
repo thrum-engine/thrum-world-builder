@@ -2,11 +2,13 @@
 // The original list of stock species remains valid. For game assets use
 // the same arguments as craft plus --game and an explicit destination.
 // Usage:
-//   node factory/scripts/grove/publish-asset.mjs salmonberry [--out ../thrum-assets]
+//   node factory/scripts/grove/publish-asset.mjs salmonberry [--out DIR]
+// Without --out it publishes to the assets checkout the other tools read.
 import {parseArgs} from 'node:util'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {publishAsset} from './release-asset.mjs'
+import {defaultAssetsRoot} from './thrum-assets.mjs'
 
 const {values,positionals}=parseArgs({
   allowPositionals:true,
@@ -26,7 +28,9 @@ assert(!single||positionals.length<=3,'Supply one typed asset at a time')
 assert(!values.game||values.out,'Choose an explicit --out library for game assets')
 assert(!['leaves','bark','material'].includes(kind)||values.game,'Supply --game and --out for game assets')
 assert(kind!=='prop'||values.out,'Choose an explicit --out library for props')
-const outRoot=resolve(values.out??'../thrum-assets')
+const library=values.out??defaultAssetsRoot()
+assert(library,'No assets checkout found. Set THRUM_ASSETS to one or pass --out DIR')
+const outRoot=resolve(library)
 const results=[]
 for(const name of single?[id]:positionals){
   const {assetDir,manifest}=await publishAsset(single?kind:'species',name,outRoot,{
