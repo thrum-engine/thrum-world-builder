@@ -116,6 +116,19 @@ class Roots(unittest.TestCase):
         near = cKDTree(p[k]).query(p[k], 2)[0][:, 1]
         self.assertGreater(np.percentile(near, 3), 0.6 * np.median(near))
 
+    def test_hair_begins_with_few_short_and_fine_ones(self):
+        rng, line = np.random.default_rng(0), {"deep": 10.0, "few": 0.2, "short": 0.6}
+        edge = rng.uniform(0, 40, 200000)
+        r, short, fine = groom.hairline(np.arange(len(edge)), edge, line, rng)
+        at = lambda lo, hi: (edge[r] >= lo) & (edge[r] < hi)
+        many = lambda lo, hi: at(lo, hi).sum() / ((edge >= lo) & (edge < hi)).sum()
+        self.assertAlmostEqual(many(0, 1), 0.2, delta=0.04)
+        self.assertEqual(many(10, 40), 1.0)
+        self.assertLess(many(2, 4), many(6, 8))
+        self.assertAlmostEqual(short[at(0, 1)].mean(), 0.6, delta=0.06)
+        self.assertEqual(int(short[at(10, 40)].sum() + fine[at(10, 40)].sum()), 0)
+        self.assertGreater(fine[at(0, 2)].mean(), 0.85)
+
     def test_pieces_join(self):
         u = np.linspace(0, 1, groom.ALONG)[None, :, None]
         x = (u * np.array([[[0, -300, 40.0]], [[10, -60, 0.0]]])).astype(np.float32)

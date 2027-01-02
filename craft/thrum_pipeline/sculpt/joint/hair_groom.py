@@ -1,7 +1,7 @@
 """Her hair from the roots up, in the order one thinks of it:
 
   1 the hairline on the bald scalp          as it grows on her head (hair_scalp.py)
-  2 the roots                               evenly all over it, closer where no other hair comes over them
+  2 the roots                               evenly all over it, closer where no other hair comes over them, and toward the hairline ever fewer, finer and shorter ones
   3 the cut                                 how long each hair is, by the line of the cut in her pictures
   4 the nature of a strand                  its curl, how hairs gather, how fine and how unruly they are
   5 the comb                                a few broad strokes (hair_brush.py)
@@ -46,6 +46,7 @@ BACK = tuple(round(mm / STEP) for mm in (40, 80, 160))  # steps in which a hair 
 RECIPE = {
     "comb": {"parting": -14.0, "leans": 8.0, "waver": 1.6, "crown": 8.0, "away": 0.5},  # see hair_brush.combed
     "cut": {"layers": 0.30, "ends": 0.20},  # how much shorter the shortest section is than the line of the cut, and a hair than its section
+    "hairline": {"deep": 11.0, "few": 0.2, "short": 0.6},  # mm over which hair begins; share of the hairs that grow at its very edge, and how many of these are short and fine
     "density": {"roots": 90, "more": 14000},  # hairs drawn on a square centimetre of scalp; how many more at most where nothing comes over them
     "curl": {"coil": 1.25, "starts": (45.0, 160.0), "alike": 0.8, "twist": 0.6},  # how round a wave is, over which mm from the root it begins, how much neighbours wave together, how far a section turns about itself
     "section": {"flat": 0.36, "wisps": 16, "wisp": 1.9, "gathers": (50.0, 150.0), "tip": 0.42},  # hair that was curled as one: how flat, of how many wisps, how wide these are, where it comes together, how much of its width is left at the end
@@ -87,8 +88,10 @@ def scalp(v: h.View, surface: np.ndarray, grows: np.ndarray, rng: np.random.Gene
     p = (1 - a) * (1 - b) * c[k, 0] + a * (1 - b) * c[k, 1] + a * b * c[k, 2] + (1 - a) * b * c[k, 3]
     d, j = cKDTree(surface).query(p, 3)
     w = 1 / (d + 0.3)
-    keep = rng.random(many) < ease(0.25, 0.7, (grows[j].astype(float) * w).sum(1) / w.sum(1) / 255)
-    return SimpleNamespace(p=p[keep].astype(np.float32), n=n[k[keep]].astype(np.float32), cm2=area.sum() * keep.mean() / 100)
+    thick = (grows[j].astype(float) * w).sum(1) / w.sum(1) / 255
+    keep = rng.random(many) < ease(0.25, 0.7, thick)
+    edge = cKDTree(p[thick < 0.45]).query(p[keep])[0] if (thick < 0.45).any() else np.full(keep.sum(), 1e3)  # mm from where no hair grows
+    return SimpleNamespace(p=p[keep].astype(np.float32), n=n[k[keep]].astype(np.float32), edge=edge.astype(np.float32), cm2=area.sum() * keep.mean() / 100)
 
 
 def spread(p: np.ndarray, many: int, rng: np.random.Generator) -> np.ndarray:
@@ -106,6 +109,14 @@ def spread(p: np.ndarray, many: int, rng: np.random.Generator) -> np.ndarray:
         got = order[first[~close]]
         lo, hi = (r, hi) if len(got) > many else (lo, r)
     return np.r_[got, rng.choice(len(p), many - len(got))] if len(got) < many else got[:many]
+
+
+def hairline(r: np.ndarray, edge: np.ndarray, line: dict, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Nowhere does a head of hair begin with all its hair at once. Toward its edge (`edge`: mm from there, for every place that roots `r` are numbers of) fewer and fewer grow, and more and more of them are
+    short and lie as they like. Returns the roots that stay, which of them are such short ones, and which set out finer."""
+    r = r[rng.random(len(r)) < line["few"] + (1 - line["few"]) * ease(0, line["deep"], edge[r])]
+    begins = lambda deep: 1 - ease(0, deep, edge[r])
+    return r, rng.random(len(r)) < line["short"] * begins(0.8 * line["deep"]), rng.random(len(r)) < begins(line["deep"])
 
 
 # ------------------------------------------------------------------ 3: as long as the cut lets it
@@ -226,6 +237,7 @@ def grown(R: dict, f: dict, v: h.View, surface: np.ndarray, grows: np.ndarray, s
     bare = np.flatnonzero(rng.random(len(sc.p)) < ease(34, 8, came[cKDTree(sc.p[some]).query(sc.p, 4)[1]].mean(1)))
     hairs, wisps, sections = int(R["density"]["roots"] * sc.cm2), R["section"]["many"] * R["section"]["wisps"], R["section"]["many"]
     r = np.r_[spread(sc.p, hairs, rng), bare[spread(sc.p[bare], min(R["density"]["more"], len(bare) // 2), rng)]]
+    r, baby, fine_ = hairline(r, sc.edge, R["hairline"], rng)
     (hp, hn), (wp, wn), (lp, ln) = ((sc.p[k], sc.n[k]) for k in (r, spread(sc.p, wisps, rng), spread(sc.p, sections, rng)))
     # A wisp belongs to the nearest section that is combed the same way, and a hair to the nearest such wisp.
     like = lambda p, n: np.c_[p, 13 * unit(F.at(p + n * 3)[:, 3:6])]
@@ -260,6 +272,8 @@ def grown(R: dict, f: dict, v: h.View, surface: np.ndarray, grows: np.ndarray, s
     free = rng.random(many) < tex["astray"]
     strays = tex["frizz"] * rng.gamma(1.5, 0.7, (many, 1)) * np.where(free, 2.2, 1)[:, None]
     long = Lc[of] * w_cut[of_wisp] * np.clip(1 - rng.beta(1.2, 3.2, many) * cut["ends"], 0.3, 1)
+    long = np.where(baby, np.minimum(long, 9 + rng.gamma(2.2, 11, many) + 2 * sc.edge[r]), long)
+    leans = np.where(baby, rng.normal(0, 0.3, many), 0)
     beside, angle, fine = hp - wp[of_wisp], rng.uniform(0, 2 * np.pi, (many, 1)), sec["wisp"] * rng.rayleigh(1.0, (many, 1))
     x = np.zeros((many, ALONG, 3), np.float32)
     for q in np.array_split(np.arange(many), 12):
@@ -275,7 +289,7 @@ def grown(R: dict, f: dict, v: h.View, surface: np.ndarray, grows: np.ndarray, s
         off = (wx[w][:, None] * n + wy[w][:, None] * c) * wide / thin * sec["flat"] + fine[q] * np.sin(angle[q]) * close * 0.7 + high * curl["coil"] * hand[l] * np.sin(p) + strays[q] * (0.5 + u) * (0.15 * slow(14, 30) + 2.2 * slow(60, 150)) + w_off[w][:, None] * ease(0.2, 0.8, u)
         sd, no = take(side), take(outward)
         together = take(L) + sd * by[..., None] + no * off[..., None]
-        apart = along(W[w], Wl[w], mm) + beside[q][:, None] * (1 - 0.5 * ease(60, 160, mm))[..., None] + sd * (strays[q] * (0.4 + ease(0, 60, mm)) * slow(50, 120))[..., None] + no * (strays[q] * 1.6 * ease(0, 50, mm) * (1 + slow(60, 140)))[..., None]
+        apart = along(W[w], Wl[w], mm) + beside[q][:, None] * (1 - 0.5 * ease(60, 160, mm))[..., None] + sd * (strays[q] * (0.4 + ease(0, 60, mm)) * slow(50, 120) + leans[q][:, None] * mm)[..., None] + no * (strays[q] * 1.6 * ease(0, 50, mm) * (1 + slow(60, 140)))[..., None]
         x[q] = apart * (1 - gathers[..., None]) + together * gathers[..., None]
     fly = (rng.random(many) < tex["fly"]) & (deep[of] < 0.45)
     k = np.flatnonzero(fly)
@@ -284,13 +298,14 @@ def grown(R: dict, f: dict, v: h.View, surface: np.ndarray, grows: np.ndarray, s
         mm, far = u * long[k][:, None], rng.gamma(1.6, 3.2, (len(k), 1)) * ease(0.08, 0.8, u)
         slow = lambda: np.sin(2 * np.pi * mm / rng.uniform(42, 90, (len(k), 1)) + rng.uniform(0, 6.3, (len(k), 1)))
         x[k] += no * (far * (0.9 + 0.5 * slow()))[..., None] + sd * (far * 0.7 * slow())[..., None]
-    x = off_the_skin(filled(x, F, long), F)
+    x = off_the_skin(np.where(baby[:, None, None], x, filled(x, F, long)), F)
+    x[baby, 1:] = gaussian_filter1d(x[baby], 5, axis=1, mode="nearest")[:, 1:]  # the skin pushed them off in steps
     q = F.at(x[:, 8:70:3].reshape(-1, 3))
     face = ((q[:, 1] < 5) & (q[:, 2] > 7)).reshape(many, -1) & (x[:, 8:70:3, 1] > -75) & (x[:, 8:70:3, 2] > 35)
     keep = face.sum(1) < 2  # none lies on her face
     x[:, 0] = hp + hn * 0.15
     say(f"[groom] grown in {time.time() - t0:.0f} s; {int((~keep).sum())} lay on her face", flush=True)
-    return SimpleNamespace(x=x[keep], long=long[keep], of=of[keep], wisp=of_wisp[keep], fly=fly[keep], section=L, section_long=Lc, wisps=W, wisps_long=Wl, wisp_of=of_section, density=len(hp) / sc.cm2, short=short, f=f)
+    return SimpleNamespace(x=x[keep], long=long[keep], of=of[keep], wisp=of_wisp[keep], fly=fly[keep], fine=fine_[keep], baby=baby[keep], section=L, section_long=Lc, wisps=W, wisps_long=Wl, wisp_of=of_section, density=len(hp) / sc.cm2, short=short, f=f)
 
 
 # ------------------------------------------------------------------ onto the page
@@ -358,8 +373,8 @@ def dressed(character: str, a: SimpleNamespace, g: SimpleNamespace, M: dict, f: 
     rng = np.random.default_rng(1)
     x, hair, nth, of = pieces(g.x, g.long)
     n = len(x)
-    kind = ((rng.random(len(g.x)) < 0.25)[hair] + 2 * g.fly[hair] + 4 * (nth == of - 1) + 8 * (nth == 0) + 16 * (g.long < 70)[hair]).astype(np.uint8)
-    tone, order = uneven(R, g.of, hair, nth, of, g.long, rng), rng.permutation(n)  # any first part of them is a fair sample
+    kind = ((rng.random(len(g.x)) < 0.25)[hair] + 2 * g.fly[hair] + 4 * (nth == of - 1) + 8 * (nth == 0) + 16 * (g.baby[hair] | (g.long < 70)[hair] | (nth == 0) & g.fine[hair])).astype(np.uint8)
+    tone, order = uneven(R, g.of, hair, nth, of, g.long, rng) + 0.25 * g.baby[hair][:, None].astype(np.float32), rng.permutation(n)  # any first part of them is a fair sample
     x, kind, tone = x[order].astype(float), kind[order], tone[order]
     hangs = hang.made(g, a.body[0], R["curl"]["length"], a.body[1])
     hold = hang.hold(hangs, hair[order], nth[order], of[order], g.long, h.POINTS)
