@@ -1072,33 +1072,29 @@ def gathered(v: View, views: dict, strands: list[np.ndarray], mass: np.ndarray, 
     return SimpleNamespace(x=all_, kind=kind, hold=hold, of=of, at=at, deep=deep, tone=tone, parent=parent, aside=aside, var=round_["var"][from_] if round_ else None)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("character")
-    ap.add_argument("--hairs", type=int, default=HAIRS, help="at most")
-    ap.add_argument("--look", type=Path, help="a folder for a picture of the strands")
-    a = ap.parse_args()
+def looked(character: str) -> SimpleNamespace:
+    """The casting picture and what there is of hair in it, and the laid locks as they hang on the page: what carries her hair, and where it grows."""
     from .eyes_make import PICTURES, locked, origin, person
     from .form import shown
     from .hair_form import Laid
     from .model import Skin
     from .settle_face import Face
 
-    ws, tag = origin(a.character)
-    cam, who = locked(ws / tag), person(a.character)
+    ws, tag = origin(character)
+    cam, who = locked(ws / tag), person(character)
     picture = PICTURES / who / f"{who}_cast.png"
     if not cam or not picture.is_file():
         raise SystemExit("[strands] the face has to be laid onto the picture she was cast with first (onto_cast.py)")
-    out = ROOT / "web/public/lab/hair" / a.character
-    book = json.loads((ROOT / "web/public/actors" / a.character / "targets.json").read_text())
+    out = ROOT / "web/public/lab/hair" / character
+    book = json.loads((ROOT / "web/public/actors" / character / "targets.json").read_text())
     Face.extra = "&only=skin,eyes,hair&fine=1&ownhair=0"
-    page = Face(a.character, None, "targets", 400, picture.stem)
+    page = Face(character, None, "targets", 400, picture.stem)
     try:
         page.draw(picture.stem, book[picture.stem]["lamp"], 4.0)
         locks, side, middle, surface, grows = settled(page)
     finally:
         page.close()
-    rng, skin, laid = np.random.default_rng(1), Skin(), Laid(ROOT / "workspace/studies/hair" / a.character / "laid")
+    skin, laid = Skin(), Laid(ROOT / "workspace/studies/hair" / character / "laid")
     x = np.load(shown(ws / tag)).astype(float)[: len(skin.index)]
     live = laid.load > 0
     last = np.where(live.any(1), locks.shape[1] - 1 - np.argmax(live[:, ::-1], 1), 0)
@@ -1113,8 +1109,22 @@ def main() -> None:
     v.seen, v.own = v.own, inward(v, mass)
     wide = spread(v, locks, live, mass)
     v.behind(wide[live] / 1000 + middle)
-    from . import hair_sides
+    return SimpleNamespace(**{k: w for k, w in locals().items() if k in "v x skin laid locks side middle surface grows live last wide mass single face through soft cover picture out book".split()})
 
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("character")
+    ap.add_argument("--hairs", type=int, default=HAIRS, help="at most")
+    ap.add_argument("--look", type=Path, help="a folder for a picture of the strands")
+    a = ap.parse_args()
+    from . import hair_sides
+    from .settle_face import Face
+
+    a_ = looked(a.character)
+    v, x, skin, laid, locks, side, middle, surface, grows = a_.v, a_.x, a_.skin, a_.laid, a_.locks, a_.side, a_.middle, a_.surface, a_.grows
+    live, last, wide, mass, single, face, through, soft, cover = a_.live, a_.last, a_.wide, a_.mass, a_.single, a_.face, a_.through, a_.soft, a_.cover
+    picture, out, book, rng = a_.picture, a_.out, a_.book, np.random.default_rng(1)
     views = hair_sides.pictures(a.character, v, x, skin.quads, wide[live] / 1000 + middle)
     for w in views.values():
         hair_sides.read(w, wide, live)

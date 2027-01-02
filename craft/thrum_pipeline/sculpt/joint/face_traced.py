@@ -241,7 +241,7 @@ class Shot:
         beside = np.nonzero((self.zone > 0.5).any(0))[0]
         low = brows.mean() + np.interp(np.arange(ok.shape[1]), [beside.min() - 2 / self.mm, beside.min() + 8 / self.mm, beside.max() - 8 / self.mm, beside.max() + 2 / self.mm], [TEMPLE, 0, 0, TEMPLE]) / self.mm
         above = ramp(np.arange(ok.shape[0], dtype=np.float32)[:, None] - low[None], 0.0, -8 / self.mm).astype(np.float32)
-        w = ok * np.maximum(hair * ramp(edge, 1.0, 0.0), ramp(far, 0.5, 2.0)) * above * ramp(far, LINE[1], LINE[0]) * ramp(self.leans, *SLANT)
+        w = ok * np.maximum(hair * ramp(edge, 1.0, 0.0), ramp(far, 0.5, 2.0)) * above * ramp(far, LINE[1], LINE[0]) * ramp(self.leans, *SLANT) * (self.area != C.AREAS.index("ears") + 1)  # hair before an ear does not grow on it
         return np.clip(soft(self.log[0] - self.scalp, w, FINE / 2.35 / self.mm), -3.0, LIGHTER), w
 
     def hue(self) -> tuple[np.ndarray, np.ndarray]:
@@ -393,6 +393,8 @@ def put_on_brows(who: str, shot: Shot) -> None:
     left += want * sure[..., None] * (sure > 0.02)[..., None]
     want, sure_ = laid_down(shot.under, c, line, tuple(box), size)
     left += want * (sure_ * (sure_ > 0.02) * (brow + lid <= 0))[..., None]
+    # Scalp in the shade of her hair would have to be made as bright as straw to look as light as the strands before it. That is their business, and it shone out at the temples as soon as she turned.
+    left = np.where(((sure_ > 0.02) & (brow + lid <= 0))[..., None], np.minimum(left, 0.0), left)
     # Skin of the lids that is tucked away now shows when they close.
     label = C.read(C.areas_on(2048), place, how=cv2.INTER_NEAREST) == C.AREAS.index("eyes") + 1
     seen = ramp(sure, 0.1, 0.5)[..., None]

@@ -257,7 +257,7 @@ def steps(p: Person) -> list[tuple]:
         ("onto", "her face laid onto the picture she was cast with", [v / "form.json", *hers], [v / "onto_cast.json", v / "form_rest.npy", glb, PAGE / "lab/eyes" / p.id / "lids.json", PAGE / "lab/hair" / p.id / "face.json"], m("onto_cast", p.id, "--settle"), 8),
         ("again", "camera and light of her pictures, now that her face lies where it belongs", [glb, colour, *photos], [targets], light, 6),
         ("waves", "the waves and folds of her hair, as the portraits show them", [glb, laid / "rest.bin", *haired], [groom / "hair.bin"], m("hair_form", p.id, *haired), 7),
-        ("strands", "her own hair, followed strand by strand in that picture", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_traced", p.id), 5),
+        ("strands", "her own hair, grown from the roots, cut, curled and combed", [glb, groom / "hair.bin", laid / "rest.bin", *hers, *sorted((p.pictures / "head").glob("hair_*.png"))], [groom / "own.bin"], m("hair_groom", p.id), 9),
         ("lamps", "the light once more, found with the page itself", [glb, colour, groom / "hair.bin", *photos], [targets], m("skin_light_page", p.id, "--names", ",".join(f.stem for f in photos), "--apply"), 5),
         ("open", "her eyes as far open as in the picture she was cast with", [glb, colour, *photos], [v / "lids_open.json"], m("lids_open", p.id), 6),
         ("heads", "camera and light of the large pictures of her head", [glb, colour, *heads], [close],
@@ -274,7 +274,7 @@ def steps(p: Person) -> list[tuple]:
         ("lustre", "how her hair shines", [colour, groom / "hair.bin", *photos], [groom / "hair.json"], m("hair_shine", p.id, *haired, "--rounds", 3), 5),
         ("count", "as many loose hairs as in the pictures", [groom / "hair.bin", *photos], [groom.with_name(f"{p.id}-stray") / "stray.json"], m("hair_stray", p.id, "--beside"), 5),
         ("traced", "freckles, fine lines and brows where that picture has them", [glb, colour, *hers], [skin / "face.webp", PAGE / "lab/eyes" / p.id / "brows.png"], m("face_traced", p.id), 5),
-        ("dyed", "the colour of every strand, in the light as it is now", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_traced", p.id), 5),
+        ("dyed", "the colour of every strand, in the light as it is now", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_groom", p.id, "--colour"), 9),
     ]
     # Hair that is her own needs no loose hairs made up for it, and no shine: both are in the picture. Without that picture there is nothing to lay a face onto.
     return [s for s in made if s[0] not in (("loose", "lustre", "count") if hers else ("onto", "again", "strands", "edge", "traced", "dyed"))]
