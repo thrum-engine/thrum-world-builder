@@ -1,7 +1,7 @@
 // The page for meeting a finished character. It owns the camera, the tools and the panel; the character itself is stage.js, pointer and clock are play.js.
 // Address: ?c=henrik picks the character, ?only=hair,skin loads just those features, ?cost=1 opens the cost table, ?tier=phone the light version.
 
-import {requireActor} from './cast.js'
+import {calibrationCast,requireActor} from './cast.js'
 import * as T from 'three'
 import {Rig} from './camera.js'
 import {Features,TOPICS} from './features.js'
@@ -27,7 +27,7 @@ const ICONS={
 }
 const say=(text,bad)=>{el('say').textContent=text;el('say').classList.toggle('bad',!!bad)}
 
-const tier=guessTier(),people=await cast()
+const tier=guessTier(),people=calibrationCast(await cast(),params.has('hairtry')&&params.get('c'))
 let renderer
 try{renderer=makeRenderer(canvas,tier)}catch{say('This browser cannot draw in 3D. A current Safari, Chrome, Edge or Firefox can.',true);el('bar').hidden=true;throw new Error('no WebGL')}
 if(!people.length){say('There is no character here yet. Build one with thrum_pipeline.sculpt.joint.actor --publish.',true);el('bar').hidden=true;throw new Error('no characters published')}

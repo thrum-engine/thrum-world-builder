@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {calibrationCast} from '../web/lab/cast.js'
 import {selectActor,displayName,openingPortrait,portraits,available,readyChapters,optionsFor} from '../web/lab/showcase/cast.js'
 import {chapters} from '../web/lab/showcase/chapters.js'
 import {stepsFor} from '../web/lab/showcase/tour.js'
@@ -105,4 +106,17 @@ test('a wardrobe already names its outfits so the old single outfit should never
   const ready=await available('bay-v1',['clothing'],async url=>{urls.push(url);return new Response('')})
   assert.deepEqual(ready,['clothing'])
   assert.deepEqual(urls,['/lab/clothing/bay-v1/wardrobe.json'])
+})
+
+test('only an explicitly addressed newer export is available to the calibration page',()=>{
+  const north={id:'north-new-v3',aliases:['north','north-v8','north-new-v2','north-new-v4'],featured:true}
+  const published=[north,{id:'bay-v1'}]
+  for(const id of [null,false,'north','north-v8','north-new-v2','north-new-v3','north-new-v5']){
+    assert.equal(calibrationCast(published,id),published)
+  }
+  const preview=calibrationCast(published,'north-new-v4')
+  assert.deepEqual(preview.map(p=>p.id),['north-new-v4','bay-v1'])
+  assert.equal(selectActor(preview,'north-new-v4').id,'north-new-v4')
+  assert.equal(selectActor(published,'north-new-v4'),north)
+  assert.equal(selectActor(published),north)
 })

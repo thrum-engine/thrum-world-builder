@@ -21,3 +21,12 @@ export function requireActor(people,id){
   if(!actor)throw Error(id?'No published character for '+id:'No published characters')
   return actor
 }
+
+// Calibration scripts can compare a newer, installed export while the
+// approved version remains the only menu choice in the explorers.
+// Old bookmarks, unrelated families and unknown ids keep the usual rules.
+export function calibrationCast(people,id){
+  const current=id&&selectActor(people,id)
+  if(!current||family(id)!==family(current.id)||version(id)<=version(current.id))return people
+  return people.map(p=>p===current?{id,name:id}:p)
+}
