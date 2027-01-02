@@ -132,10 +132,14 @@ def fit(data, position, patch, contact, source, pigment, *, meter=None):
     measured, prior, poses, panels = lip_capture.measure(
         source, data, position, patch, enamel=meter is not None
     )
+    with np.load(source.track) as file:
+        shifts = mouth_motion.registration(
+            patch, contact.cut[0], source.samples, measured.pixels_per_mm, float(file["fps"])
+        )
     result = np.empty_like(prior)
     for i, sample in enumerate(source.samples):
         result[i] = mouth_motion.solve(
-            patch, prior[i], measured, sample, poses[i], i, pigment
+            patch, prior[i], measured, sample, poses[i], i, pigment, shift=shifts[i]
         )
     motion = denoise(result, source.samples)
     motion -= np.median(motion[filmed.REST], axis=0)

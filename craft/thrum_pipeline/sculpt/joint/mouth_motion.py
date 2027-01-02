@@ -179,7 +179,90 @@ def rim_targets(patch, exposure, initial):
     return target.reshape(-1, 3), mid[:, 0]+dx, gap, line
 
 
-def solve(patch, prior, measured, corners, cameras, i, pigment_mm):
+def visible_rim(patch, axes, gap, line):
+    rest = patch.p @ axes.T
+    stations = (patch.rim @ axes.T).mean(0)[:, 0]
+    origin = np.empty((2, COUNT))
+    for k, band in enumerate(patch.bands):
+        rays, h = front_edge(rest, band, stations, k)
+        if len(rays) < 2:
+            raise ValueError("No visible lip rim in the master")
+        origin[k] = np.interp(stations, stations[rays], h)
+    # A recorded gap is a visible interval. A tiny overlap at rest must
+    # remain sealed even when the inner wall is behind the leading edge.
+    opened = smooth(.15, 1.25, gap)
+    spread = gap + (origin[1]-origin[0])*(1.-opened)
+    goal = origin.mean(0) + line + np.array([[-.5], [.5]])*spread
+    return opened, goal
+
+
+def register_shifts(values, confidence, pixels, fps):
+    """Estimate the registration error against the same rigid edge.
+
+    A landmark at a partly covered incisor may jump by the whole
+    exposed height. Fit the slowly changing difference between the two
+    observations, never filter the articulation itself. The temporal
+    prior concerns displacement in the capture clock. In an interval
+    with no evidence, return to the measured lip contours alone.
+    """
+    if not (np.isfinite(fps) and fps > 0. and np.all(pixels > 0.)):
+        raise ValueError("Invalid scale or frame rate for incisor registration")
+    n = len(values)
+    result = np.zeros_like(values)
+    clear = np.min(confidence, axis=1) > .8
+    if np.count_nonzero(clear) < 3:
+        return result
+    middle = np.median(values[clear], axis=0)
+    scatter = 1.4826*np.median(np.abs(values[clear]-middle), axis=0)
+    sigma = np.maximum(1./pixels[:, None], scatter)
+    support = confidence / (1. + ((values-middle)/(2.5*sigma))**2)
+    d = diags([1., -2., 1.], [0, 1, 2], shape=(n-2, n))
+    bending = (.026*fps)**4 * (d.T @ d)
+    for k in range(2):
+        trust = support[:, k]
+        home = (1.-confidence[:, k])**2
+        system = diags(trust+home) + bending
+        result[:, k] = splu(system.tocsc()).solve(trust*values[:, k])
+    return result
+
+
+def registration(patch, cut, samples, pixels, fps):
+    """Place the two observed rolls against the actor's fixed upper teeth."""
+    values = np.zeros((len(samples), 2))
+    confidence = samples[:, [5, 9]].copy()
+    for i, row in enumerate(samples):
+        if row[5] <= 0.:
+            continue
+        eye = Exposure(row)
+        _, x, gap, line = rim_targets(patch, eye, np.zeros_like(patch.p))
+        centre = eye.dx
+        if not (np.all(np.diff(x) > 0.) and x[0] < centre-3. < centre+3. < x[-1]):
+            confidence[i] = 0.
+            continue
+        _, goal = visible_rim(patch, eye.axes, gap, line)
+        # Match the median over the same six-millimetre strip used in
+        # aperture.observe, even with a small central diastema.
+        probes = np.linspace(centre-3., centre+3., 25)
+        upper, lower = [np.median(np.interp(probes, x, y)) for y in goal]
+        edge = (cut-patch.center) @ eye.down
+        values[i, 0] = edge-row[4]-upper
+        values[i, 1] = edge+row[8]+row[6]-lower
+    shifts = register_shifts(values, confidence, pixels, fps)
+    # When no intervening gap can be measured, transport both edges
+    # together. A single observed edge says nothing about the jaw.
+    shifts[:, 1] = shifts[:, 0] + confidence[:, 1]*(shifts[:, 1]-shifts[:, 0])
+    return shifts
+
+
+def anchor_shift(x, opened, centre, shift):
+    """A closed contact and the slope at either corner are invariant."""
+    if not (x[0] < centre-3. and centre+3. < x[-1]):
+        return np.zeros((2, len(x)))
+    weight = smooth(x[0], centre-3., x)*smooth(x[-1], centre+3., x)
+    return shift[:, None]*(weight*opened)
+
+
+def solve(patch, prior, measured, corners, cameras, i, pigment_mm, *, shift=None):
     """Alternate visible edge correspondence and a sparse surface solve."""
     exposure = Exposure(corners)
     axes = exposure.axes
@@ -208,19 +291,11 @@ def solve(patch, prior, measured, corners, cameras, i, pigment_mm):
         matrices[1] = (matrices[1] + extra @ edge.binding).tocsc()
         source[:, 1] += extra @ edge.down[i]
     horizontal, vertical = map(splu, matrices[:2])
-    rest = patch.p @ axes.T
-    stations = (patch.rim @ axes.T).mean(0)[:, 0]
-    origin = np.empty((2, COUNT))
-    for k, band in enumerate(patch.bands):
-        rays, h = front_edge(rest, band, stations, k)
-        if len(rays) < 2:
-            raise ValueError("No visible lip rim in the master")
-        origin[k] = np.interp(stations, stations[rays], h)
-    # A recorded gap is a visible interval. A tiny overlap at rest must
-    # remain sealed even when the inner wall is behind the leading edge.
-    opened = smooth(.15, 1.25, gap)
-    spread = gap + (origin[1]-origin[0])*(1.-opened)
-    goal = origin.mean(0) + line + np.array([[-.5], [.5]])*spread
+    opened, goal = visible_rim(patch, axes, gap, line)
+    if shift is not None:
+        correction = anchor_shift(x, opened, exposure.dx, shift)
+        goal += correction
+        target[:, 1] += correction.ravel()
     field = prior.copy()
     baseline = target[:, 1].copy()
     update = np.empty_like(initial)

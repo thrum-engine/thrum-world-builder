@@ -158,3 +158,59 @@ class VisibleSurface(unittest.TestCase):
         np.testing.assert_allclose(motion.material_border(shape, height, edge, 0), [2., .5, -1., -1.])
         np.testing.assert_array_equal(motion.material_border(shape, height, None, 0), height)
         self.assertTrue(np.all(height == -1.))
+
+
+class IncisorRegistration(unittest.TestCase):
+    def test_constant_offset_in_an_open_take(self):
+        surface = patch.Patch(*fixture())
+        a = np.broadcast_to(row(), (7, 160)).copy()
+        a[:, 4:10] = [3., 1., 1., 1., 2., 1.]
+        a[:, 10:43] = 6.
+        shift = motion.registration(surface, surface.center + [0., -.65, 0.],
+                                    a, np.full(len(a), 4.), 24.)
+        # Both edges translate together. The requested six millimetres
+        # of open space cannot be changed by seating the two arches.
+        np.testing.assert_allclose(shift, .65, atol=1e-8)
+
+    def test_a_single_bad_edge_cannot_translate_the_mouth(self):
+        values = np.full((19, 2), .35)
+        confidence = np.ones_like(values)
+        values[9] += 4.
+        shift = motion.register_shifts(values, confidence, np.full(19, 3.8), 24.)
+        self.assertLess(np.max(abs(shift-.35)), .25)
+        self.assertLess(np.max(abs(np.diff(shift, n=2, axis=0))), .3)
+        np.testing.assert_array_equal(values[9], 4.35)
+
+    def test_a_hidden_lower_row_only_receives_the_common_translation(self):
+        surface = patch.Patch(*fixture())
+        a = np.tile(row(), (19, 1))
+        a[:, 4:10] = [3., 1., 1., 1., 2., 1.]
+        a[:, 10:43] = 6.
+        a[5:13, 6:10] = [12., 0., 18., 0.]
+        shift = motion.registration(surface, surface.center + [0., -.7, 0.],
+                                    a, np.full(len(a), 4.), 24.)
+        np.testing.assert_allclose(shift[5:13], .7, atol=1e-7)
+        a[:, 5] = 0.
+        a[:, 9] = 0.
+        shift = motion.registration(surface, surface.center, a, np.full(len(a), 4.), 24.)
+        np.testing.assert_array_equal(shift, 0.)
+
+    def test_a_seal_and_both_corner_tangents_are_protected(self):
+        x = np.linspace(-24., 24., 4801)
+        opened = np.ones_like(x)
+        opened[500:1031] = 0.
+        shift = np.array([1.2, -.6])
+        h = motion.anchor_shift(x, opened, 2., shift)
+        np.testing.assert_array_equal(h[:, [0, -1]], 0.)
+        np.testing.assert_array_equal(h[:, 500:1031], 0.)
+        np.testing.assert_allclose(h[:, 2400], shift)
+        self.assertLess(np.max(abs(h[:, [1, -2]])), 2e-6)
+        np.testing.assert_array_equal(motion.anchor_shift(x, opened, -24., shift), 0.)
+
+    def test_two_frames_of_enamel_do_not_define_an_independent_registration(self):
+        confidence = np.zeros((12, 2))
+        confidence[4:6] = 1.
+        shift = motion.register_shifts(np.ones((12, 2)), confidence, np.ones(12), 30.)
+        np.testing.assert_array_equal(shift, 0.)
+        with self.assertRaises(ValueError):
+            motion.register_shifts(np.ones((12, 2)), confidence, np.ones(12), 0.)
