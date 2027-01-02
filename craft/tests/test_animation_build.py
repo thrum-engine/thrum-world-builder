@@ -125,6 +125,23 @@ class Performances(HeadArchive, unittest.TestCase):
             with self.assertRaises(ValueError):
                 person.animation_steps(w, None)
 
+    def test_master_fit_tracks_changes_to_the_deformation_solver(self):
+        from unittest.mock import patch
+        from thrum_pipeline.sculpt.joint.speech import replay
+
+        actor = "test-student"
+        marker = self.root/"workspace/studies/speech/capture"/actor/"takes.json"
+        marker.parent.mkdir(parents=True)
+        record = {"slate_sha256": "a"*64, "movie_sha256": "b"*64}
+        marker.write_text(json.dumps({"lines": {"greeting": record}, "master": "same-head"}))
+        with patch.object(person, "ROOT", self.root), patch.object(replay, "pending", return_value=[]):
+            w = person.words(Path("workspace/joint")/actor, "v3", actor+"-v3", actor, "", "model")
+            graph = person.animation_steps(w, self.root, voice=True)
+        crowns = next(s for s in graph if s.name == "crowns")
+        self.assertTrue(any("--master-library" in cmd for cmd in crowns.run))
+        for tool in ("mouth_motion", "mouth_performance", "mouth_membrane", "lip_flow", "lip_capture"):
+            self.assertTrue(any(f.endswith("/"+tool+".py") for f in crowns.reads), tool)
+
     def test_partial_capture_reserves_a_new_slot_only_for_missing_pairs(self):
         from unittest.mock import patch
         from thrum_pipeline.sculpt.joint.speech import replay

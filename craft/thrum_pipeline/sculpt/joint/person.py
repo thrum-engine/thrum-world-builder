@@ -562,8 +562,17 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
                 command += " --master-library " + archive
             commands.append(command)
         portrait = ("{L}/mouth/{id}/portrait.json",) if originals else ()
+        # A rebuilt surface may have an unchanged transcript and clock.
+        # Track the material measurement and the two-view solver here,
+        # since these modules only run when binding the finished bite.
+        lip_fit = tuple(source+name+".py" for name in (
+            "mouth_master", "mouth_registration", "mouth_seating", "mouth_field",
+            "mouth_membrane", "mouth_patch", "mouth_motion", "mouth_performance",
+            "speech/lip_prior", "speech/lip_flow", "speech/lip_capture",
+        )) if originals else ()
         steps[idx+1] = replace(old, after=(*old.after, "captured speech"),
-                              reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py", *originals),
+                              reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py",
+                                     *originals, *lip_fit),
                               makes=(*old.makes, *portrait), run=tuple(commands))
     elif voice:
         steps.append(replace(original["voice"], after=("rig",),
