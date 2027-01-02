@@ -4,7 +4,7 @@
 import {armClearance} from './clearance.mjs'
 import {contactProbe} from './contact.mjs'
 import {open} from './look.mjs'
-const [c='ciara-v8',name='way',acts='[[0,"Idle"]]',long='6',extra='']=process.argv.slice(2),says=/"say:/.test(acts)
+const [c,name='way',acts='[[0,"Idle"]]',long='6',extra='']=process.argv.slice(2),says=/"say:/.test(acts)
 // A manual 60 Hz clock may run hundreds of poses in one event loop
 // turn. Run the same WASM solver locally so each query sees the flesh
 // belonging to this pose, even on a busy machine.
@@ -12,7 +12,12 @@ const p=await open({c,w:320,h:480,only:'motion,presence,clothing,softbody'+(says
 try{
   const long_=await p.run(`{
     const s=play.stage,T=play.T,bones=s.skeleton.bones,acts=${acts},rows=[],n=Math.round(${long}*60),out=new Float32Array(n*bones.length*7),x=new T.Vector3(),q=new T.Quaternion(),z=new T.Vector3()
-    if(s.id!==${JSON.stringify(c)})throw Error('Viewer substituted '+s.id+' for '+${JSON.stringify(c)})
+    const requested=${JSON.stringify(c)}
+    if(requested&&s.id!==requested){
+      const {requireActor}=await import('/lab/cast.js')
+      const people=await (await fetch('/actors/index.json',{cache:'no-store'})).json()
+      if(requireActor(people,requested).id!==s.id)throw Error('Viewer substituted '+s.id+' for '+requested)
+    }
     s.others.presence?.hands?.('hang') // where idle hands go is judged by whoever moves them
     // the lowest skin of each foot as it is drawn, soft body and all, in millimetres
     const Y=s.surface.position,low=[[],[]];for(let i=0;i<Y.length/3;i++)if(Y[3*i+1]<.03)low[Y[3*i]>0?0:1].push(i)

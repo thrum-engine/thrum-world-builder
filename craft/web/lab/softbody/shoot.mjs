@@ -1,5 +1,5 @@
 // One movement drawn moment by moment, for one half of a film by thrum_pipeline/sculpt/joint/softbody/film.py. The page's clock is held, so both halves show the same moments.
-//   OUT=<folder> node web/lab/softbody/shoot.mjs '{"c":"ciara-v8","clip":"Hop","wear":"sport","live":0,"side":"left","chooses":1,"spots":[2635]}'      and beside it, in a page of its own, the "right" one
+//   OUT=<folder> node web/lab/softbody/shoot.mjs '{"clip":"Hop","wear":"sport","live":0,"side":"left","chooses":1,"spots":[2635]}'      and beside it, in a page of its own, the "right" one
 // instead: a folder with an earlier state of the flesh and the clothes, for this page only (look.mjs).
 // chooses: this page looks for the moments, the others wait for its word. draws: 0 for a page that only notes where the body is, for the others to be measured against.
 import {existsSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {OUT,open} from './look.mjs'
 // views: from where she is seen; slows: from where while it is slowed down; stills: from where at a few moments only, in seconds from the landing; behind: 0 leaves out the run in a lamp from the side.
 // before, slow, long: seconds shown before the hardest landing, slowed down, and in all. Every step is drawn while it is slowed down, and one for each sixtieth of a second at normal speed.
-const o={c:'ciara-v8',clip:'Hop',wear:'sport',live:0,side:'left',chooses:0,draws:1,spots:[],tall:1.75,light:'Daylight',lamp:[95,25],instead:'',w:720,h:960,step:1/120,before:.55,slow:1.3,long:4,views:['near','whole'],slows:null,stills:[],at:[-.3,-.04,.05,.12,.25],behind:1,only:'motion,skin,eyes,mouth,softbody,clothing,hair,expressions',...JSON.parse(process.argv[2])}
+const o={clip:'Hop',wear:'sport',live:0,side:'left',chooses:0,draws:1,spots:[],tall:1.75,light:'Daylight',lamp:[95,25],instead:'',w:720,h:960,step:1/120,before:.55,slow:1.3,long:4,views:['near','whole'],slows:null,stills:[],at:[-.3,-.04,.05,.12,.25],behind:1,only:'motion,skin,eyes,mouth,softbody,clothing,hair,expressions',...JSON.parse(process.argv[2])}
 const VIEWS={near:[[3.2,1,.25],[0,.93,.03],20.5],behind:[[2.05,1.05,-2.5],[0,.93,0],20.5],whole:[[3,1.25,3.5],[0,.86,0],24],three:[[2.3,1.2,2.75],[0,1,0],16],front:[[.3,1.15,3.6],[0,1,0],16],chest:[[2.6,.03,.3],[0,-.02,.07],12],bust:[[.25,.03,2.7],[0,-.02,0],12]} // camera, what it looks at, angle; for somebody 1.75 m tall. chest and bust: from the side and from the front, going up and down with her breastbone
 /// The same camera, higher and wider where the movement needs it, so that from `bottom` to `top` nothing leaves the picture.
 const fit=(name,bottom,top)=>{const [eye,look,fov]=VIEWS[name],far=Math.hypot(...eye.map((v,k)=>v-look[k])),tall=Math.max(2*far*Math.tan(fov*Math.PI/360),top-bottom),mid=(top+bottom)/2;return [[eye[0],eye[1]+mid-look[1],eye[2]],[look[0],mid,look[2]],2*Math.atan(tall/2/far)*180/Math.PI]}
