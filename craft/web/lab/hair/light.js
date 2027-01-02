@@ -58,6 +58,14 @@ vec3 hairDirect(Hair h,Pass m,vec3 l,float tau){
 vec3 hairDirect(Hair h,vec3 l,float tau){return hairDirect(h,passing(h),l,tau);}
 `
 
+// The nine numbers of a room that has been turned by so much about the upright, as three.js turns an environment.
+export function turnedRoom(room,angle){
+  const c=Math.cos(angle),s=Math.sin(angle),mix=(...parts)=>parts.reduce((v,[k,w])=>v.addScaledVector(room[k],w),new T.Vector3())
+  const A=[[6,3*s*s],[7,c*s],[8,c*c+1]],C=[[6,3*c*c],[7,-c*s],[8,s*s+1]] // what x² and z² get, with y² written as 1-x²-z²
+  return [room[0].clone(),room[1].clone(),mix([2,c],[3,-s]),mix([2,s],[3,c]),mix([4,c],[5,s]),mix([4,-s],[5,c]),
+    mix(...C.map(([k,w])=>[k,w/3]),...A.map(([k,w])=>[k,-w/6])),mix([6,6*c*s],[7,c*c-s*s],[8,-2*c*s]),mix(...A.map(([k,w])=>[k,w/2]))]
+}
+
 // The room's light as nine numbers a colour, read back once from the blurred environment three.js already keeps.
 export function readRoom(renderer,environment,intensity=1){
   const out=Array.from({length:9},()=>new T.Vector3())

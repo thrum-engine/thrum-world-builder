@@ -7,6 +7,7 @@
 import * as T from 'three'
 import {glsl} from './light.js'
 import {books,castFragment,pourFragment,quad,ribbon,shade,volumeGlsl} from './long.js'
+import {Carriers} from './carry.js'
 
 const P=25,ROWS=4096,LIT=4,KL=(P-1)/LIT+1,FINE=96 // points of a hair, as hair_traced.py has it; rows of the textures; light is worked out at every fourth point, and how light the picture is along a hair is known in FINE places
 const CASTS=9000 // of them cast the lamp's shadow
@@ -161,18 +162,19 @@ void main(){
   gl_PointSize=3.;
 }`
 
-export async function load(stage,long,data){
+// `hung`: the guides and wisps that were made for it (hair_hang.py); older hair is held by the locks of long.js.
+export async function load(stage,long,data,hung){
   const note=data.own
   if(!note||!long)return null
   const r=await fetch(`/lab/hair/${stage.id}/own.bin?${note.hairs}-${note.made??''}`,{cache:'no-cache'})
   if(!r.ok)throw new Error(`The hairs of ${stage.id} are missing (own.bin); run thrum_pipeline.sculpt.joint.hair_traced again`)
-  return new Strands(stage,long,note,await r.arrayBuffer())
+  return new Strands(stage,long,note,await r.arrayBuffer(),hung?new Carriers(long,long.guides,hung):null)
 }
 
 export class Strands{
-  constructor(stage,long,note,raw){
+  constructor(stage,long,note,raw,carriers=null){
     if(note.points!==P)throw new Error('own.bin has other points than strands.js')
-    Object.assign(this,{stage,long,note})
+    Object.assign(this,{stage,long,note,carriers})
     const n=this.count=note.hairs,cols=Math.ceil(n/ROWS),from=new Int16Array(raw,0,4*P*n),hold=new Float32Array(raw,8*P*n,4*n),dye=note.dyed?new Uint8Array(raw,8*P*n+16*n,4*KL*n):null
     if(note.dyed){ // hair grows no further into the face than in that picture
       const a=stage.body.geometry.attributes.scalp,grows=new Uint8Array(raw,8*P*n+16*n+4*KL*n+FINE*n);if(grows.length===a.count){for(let i=0;i<a.count;i++)a.array[4*i]=grows[i];a.needsUpdate=true}else console.warn('The hair of this character was followed on another body (own.bin)')
@@ -191,8 +193,9 @@ export class Strands{
       ownCount:v(n),ownScale:v(note.scale),ownAbsorbs:v(new T.Vector3(...(look.absorbs??base.absorbs.value.toArray()))),ownTint:v(new T.Vector3(...(look.tint??[1,1,1]))),ownDye:v(this.dye),ownFine:v(this.fine),ownSize:v(new T.Vector2(1/(FINE*cols),1/ROWS)),ownDyed:v(1),ownCommon:v(new T.Vector3(...(look.common??[0,0,0]))),ownFollows:v(new T.Vector3(...(look.follows??[1,1,1]))),ownSun:v(look.sun??1),ownStray:v(look.stray??.1),ownLow:v(.2),
       // how much of the room's light all of the hair together sends back; how much a hair mirrors, white; and in its own colour; and how much of what the picture says of light and dark strands is laid on
       ownLook:v(new T.Vector4(...(look.parts??[1,.0486,.3,1]))),ownThick:v(HAIR),ownLeast:v(.7),ownTurn:v(0),ownFront:v(1.6),ownLift:v(.0006),ownEach:v(1),ownSpace:v(2*HAIR)}
+    if(carriers){u.clumpPlace=v(carriers.place.textures[0]);u.clumpSide=v(carriers.place.textures[1])}
     const pass=(fragmentShader,vertexShader=quad,extra={})=>new T.ShaderMaterial({glslVersion:T.GLSL3,uniforms:u,vertexShader:'precision highp float;'+vertexShader,fragmentShader,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false,...extra})
-    const locks={points:long.size.points,rows:long.shape.height},add={blending:T.CustomBlending,blendEquation:T.AddEquation,blendSrc:T.OneFactor,blendDst:T.OneFactor,transparent:true}
+    const locks=carriers?{points:carriers.points,rows:carriers.rows}:{points:long.size.points,rows:long.shape.height},add={blending:T.CustomBlending,blendEquation:T.AddEquation,blendSrc:T.OneFactor,blendDst:T.OneFactor,transparent:true}
     this.put=pass(placed(locks));this.paint=pass(painted)
     this.pour=pass(pourFragment,poured,add);this.pourWide=long.pourWide?pass(pourFragment,'\n#define WIDE\n'+poured,add):null
     this.shade=new T.ShaderMaterial({glslVersion:T.GLSL3,uniforms:{...u,clumpPlace:v(this.place.texture),clumps:v(n)},vertexShader:'precision highp float;'+quad,
@@ -216,6 +219,7 @@ export class Strands{
   // After the locks are where they are now.
   places(){
     const {long}=this
+    this.carriers?.step()
     this.part(this.place,P)
     long.render(long.sheet,this.put,this.place)
   }
@@ -241,7 +245,7 @@ export class Strands{
   dispose(){
     const q=this.stage.lens?.turns;if(q?.includes(this.turn))q.splice(q.indexOf(this.turn),1)
     for(const m of [this.mesh,this.caster]){m.removeFromParent();m.geometry.dispose();m.material.dispose();m.customDepthMaterial?.dispose()}
-    this.long.caster.castShadow=true;this.drops.geometry.dispose()
+    this.long.caster.castShadow=true;this.drops.geometry.dispose();this.carriers?.dispose()
     for(const m of [this.put,this.paint,this.pour,this.pourWide,this.shade])m?.dispose()
     for(const t of [this.place,this.colour,this.lit,this.rest,this.hold,this.dye,this.fine])t.dispose()
   }

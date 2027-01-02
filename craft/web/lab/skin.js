@@ -253,7 +253,7 @@ export async function attach(stage){
     // Where the skin really is, whoever moved it: expressions, flesh, a finger, cloth.
     focus.watch.forEach((v,i)=>{stage.posed(v,P);h+=P.x*(3+i%7)+P.y*(5+i%5)+P.z*(4+i%11)})
     scene.traverse(o=>{if(o.isLight&&o.visible)h+=o.intensity*3.1+o.matrixWorld.elements[12]*2.3+o.matrixWorld.elements[13]*4.7+o.matrixWorld.elements[14]*8.9+o.color.r*1.7+o.color.b*2.9})
-    h+=(scene.environmentIntensity??1)*13.7+(scene.environment?.id??0)*.37+u.skinDial.value.x*3+u.skinTone.value.z*5+u.skinTone.value.w*6+u.skinMouth.value.x*4+u.skinMouth.value.y*3+u.skinPalm.value.y*2+u.skinMore.value.y*7+u.skinMore.value.z*9+u.skinPale.value[0]+u.skinPale.value[1]+(stage.others?.living?.stir??0)
+    h+=(scene.environmentIntensity??1)*13.7+scene.environmentRotation.y*17.3+(scene.environment?.id??0)*.37+u.skinDial.value.x*3+u.skinTone.value.z*5+u.skinTone.value.w*6+u.skinMouth.value.x*4+u.skinMouth.value.y*3+u.skinPalm.value.y*2+u.skinMore.value.y*7+u.skinMore.value.z*9+u.skinPale.value[0]+u.skinPale.value[1]+(stage.others?.living?.stir??0)
     const moved=Math.abs(h-last)>5e-4
     last=h
     return moved
@@ -368,7 +368,7 @@ export async function attach(stage){
       if(soft&&api.rate>0){
         // Another light: start over, and quickly. Also when what is looked at changes with it, as from one photograph to the next: else the rest of the body stays in the old light, and where the
         // finer map ends a straight line runs across chest, arm or thigh.
-        const other=maps.surroundings(stage.dome??scene.environment,scene.environmentIntensity)||jumped
+        const other=maps.surroundings(stage.dome??scene.environment,scene.environmentIntensity,stage.dome?0:scene.environmentRotation.y)||jumped
         if(other)again()
         else if(fresh&&whole&&fine.ready){maps.settle(fine.full,sky,1,true);wide.at=0;wide.rounds=1;wide.ready=false} // the last picture of the whole body goes on being that
         maps.lampsAround(scene)

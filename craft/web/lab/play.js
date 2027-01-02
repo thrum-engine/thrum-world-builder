@@ -10,7 +10,7 @@ function moveView(rig,held,dt){
   rig.step(dt)
 }
 
-// tool():       what a finger on the character does: 'touch', 'water', 'air', or 'light' wherever it is. Null: it turns the view there as well.
+// tool():       what a finger on the character does: 'touch', 'water', 'air', 'comb' in the hair, or 'light' wherever it is. Null: it turns the view there as well.
 // reach(tool,topic,hit): whether that tool does something at this place on the character. Where it does not, the finger turns the view. Left out: everywhere.
 // runs():       whether the clock may go on
 // began():      a finger has come down
@@ -73,6 +73,7 @@ export class Play{
     }
     if(turns||!tool)return f
     if(tool==='light'){f.role='light';return f}
+    if(tool==='comb'){if(stage.others.hair?.fingers?.take(stage.aim(p.x,p.y).ray))f.role='comb';return f}
     const hit=stage.pick(p.x,p.y),{topic,distance}=features.touched(stage.aim(p.x,p.y),hit?.t)
     if(!topic||!this.reach(tool,topic,hit))return f
     f.role=tool
@@ -111,6 +112,7 @@ export class Play{
     }
     if(f.role==='water')stage.water.stop(cancel)
     if(f.role==='air')stage.wind.jet.speed=0
+    if(f.role==='comb')stage.others.hair?.fingers?.drop()
   }
   up(id,t=performance.now()){
     const f=this.fingers.get(id)
@@ -176,7 +178,8 @@ export class Play{
         // the eyes on the visitor, using the same near limit as its mind.
         if(h.topic==='body'&&h.point.distanceTo(s.eyesAt())<=.17)s.look.on=false
         else{s.look.target.copy(spot).addScaledVector(s.camera.position.clone().sub(spot).normalize(),.12);s.look.on=true}
-      }else if(f.role==='water'){s.water.pour(s.aim(f.x,f.y).ray,this.point(f,spot),clock)}
+      }else if(f.role==='comb')s.others.hair.fingers.drag(s.aim(f.x,f.y).ray)
+      else if(f.role==='water'){s.water.pour(s.aim(f.x,f.y).ray,this.point(f,spot),clock)}
       else if(f.role==='air'){
         const r=s.aim(f.x,f.y).ray,hit=s.pick(f.x,f.y),reach=hit?.t??f.start.distanceTo(r.origin),back=Math.min(reach-.02,.34)
         s.wind.blow(gone.copy(r.origin).addScaledVector(r.direction,reach-back),this.flat.copy(r.direction),24,hit?back:0)

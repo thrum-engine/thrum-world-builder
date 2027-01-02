@@ -54,7 +54,7 @@ if(layerClay()){cloth=1.;diffuseColor.rgb=mix(vec3(.50,.475,.45),diffuseColor.rg
       on('skin')&&{id:'colour',name:'Colour',shot:'face',say:'What is left when all light is taken away: pigment, freckles and the blood under the skin.'},
       on('living')&&{id:'blood',name:'Blood',shot:'face',say:'Red where blood gathers, blue where it drains, here while she blushes.'},
       on('softbody')&&{id:'flesh',name:'Soft tissue',shot:'whole',say:'Soft tissue follows the skeleton with a slight delay. The colours show how far the skin is stretched.'},
-      scalp&&{id:'guides',name:'Guide hairs',shot:'hair',say:`${scalp.guides} hairs react to their own weight, the wind and the shoulders. The other ${thousands(scalp.strands)} go with them.`},
+      scalp&&{id:'guides',name:'Guide hairs',shot:'hair',say:`${p.part('hair').guides.count} hairs react to their own weight, the wind and the shoulders. The other ${thousands(p.part('hair').long?.own?.note.grown??scalp.strands)} go with them.`},
       on('clothing')&&{id:'pattern',name:'Sewing pattern',shot:'whole',say:'The flat pieces the outfit was cut from, to one scale. The edges are sewn together, and the cloth does the rest.',more:()=>this.pattern()}
     ].filter(Boolean)
   }

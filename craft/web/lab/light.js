@@ -83,12 +83,13 @@ async function picture(path,white,wide){
   return equirect(a,wide,wide/2,T.HalfFloatType)
 }
 PLACES.Door={...PLACES.Window,about:'Beside a balcony door in an empty room, dim behind'} // until its photograph is there it is lit like the window
+const STEP=4 // degrees the surroundings are behind the lamp at most while it turns
 let book=null
 const real=()=>book??=fetch(LOOK+'places.json').then(r=>r.ok&&/json/.test(r.headers.get('content-type')??'')?r.json():{}).catch(()=>({}))
 
 export class Light{
   constructor({renderer,scene,tier}){
-    Object.assign(this,{renderer,scene,tier,name:null,angle:0,height:30,stale:0,mirror:null,mirrorTurn:0,ready:Promise.resolve(),seen:{},maker:new T.PMREMGenerator(renderer)})
+    Object.assign(this,{renderer,scene,tier,name:null,angle:0,height:30,stale:0,mirror:null,mirrorTurn:0,mirrored:0,drawn:0,by:0,turned:0,ready:Promise.resolve(),seen:{},maker:new T.PMREMGenerator(renderer)})
     const side=tier==='phone'?1024:2048,key=this.key=new T.DirectionalLight('#fff',0),rim=this.rim=new T.DirectionalLight('#fff',0)
     key.castShadow=true
     key.shadow.mapSize.set(side,side)
@@ -144,7 +145,26 @@ export class Light{
     this.key.target.position.copy(this.at)
     if(this.now?.rim){this.rim.position.fromArray(toward(this.angle-this.now.key.az+this.now.rim.az,this.now.rim.el)).multiplyScalar(2.6).add(this.at);this.rim.target.position.copy(this.at)}
     this.stale=now?1e9:this.stale+1;this.moved=performance.now()
-    if(now)this.paint()
+    if(now)this.paint();else this.round()
+  }
+  // The same place turned about the person by a few degrees, lamp and all: nothing has to be painted for that. For a light that stays with whoever looks (showcase/main.js).
+  turn(angle){
+    angle=((angle+540)%360+360)%360-180
+    if(Math.abs((angle-this.angle+540)%360-180)<.02)return
+    this.angle=angle
+    const t=toward(angle,this.height)
+    this.key.position.fromArray(t).multiplyScalar(2.6).add(this.at)
+    if(this.now?.rim)this.rim.position.fromArray(toward(angle-this.now.key.az+this.now.rim.az,this.now.rim.el)).multiplyScalar(2.6).add(this.at)
+    this.round()
+  }
+  // What was painted goes round with the lamp at once. In steps, for the skin gathers its soft light anew each time.
+  round(){
+    const by=(this.angle-this.drawn+540)%360-180,{scene}=this
+    if(Math.abs(by-this.by)<(performance.now()-this.turned>90?.05:STEP))return
+    this.turned=performance.now();this.by=by
+    scene.environmentRotation.y=by*RAD
+    if(this.now.picture)scene.backgroundRotation.y=(this.drawn-this.now.key.az+by)*RAD
+    this.mirrorTurn=this.mirrored+by*RAD
   }
   // Once a frame: the shadow's picture covers what the camera sees and no more, so that shadows stay fine close up.
   look(reach,at){
@@ -155,7 +175,7 @@ export class Light{
       s.shadow.normalBias=.0008+reach*.006;s.shadow.bias=-.00008-reach*.0002
       s.position.fromArray(toward(this.angle,this.height)).multiplyScalar(2.6).add(this.at);s.target.position.copy(this.at)
     }
-    if(this.stale&&performance.now()-this.moved>90)this.paint()
+    if(this.stale&&performance.now()-this.moved>90)this.paint();else if(this.now)this.round()
   }
 
   paint(){
@@ -201,6 +221,7 @@ export class Light{
       lamp:times(key.colour,key.E*Math.max(0,Math.sin(this.height*RAD))),room:up,high:this.now.high}
     old?.dispose()
     this.stale=0
+    this.drawn=this.angle;this.by=0;this.turned=0;this.mirrored=this.mirrorTurn;scene.environmentRotation.y=0
     this.painted?.()
   }
 

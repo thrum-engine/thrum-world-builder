@@ -59,7 +59,7 @@ function resize(){
 
 // ---- the page, as chapters.js and tour.js see it
 const p={
-  T,touchy,name,photograph,portraits:PORTRAITS,stage:null,facts:{},tool:null,sits:null,feeling:null,state:'Calm',clothes:'portrait',place:'photo',air:0,strength:.9,turning:0,
+  T,touchy,name,photograph,portraits:PORTRAITS,stage:null,facts:{},tool:null,sits:null,feeling:null,state:'Calm',clothes:'portrait',place:'photo',aside:0,air:0,strength:.9,turning:0,
   part:t=>p.stage?.others[t]??null,
   clock:()=>play.clock,
   caption,hint,
@@ -96,7 +96,7 @@ const p={
   // ---- what she wears and where she stands. Remembered, so that it is there again after a photograph.
   async wear(id){p.clothes=id;paint();await dressed(id)},
   async light(id){
-    p.place=id;paint()
+    p.place=id;p.aside=0;paint()
     const L=p.stage.light,lamp=book[FIRST]?.lamp
     if(id==='photo'?L.now===borrowed:L.name===id)return
     if(id!=='photo'){ // the picture of the place first, so that she is never gone for longer than a blink
@@ -129,7 +129,7 @@ const p={
 
   // ---- the page's own finger
   meet(seconds=4){p.meeting=play.clock+seconds},
-  use(tool){p.tool=tool;canvas.classList.toggle('aim',tool==='water'||tool==='air')},
+  use(tool){p.tool=tool;canvas.classList.toggle('aim',tool==='water'||tool==='air'||tool==='comb')},
   async poke(where){
     p.shoot(where==='arm'?'arm':'near '+where,1.2)
     if(!await arrived(.15))return
@@ -207,12 +207,15 @@ photograph.left=()=>{sat++;p.sits=null;photograph.show(false);sitting.end();hint
 
 const sitting=new Sitting(stage),hand=new Hand(el('hand'),null),layers=p.layers=new Layers(p,el('cut'),()=>({...side,bottom:narrow.matches?el('sheet').getBoundingClientRect().height:0}))
 let sat=0,borrowed=null
+// All her photographs were lit from where the camera stood. So that light stays with whoever looks; else one would go round to a side of her that no lamp reaches.
+const round=back=>Math.atan2(back[0],back[2])*180/Math.PI
 const BARE=/Head|Jaw|Eye|ForeArm|Hand/ // the bones under face, forearms and hands. Only there does skin answer to a finger
 const play=new Play({canvas,renderer,features,cost,tool:()=>p.tool,glance:1.3,
   reach:(tool,topic,hit)=>tool!=='touch'||topic==='body'&&BARE.test(stage.skeleton.bones[stage.surface.skinIndex[4*stage.surface.index[3*hit.tri]]].name),
   began:f=>{if(f.id!=='page')hint('')},
   each(dt){
     sitting.each();photograph.step(dt);layers.step(dt);attend()
+    if(borrowed&&stage.light.now===borrowed)stage.light.turn(borrowed.key.az+p.aside+round(stage.camera.matrixWorld.elements.slice(8,11))-round(book[FIRST].camera.back))
     if(p.awake&&(since+=dt)>.07)tint()
     if(sitting.on)play.lookEnds=Infinity
     if(p.turning>0){const a=Math.min(p.turning,dt*.9);p.turning=play.fingers.size?0:p.turning-a;view.goal.yaw+=a;if(p.turning<=0)p.part('presence')?.talkTo(null)}
@@ -231,6 +234,7 @@ const shots={
   eyes:{at:()=>head(0,-.004,0),width:.106,height:.05,lens:12,from:[.1,.0,1],quick:4},
   mouth:{at:()=>head(0,-.064,0),width:.088,height:.075,lens:13,from:[.16,-.02,1],quick:4},
   hair:{at:()=>head(0,-.075,-.05),width:.40,height:.46,lens:16,from:[-1,.12,.62],meets:ahead},
+  comb:{at:()=>head(0,-.095,-.01),width:.46,height:.46,lens:16,from:[.42,.05,1]},
   cheek:{at:()=>head(.028,-.03,0),width:.15,height:.165,lens:13,from:[.42,.04,1],quick:4},
   hands:{at:()=>stage.shots.Hands().at,width:.2,height:.24,lens:15,from:[.75,.14,1]},
   arm:{at:()=>arm(.45),width:.26,height:.28,lens:15,from:[.8,.2,1]},
@@ -552,8 +556,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
 }
 p.air=stage.wind.level
 if(p.part('presence')?.mind?.own)p.part('presence').mind.own.meet=1.4 // the studies' control 'Eye contact': somebody has come to see her
-const scalp=p.part('hair')?.data?.scalp
-p.facts.hair=scalp?`Some ${Math.round(scalp.strands/1000)},000 hairs, each as thin as a real one. ${scalp.guides} of them react to their own weight, the wind and the shoulders, and lead the others.`:''
+const scalp=p.part('hair')?.data?.scalp,strands_=p.part('hair')?.long?.own?.note.grown??scalp?.strands
+p.facts.hair=scalp?`Some ${Math.round(strands_/1000)},000 hairs, each as thin as a real one. ${p.part('hair').guides.count} of them react to their own weight, the wind and the shoulders, and lead the others.`:''
 layers.ready()
 p.clothes=p.part('clothing')?.wears??null
 p.hasPartner=await otherVoice

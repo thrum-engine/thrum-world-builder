@@ -273,6 +273,8 @@ uniform sampler2D clumpPlace,envMap;uniform sampler3D headField;uniform mat4 toH
 #include <cube_uv_reflection_fragment>
 ${books(K)}
 ${volumeGlsl}
+uniform vec2 roomRound; // cosine and sine of how far the room has been turned since it was painted
+vec3 roomFrom(vec3 d){return vec3(d.x*roomRound.x-d.z*roomRound.y,d.y,d.x*roomRound.y+d.z*roomRound.x);}
 vec3 roomAt(vec3 n){
   return max(vec3(0.),roomLight[0]+roomLight[1]*n.y+roomLight[2]*n.z+roomLight[3]*n.x+roomLight[4]*n.x*n.y+roomLight[5]*n.y*n.z
     +roomLight[6]*(3.*n.z*n.z-1.)+roomLight[7]*n.x*n.z+roomLight[8]*(n.x*n.x-n.y*n.y));
@@ -367,11 +369,11 @@ void main(){
   for(int j=-2;j<=2;j++){
     float f=1.2*float(j);
     vec3 from_=way*s1+(e*cos(f)+x*sin(f))*sqrt(1.-s1*s1);
-    first+=.2*textureCubeUV(envMap,from_,.34).rgb*clamp(open_.g+dot(toward_,from_),0.,1.);
+    first+=.2*textureCubeUV(envMap,roomFrom(from_),.34).rgb*clamp(open_.g+dot(toward_,from_),0.,1.);
   }
   for(int j=-1;j<=1;j++){
     float f=.95*float(j);
-    second+=(j==0?.4:.3)*dot(textureCubeUV(envMap,way*s2+(e*cos(f)+x*sin(f))*sqrt(1.-s2*s2),.5).rgb,vec3(.33));
+    second+=(j==0?.4:.3)*dot(textureCubeUV(envMap,roomFrom(way*s2+(e*cos(f)+x*sin(f))*sqrt(1.-s2*s2)),.5).rgb,vec3(.33));
   }
   vec3 back_=normalize(e-way*so);
   vec2 c=reach(p,back_,hairCell,5.,4);
@@ -877,6 +879,7 @@ vec3 hairRoomAt(vec3 n){
   return max(vec3(.004),hairRoom[0]+hairRoom[1]*n.y+hairRoom[2]*n.z+hairRoom[3]*n.x+hairRoom[4]*n.x*n.y+hairRoom[5]*n.y*n.z+hairRoom[6]*(3.*n.z*n.z-1.)+hairRoom[7]*n.x*n.z+hairRoom[8]*(n.x*n.x-n.y*n.y));
 }`).replace('#include <aomap_fragment>',`#include <aomap_fragment>
 if(hairOn>.5){
+  vec3 hairPast=mix(vec3(dot(hairPassed,vec3(.3333))),hairPassed,.3);
   vec3 hp=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition,hn=inverseTransformDirection(normal,viewMatrix);
   float above=0.,toward=0.,cell_=max(hairCell,.004),stain=vScalp.x,on_=smoothstep(.02,.6,stain),mirror_=1.;vec3 around_=vec3(1.);
   if(on_>0.){
@@ -903,13 +906,13 @@ if(hairOn>.5){
     // The room is not equally bright all round, and hair beside or behind a place keeps out what would come from there: the low sky from the side of a neck, the wall behind
     // from an ear. So ask along the skin's own way and four others, each for as much as it would bring.
     vec3 a_=normalize(abs(hn.y)<.9?cross(hn,vec3(0.,1.,0.)):cross(hn,vec3(1.,0.,0.))),b_=cross(hn,a_),in_=2.*hairRoomAt(hn),all_=in_;
-    around_=in_*exp(-.425*hairPassed*near_);
+    around_=in_*exp(-.425*hairPast*near_);
     for(int i=0;i<4;i++){
       float f_=1.5707963*float(i)+.785;
       vec3 d_=hn*.62+(a_*cos(f_)+b_*sin(f_))*.785;
       float hairs_=.016*hairWide(hp+d_*.024);
       if(hairs_>0.||near_>0.)hairs_+=.012*hairWide(hp+d_*.011)+.020*hairWide(hp+d_*.042);
-      in_=hairRoomAt(d_);all_+=in_;around_+=in_*exp(-.42*hairPassed*hairs_);
+      in_=hairRoomAt(d_);all_+=in_;around_+=in_*exp(-.42*hairPast*hairs_);
     }
     around_/=all_;
     // What shines toward the eye at a grazing angle comes from behind.
@@ -918,7 +921,7 @@ if(hairOn>.5){
     toward=mix(far_*.5/cell_,toward,on_); // the shadow map takes the other half away
   }
   // What gets through a few hairs has their colour: beside the hairline skin glows, it does not turn grey.
-  vec3 among=mix(vec3(1.),exp(-1.8*hairPassed),stain*hairStain.x),room=mix(around_,exp(-.42*hairPassed*1.35*cell_*above),on_)*among,direct=exp(-.60*hairPassed*cell_*toward)*among;
+  vec3 among=mix(vec3(1.),exp(-1.8*hairPassed),stain*hairStain.x),room=mix(around_,exp(-.42*hairPassed*1.35*cell_*above),on_)*among,direct=exp(-.60*mix(hairPast,hairPassed,on_)*cell_*toward)*among;
   // Only in the parting does skin see the light: a line far finer than the volume.
   if(partFirst.w>0.){
     vec3 r=(hairHead*vec4(hp,1.)).xyz-skullMiddle;
@@ -1425,7 +1428,7 @@ export class LongHair{
       if(i===3)P.lerp(u.barTo.value[i],Math.min(.6,r/Math.max(.01,P.distanceTo(u.barTo.value[i]))))
       u.barFrom.value[i].set(P.x,P.y,P.z,r)
     })
-    const low=guides.low,high=guides.high,pad=.014,cam=this.stage.camera
+    const held=!this.own?.carriers,low=guides.low,high=guides.high,pad=held?.014:.03,cam=this.stage.camera // `held`: by the locks of this file, and not by wisps of its own (carry.js)
     P.set((low.x+high.x)/2,(low.y+high.y)/2,(low.z+high.z)/2)
     this.far(2*Math.max(.05,P.distanceTo(E.setFromMatrixPosition(cam.matrixWorld)))/(cam.projectionMatrix.elements[5]*u.pixels.value))
     // Light changes slowly: half of the clumps one frame, the other half the next, and where the hair is in space only once for both. When
@@ -1444,13 +1447,13 @@ export class LongHair{
     renderer.shadowMap.autoUpdate=false
     renderer.setClearColor(0,0)
     try{
-      this.render(this.sheet,this.bend,this.shape)
+      if(held)this.render(this.sheet,this.bend,this.shape)
       this.own?.places()
       if(pours&&this.own)this.own.pours()
       else if(pours){this.render(this.drops,this.pour,this.volume,true);if(this.pourWide)this.render(this.drops,this.pourWide,this.volume)}
       const rows=this.lit.height/parts
       this.lit.scissor.set(0,Math.max(0,this.turn)*rows,this.lit.width,this.turn<0?this.lit.height:rows)
-      this.render(this.sheet,this.shade,this.lit)
+      if(held)this.render(this.sheet,this.shade,this.lit)
       if(pours)this.own?.lights() // in the frame that says where hair is, or hair would stand beside its own shade
     }finally{renderer.setRenderTarget(was);renderer.autoClear=auto;renderer.shadowMap.autoUpdate=shadow;renderer.setClearColor(was_,alpha)}
   }
@@ -1467,7 +1470,7 @@ export class LongHair{
     const was=renderer.getRenderTarget(),auto=renderer.autoClear,shadow=renderer.shadowMap.autoUpdate
     renderer.autoClear=false
     renderer.shadowMap.autoUpdate=false
-    try{this.lit.scissor.set(0,0,this.lit.width,this.lit.height);this.render(this.sheet,this.shade,this.lit);this.own?.lights()}
+    try{this.lit.scissor.set(0,0,this.lit.width,this.lit.height);if(!this.own?.carriers)this.render(this.sheet,this.shade,this.lit);this.own?.lights()}
     finally{renderer.setRenderTarget(was);renderer.autoClear=auto;renderer.shadowMap.autoUpdate=shadow;this.checking=false}
   }
 

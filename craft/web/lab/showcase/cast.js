@@ -65,7 +65,7 @@ export function readyChapters(all,p){
   const enabled={
     photo:!!p.portraits.length,pose:!!p.part('expressions')?.own?.length,feel:loaded('expressions')||loaded('living'),
     voice:!!p.part('speech')?.lines?.length,move:!!p.stage.clips?.length,
-    wear:!!p.part('clothing')?.sets?.length,inside:!!p.layers.list.length
+    wear:!!p.part('clothing')?.sets?.length,hair:!!p.part('hair')?.fingers,inside:!!p.layers.list.length
   }
   return all.filter(c=>enabled[c.id]!==false)
 }

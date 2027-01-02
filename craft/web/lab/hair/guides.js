@@ -2,8 +2,9 @@
 
 import * as T from 'three'
 
-const ROOMS={knobs:0,rest:1,start:2,trait:3,guide:4,side:5,bones:6,field:7,skin:8,skinUp:9,skinRing:10,air:11,out:12,outSide:13,near:14,wall:15,lead:16}
+const ROOMS={knobs:0,rest:1,start:2,trait:3,guide:4,side:5,bones:6,field:7,skin:8,skinUp:9,skinRing:10,air:11,out:12,outSide:13,near:14,wall:15,lead:16,hand:17}
 const KNOBS={gravity:0,drag:1,pace:2,rub:3,top:4,together:5,stiff:6,hold:7,calm:8,least:9,cushion:10,volume:11,angles:12,grip:13}
+const HANDS=4 // fingers and brushes that can be in her hair at once
 const AIR=[6,7,6] // samples of the wind across the hair
 
 // How far the stage's plain suit stands off each point of the skin, metres. Underwear that is part of the body is in its shape already.
@@ -47,6 +48,8 @@ export class Guides{
     this.put('wall',new Float32Array(4*n*p))
     // A phone works out a third of the guides; each of the others keeps its own shape and moves with the nearest of those.
     this.put('lead',Uint32Array.from(A['guide.lead']))
+    this.put('hand',new Float32Array(12*HANDS))
+    this.sticks=Array(HANDS).fill(null)
     this.solved=stage.tier==='phone'?about.leaders:n
     raw.ready(this.solved,p,near)
     // How high in the pile a point lies, and whether it lies on the head, travel with the drawn positions.
@@ -139,6 +142,21 @@ export class Guides{
     this.low.set(a,b,c);this.high.set(d,e,f)
   }
 
+  // What touches the hair: a rounded stick of the stage from `from` to `to`, `radius` metres thick, to which hair clings a little (`cling`, 0 to 1). Whoever moves one says where it is before every step,
+  // and null when it is gone. Hair stays where it was put, until restyle().
+  touch(i,stick){this.sticks[i]=stick?{was:this.sticks[i]?.now,now:[...stick.from.toArray(),...stick.to.toArray()],radius:stick.radius,cling:stick.cling??.4}:null}
+  hands(dt){
+    const v=this.view('hand')
+    this.sticks.forEach((s,i)=>{
+      const a=12*i;v[a+7]=s?1:0
+      if(!s)return
+      const go=c=>s.was?((s.now[c]+s.now[3+c])-(s.was[c]+s.was[3+c]))/2/dt:0
+      v.set([s.now[0],s.now[1],s.now[2],s.radius,s.now[3],s.now[4],s.now[5],1,go(0),go(1),go(2),s.cling],a)
+      s.was=s.now
+    })
+  }
+  restyle(){this.sticks.fill(null);this.raw.reshape();this.reset()}
+
   // Everything back to the style, on the body as it stands now, then a moment to hang.
   reset(seconds=.6){
     this.look(true)
@@ -177,6 +195,7 @@ export class Guides{
     this.set({drag:u.drag*(1-.65*w),calm:u.calm*(1+3*w),stiff:u.stiff*(1-.5*w),volume:u.volume*(1-.6*w),together:u.together*(1+2*w),rub:u.rub*(1+w)})
     this.look()
     this.breeze()
+    this.hands(dt)
     this.raw.frame(dt)
     this.show()
   }

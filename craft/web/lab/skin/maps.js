@@ -269,11 +269,11 @@ if(${cloth})skinOut.w=-skinOut.w;
     this.gather.material.uniforms.skinDome.value=this.dome.texture
     this.list=list;this.half=half;this.seen=null
   }
-  surroundings(map,strength){ // look around again if the light has changed; says whether it has
-    const now=`${map?.uuid}|${strength}`
+  surroundings(map,strength,turn=0){ // look around again if the light has changed or turned; says whether it has
+    const now=`${map?.uuid}|${strength}|${turn}`
     if(now===this.seen)return false
     this.seen=now
-    this.look.envMap=map;this.look.envMapIntensity=strength
+    this.look.envMap=map;this.look.envMapIntensity=strength;this.look.envMapRotation.y=turn
     this.draw('dome',this.eye,this.dome,true)
     // The same light by the way a surface faces, as nine numbers for each colour (spherical harmonics, already spread over the half sphere a surface sees).
     const n=this.list.length,raw=new Uint16Array(4*n),{half}=this,{skinRound:{value:out},skinHalf:{value:fewer}}=this.uniforms
