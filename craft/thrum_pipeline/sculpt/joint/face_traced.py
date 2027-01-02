@@ -6,7 +6,8 @@ Once a face has been laid onto that picture (onto_cast.py), the page drawn in th
 to be looked for or laid over: what a pixel of the picture has more or less of than the page's goes onto the skin that this pixel shows. It is asked again with the result until nothing is left.
 
     skin     between FINE and COARSE mm, as melanin and blood, in the face's own map. What is finer than a pixel of the picture comes from the large heads, as before. The freckles of a head that was drawn
-             again lie somewhere else: they go out as hers come in
+             again lie somewhere else: they go out as hers come in. Where the picture shows no skin, beside her hair and round the sides, the heads keep their say. But a head that was drawn again has lost
+             half of its freckles' strength. They get it back there: as much as hers have right beside. Over FADE mm the one goes over into the other
     hue      what is broader than COARSE, of its hue alone: how light a broad place is, is the business of light (skin_light_page.py) and of skin_meter.py. Every sheet that was drawn from that picture is
              tinted, and skin_meter.py gives the face back its colour where the picture sees it squarely. Here ears, outer cheeks, neck and shoulders are asked too, and what they say is carried on over the
              rest of the body, or she has a pale face in a pink frame
@@ -36,7 +37,7 @@ from . import brow_skin
 from . import close_ups as C
 from .settle_face import known, replaced
 from .skin import Table
-from .skin_spots import no_hair
+from .skin_spots import LAYOUT, breaks, no_hair
 from .skin_tone import undone
 
 FINE, COARSE = 0.2, 7.0  # mm: what lies between belongs to this step
@@ -50,10 +51,15 @@ LASH = 0.5  # mm round a place of the lids within which there is skin between th
 BETWEEN = 0.5, 0.9  # which share of what is seen there, from the darkest to the lightest, is that skin: what is darker is lash, and what is lighter a wet glint
 DENSE = 0.25, 0.35, 0.6  # natural logarithm: as much darker than round about, over more than this many mm, is a row of lashes; with its edge of so many mm
 CREASE = 0.7, 1.5  # mm from where the skin of the lid goes in under its fold, and from the open eye: there it is dark without any lashes
-YELLOW = 0.12, 0.35  # natural logarithm: how much less blue beside red than the skin round it sends back what has hair on it, hardly any and plenty
-SHADED = 0.10, 0.28  # natural logarithm: how much darker than the same place of a bald head the picture is where hair stands or throws its shade
-LINE = 9.0, 16.0  # mm behind the hairline: as far as the scalp is read all of it, and where that ends
-TEMPLE = 8.0  # mm below the middle of the brows as far as the hairline goes down beside them
+FADE = 8.0  # mm before the edge of what the picture shows of her, over which her own fine skin goes over into that of the large heads
+BREAK = 1.0, 2.5  # mm beside a place where one piece of skin stands before another: nothing is read there, for the two never lie quite alike, and from there on everything
+BANDS = (0.0, 0.5), (0.5, 1.0), (1.0, 2.0), (2.0, COARSE)  # mm, in which the heads are asked what they have lost
+LAST = 25.0  # mm: so much of what the picture shows of her next to where it ends tells how strong freckles are beyond
+LOST = 1.0, 4.0  # how many times as strong as theirs hers may be, at least and at most
+ODD = 3.5  # times as strong as is usual: a dark freckle, a mole or a crease, which say nothing of how strong the usual ones are
+OFTEN = (*np.linspace(0.02, 0.98, 25), 0.99, 0.995, 0.998, 0.999)  # shares of all places, at which weak and strong differences of both are laid beside each other
+BEYOND = 12.0  # mm beyond the face in which that ends: neck, ears and scalp stay as the heads show them
+FACE = "forehead", "nose", "cheeks", "above the lip", "chin", "jaw"
 SLANT = 0.05, 0.35  # cosine: the hue of a place shows at a slant as well, for hue hardly changes with the light
 CLOTH = 0.35, 2.2  # of how red skin is (natural log of red over green) on the face: less is cloth, more is hair
 DEEP = 0.12  # of the usual light of the face: what is darker has no hue to speak of
@@ -66,8 +72,6 @@ LIMIT = {"brows": (0.85, 0.8, 1.2), "skin": (0.75, 0.75, 1.25)}  # how alike, an
 HUE = 0.05  # natural logarithm: the same for the broad hue of all the skin one sees
 LIDS = 0.1  # natural logarithm: how far the lids may be off from place to place, on the mean
 SHORT = "(on)=>{const m=beside.features.list.get('hair')?.part?.short?.meshes??{};for(const k of ['brow','lash'])if(m[k])m[k].visible=on}"
-
-OWN = "(on)=>{const o=beside.stage.others.hair?.long?.own;if(o)o.mesh.material.visible=on;return !!o}"  # its shade stays
 
 
 class Front(C.Close):
@@ -177,80 +181,58 @@ class Shot:
         page.page.evaluate(SHORT, False)
         try:
             bare, self.at = page.draw(name, about["lamp"], 0.8)[1], page.where()
-            scalp, self.under = bare, self.at
-            if page.page.evaluate(OWN, False):
-                scalp, self.under = page.draw(name, about["lamp"], 0.4)[1], page.where()
         finally:
             page.page.evaluate(SHORT, True)
-            page.page.evaluate(OWN, True)
         cam, high = about["camera"], self.ours.shape[0]
         self.mm = mm = 2000 * cam["metres_away"] * np.tan(np.radians(cam["fov_y_deg"]) / 2) / high * (cam["window"][3] if "window" in cam else 1)
         b = C.body()
         n = b.paint(b.n, 1024).astype(np.float32)
         n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
         place = np.nan_to_num(self.at)
-        facing, self.leans = (np.nan_to_num(C.read(n, np.nan_to_num(at))) @ np.asarray(cam["back"], np.float32) for at in (self.at, self.under))
+        facing = np.nan_to_num(C.read(n, place)) @ np.asarray(cam["back"], np.float32)
         skin = known(self.at).astype(np.float32)
         self.open = no_hair(self.photo, skin, mm, 3.0)  # the shade of a lock, and the single strands beside it
         skin *= no_hair(self.photo, skin, mm, 1.0) * no_hair(self.ours, skin, mm, 1.0)
         self.skin, self.aslant = skin * ramp(facing, *TURNED), skin * ramp(facing, *SLANT)
         self.log = [np.log(np.maximum(undone(im).astype(np.float32), 2e-3)) for im in (self.photo, self.ours)]
-        self.bare, self.scalp = (np.log(np.maximum(undone(im).astype(np.float32), 2e-3)) for im in (bare, scalp))
-        self.zone, self.around = (np.nan_to_num(C.read(z, place)) * known(self.at) for z in zones(page.who))
+        self.bare = np.log(np.maximum(undone(bare).astype(np.float32), 2e-3))
+        self.zones = zones(page.who)
+        self.zone, self.around = (np.nan_to_num(C.read(z, place)) * known(self.at) for z in self.zones)
         self.brows = np.nan_to_num(C.read(brow_skin.on(page.who, 2048).astype(np.float32), place, how=cv2.INTER_NEAREST))
         label = C.areas_on(2048)
         self.area = np.nan_to_num(C.read(label, place, how=cv2.INTER_NEAREST)).astype(int)
         self.lids = cv2.dilate((self.area == C.AREAS.index("eyes") + 1).astype(np.uint8), np.ones((3, 3)), iterations=round(0.5 / mm)) > 0
 
+    @functools.cached_property
+    def edges(self) -> np.ndarray:
+        """0 beside a place where one piece of skin stands before another, as the wing of the nose does before the cheek, and 1 away from it."""
+        return ramp(cv2.distanceTransform((~breaks(self.at, self.mm)).astype(np.uint8), cv2.DIST_L2, 5) * self.mm, *BREAK)
+
+    @functools.cached_property
+    def seen(self) -> np.ndarray:
+        """0 to 1: how far the fine skin of a place is taken from the picture. All of it well within the face, and none where the face ends, where hair begins, and where the skin turns away."""
+        face = np.isin(self.area, [C.AREAS.index(k) + 1 for k in FACE]) & (self.skin > 0.3) | (self.zone > 0) | (self.around > 0) | self.lids
+        whole = np.zeros(face.shape, np.uint8)  # with eyes, mouth, glints and nostrils, which are no edge of it
+        parts = cv2.findContours(cv2.morphologyEx(face.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+        if parts:
+            cv2.drawContours(whole, [max(parts, key=cv2.contourArea)], -1, 1, -1)
+        return ramp(cv2.distanceTransform(np.pad(whole, 1), cv2.DIST_L2, 5)[1:-1, 1:-1] * self.mm, 0, FADE) * self.edges
+
     def fine(self) -> tuple[np.ndarray, np.ndarray]:
-        """What the picture has more of than the page, between FINE and COARSE, where it is the colour of skin; and where that is known."""
+        """What the picture has more of than the page, between FINE and COARSE, where it is the colour of skin; and how far that is believed."""
         # Shine is broad on a forehead and a point on a lip; either way it is lighter than what lies round it, in all colours alike.
-        w = self.skin * (1 - self.zone) * (1 - self.around) * ~self.lids * (1 - self.line[1])
+        w = self.skin * (1 - self.zone) * (1 - self.around) * ~self.lids
         for log in self.log:
             y = log @ LIGHT
             w = w * ramp(y - soft(y, w, 2.5 / self.mm), GLINT * 1.5, GLINT)
         d = self.log[0] - self.log[1]
         out = soft(d, w, FINE / 2.35 / self.mm) - soft(d, w, COARSE / 2.35 / self.mm)
-        return np.clip(out, -DARKER, LIGHTER), w
-
-    @functools.cached_property
-    def line(self) -> tuple[np.ndarray, np.ndarray]:
-        return self.hairline()
-
-    def hairline(self) -> tuple[np.ndarray, np.ndarray]:
-        """What the picture has more of than the bare scalp, where hair begins. No head of hair hides the skin it grows from in its first centimetre: what shines through there has to be as dark as what one sees
-        in the picture, hair and its shade together, or a pink rim lies round the face and single strands stand on it like bristles."""
-        ok, brows = known(self.under), np.nonzero(self.zone > 0.5)[0]
-        sure = no_hair(self.photo, (ok & (self.area > 0)).astype(np.float32), self.mm, 1.0)
-        face = (ok & (self.area > 0) & (sure > 0.5)).astype(np.float32)
-        if not len(brows) or not face.any():
-            return np.zeros_like(self.bare), np.zeros_like(self.zone)
-        # Light hair over skin is no darker than skin, but yellower than the skin beside it. Short hair in the shade of the rest is as grey as the shade, but darker than that place of a bald head.
-        smooth = lambda v: cv2.GaussianBlur(v.astype(np.float32), (0, 0), 0.5 / self.mm)
-        signs = (smooth(self.log[0][..., 0] - self.log[0][..., 2]), YELLOW), (smooth((self.scalp - self.log[0]) @ LIGHT), SHADED)
-        hair = np.zeros_like(face)
-        for _ in range(2):
-            hair = np.maximum(*(ramp(v - soft(v, face * (1 - hair), 10 / self.mm), *limits) for v, limits in signs))
-        seen = cv2.morphologyEx((hair > 0.5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((round(1.5 / self.mm) | 1,) * 2, np.uint8))  # and not freckles
-        n, piece = cv2.connectedComponents(seen)
-        of_it = np.isin(piece, np.unique(piece[(sure < 0.5) & (seen > 0)])) & (seen > 0)
-        edge = cv2.distanceTransform((~of_it).astype(np.uint8), cv2.DIST_L2, 5) * self.mm
-        # How far behind the hairline: behind the open face, and not behind a bald spot among the hair.
-        open_ = (cv2.distanceTransform((ok & (sure > 0.5) & ~of_it).astype(np.uint8), cv2.DIST_L2, 5) * self.mm > 1.0).astype(np.uint8)
-        _, piece, size, _ = cv2.connectedComponentsWithStats(open_)
-        open_ = piece == 1 + int(size[1:, 4].argmax()) if len(size) > 1 else open_ > 0
-        far = np.maximum(cv2.distanceTransform((~open_).astype(np.uint8), cv2.DIST_L2, 5) * self.mm - 1.0, 0)
-        # Above the brows, and beside them a little further: there too it grows out of the skin. Further down it only hangs before the temple and the cheek, and strands cover it (hair_traced.py).
-        beside = np.nonzero((self.zone > 0.5).any(0))[0]
-        low = brows.mean() + np.interp(np.arange(ok.shape[1]), [beside.min() - 2 / self.mm, beside.min() + 8 / self.mm, beside.max() - 8 / self.mm, beside.max() + 2 / self.mm], [TEMPLE, 0, 0, TEMPLE]) / self.mm
-        above = ramp(np.arange(ok.shape[0], dtype=np.float32)[:, None] - low[None], 0.0, -8 / self.mm).astype(np.float32)
-        w = ok * np.maximum(hair * ramp(edge, 1.0, 0.0), ramp(far, 0.5, 2.0)) * above * ramp(far, LINE[1], LINE[0]) * ramp(self.leans, *SLANT) * (self.area != C.AREAS.index("ears") + 1)  # hair before an ear does not grow on it
-        return np.clip(soft(self.log[0] - self.scalp, w, FINE / 2.35 / self.mm), -3.0, LIGHTER), w
+        return np.clip(out, -DARKER, LIGHTER), (w * self.seen).astype(np.float32)
 
     def hue(self) -> tuple[np.ndarray, np.ndarray]:
         """How much redder and bluer the picture is than the page, broadly, all over the skin one sees; lips, lids and brows have been seen to."""
         y = [log @ LIGHT for log in self.log]
-        w = self.aslant * self.open * (1 - self.zone) * (1 - self.around) * ~self.lids * (self.area != C.AREAS.index("lips") + 1) * (1 - self.line[1])
+        w = self.aslant * self.open * (1 - self.zone) * (1 - self.around) * ~self.lids * (self.area != C.AREAS.index("lips") + 1)
         for v in y:
             w = w * (v > np.median(v[self.skin > 0.5]) + np.log(DEEP))
         d = self.log[0] - self.log[1] - np.subtract(*y)[..., None]
@@ -348,29 +330,109 @@ def saved(im: np.ndarray, path: Path) -> None:
     os.replace(new, path)
 
 
-def put_on_skin(who: str, shot: Shot) -> None:
+def blurred(a: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian blur, on a smaller copy where it is a broad one."""
+    k = 1
+    while sigma / k > 8:
+        k *= 2
+    if k == 1:
+        return cv2.GaussianBlur(a, (0, 0), sigma) if sigma > 0.3 else a
+    small = cv2.resize(a, (a.shape[1] // k, a.shape[0] // k), interpolation=cv2.INTER_AREA)
+    return cv2.resize(cv2.GaussianBlur(small, (0, 0), (sigma**2 - (k**2 - 1) / 12) ** 0.5 / k), a.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+
+
+def in_bands(v: np.ndarray, on: np.ndarray, mm: float) -> list[np.ndarray]:
+    """What a map (two numbers a texel, `mm` wide) holds in each of BANDS, asking only where `on` is 1."""
+    on = on.astype(np.float32)
+    at = lambda far: v * on[..., None] if far == 0 else blurred(v * on[..., None], far / 2.35 / mm) / np.maximum(blurred(on, far / 2.35 / mm), 1e-3)[..., None] * on[..., None]
+    steps = [at(far) for far in (0.0, *(hi for _, hi in BANDS))]
+    return [a - b for a, b in zip(steps, steps[1:])]
+
+
+def root(m: np.ndarray, power: float) -> np.ndarray:
+    w, e = np.linalg.eigh(m)
+    return (e * np.maximum(w, 1e-9) ** power) @ e.T
+
+
+def usual(v: np.ndarray) -> np.ndarray:
+    """How two pigments usually differ from place to place, without the few odd ones."""
+    return np.cov(np.clip(v, *(s * ODD * 1.48 * np.median(np.abs(v), 0) for s in (-1, 1))).T)
+
+
+def stronger(hers: np.ndarray, theirs: np.ndarray) -> np.ndarray:
+    """The matrix that makes small differences `theirs` (n, 2) as strong as `hers` and of the same two pigments in the same shares: of all such the one that changes them least."""
+    half, back = root(usual(theirs), 0.5), root(usual(theirs), -0.5)
+    w, e = np.linalg.eigh(back @ root(half @ usual(hers) @ half, 0.5) @ back)
+    return (e * np.clip(w, *LOST)) @ e.T
+
+
+def as_often(v: np.ndarray, hers: np.ndarray, theirs: np.ndarray, light: np.ndarray) -> np.ndarray:
+    """Differences v (n, 2), so that among `theirs` each darkness and each lightness is as frequent as among `hers`: then no freckle is darker than hers are. `light`: what one of each pigment does to light."""
+    out, mine = v.copy(), v @ light
+    for sign in (-1, 1):
+        far = [np.quantile(q[q > 0], OFTEN) for q in (sign * (a @ light) for a in (theirs, hers))]
+        on = sign * mine > 0
+        out[on] *= np.interp(sign * mine[on], far[0], far[1] / np.maximum(far[0], 1e-6))[:, None]
+    return out
+
+
+def beside(live: np.ndarray, heads: np.ndarray, more: np.ndarray, hers: np.ndarray, much: np.ndarray, on: np.ndarray, light: np.ndarray, mm: float) -> tuple[np.ndarray, list[float]]:
+    """How a map of two pigments changes, so that its fine part is hers where the picture shows it and that of the heads elsewhere, as strong as hers. `more`: what the picture asks for besides what the map
+    has, `hers`: how far it is believed (0 to 1), `much`: how far the heads get back what they have lost, `on`: where there is skin, `light`: what one step of each of the two does to the
+    natural logarithm of light. Done again with the result it changes nothing."""
+    theirs, side = in_bands(heads, on, mm), on & (hers < 0.1) & (much > 0.5)
+    fine, times = sum(theirs), [1.0] * len(BANDS)
+    # Beside each other, and not in the same place: in front the heads were laid over one another, each with its freckles elsewhere, which washed them out far more than at the sides.
+    last = on & (hers > 0.9) & (cv2.distanceTransform((~side).astype(np.uint8), cv2.DIST_L2, 5) * mm < LAST)
+    if min(side.sum(), last.sum()) * mm * mm > 500:
+        shown = [h[last] for h in in_bands(live + more / np.maximum(hers, 0.5)[..., None], on, mm)]
+        turn = [stronger(h, t[side]) for h, t in zip(shown, theirs)]
+        there = (much > 0) & (hers < 1)
+        was = fine[there]
+        v = sum(t[there] @ m.T.astype(np.float32) for t, m in zip(theirs, turn))
+        v = as_often(v, sum(shown), v[side[there]], light)
+        v = np.where((np.linalg.norm(v, axis=1) < np.linalg.norm(was, axis=1))[:, None], was, v)  # a mole or a crease they have not lost
+        fine[there] += much[there][:, None] * (v - was)
+        times = [float(np.linalg.eigvalsh(m).max()) for m in turn]
+    return more + (1 - hers)[..., None] * (fine - sum(in_bands(live, on, mm))), times
+
+
+def put_on_skin(who: str, shot: Shot, log=print) -> None:
+    """Her fine skin where the picture shows it, that of the large heads elsewhere, as strong as hers."""
     maps, table, a = C.Maps(who), Table(), json.loads((C.WEB / "lab/skin" / who / "skin.json").read_text())
     left, top, wide = maps.window
     n = maps.face.shape[0]
-    want, sure = laid_down(shot.at, *shot.fine(), (left, top, wide, wide), (n, n))
-    on = sure > 0.02
+    mm = wide * LAYOUT / n
+    d, w = shot.fine()
+    got, sure = laid_down(shot.at, np.dstack([d * w[..., None], w, shot.edges]), (w > 0).astype(np.float32), (left, top, wide, wide), (n, n))
+    hers, want = got[..., 3] * sure, got[..., :3] * sure[..., None]
+    on = hers > 0.01
     (ml, mh), (bl, bh) = a["melanin_log_range"], a["blood_log_range"]
+    scale = np.float32([255 / (mh - ml), 255 / (bh - bl)])
     f = maps.face[on].astype(np.float64)
-    more = as_pigment((want * sure[..., None])[on], ml + f[:, 0] / 255 * (mh - ml), bl + f[:, 1] / 255 * (bh - bl), table)
-    grain, face = np.random.default_rng(5), maps.face.copy()
-    for c, (m, span) in enumerate(zip(more, (mh - ml, bh - bl))):
-        new = face[..., c].astype(np.float32)
-        new[on] += m * 255 / span
-        face[..., c] = np.clip(np.floor(new + grain.random(new.shape, np.float32) * on), 0, 255).astype(np.uint8)
+    more = np.zeros((n, n, 2), np.float32)
+    more[on] = np.stack(as_pigment(want[on], ml + f[:, 0] / scale[0], bl + f[:, 1] / scale[1], table), -1) * scale
+    face, old = maps.face.copy(), maps.home / "baked" / a["face"]
+    if old.is_file():
+        place = np.dstack(np.meshgrid(left + (np.arange(n) + 0.5) / n * wide, top + (np.arange(n) + 0.5) / n * wide)).astype(np.float32)
+        label = np.nan_to_num(C.read(C.areas_on(2048), place, how=cv2.INTER_NEAREST)).astype(int)
+        on_face = np.isin(label, [C.AREAS.index(k) + 1 for k in (*FACE, "brows")])
+        near = ramp(cv2.distanceTransform((~on_face).astype(np.uint8), cv2.DIST_L2, 5) * mm, BEYOND, 0) * np.isin(label, [0, *(C.AREAS.index(k) + 1 for k in (*FACE, "neck", "brows"))])
+        for z in shot.zones:
+            near = near * (1 - np.nan_to_num(C.read(z, place)))
+        skin = ~np.isin(label, [C.AREAS.index(k) + 1 for k in ("eyes", "lips")])
+        shown = sure > 0.02
+        usual_ = np.median(maps.face[on][:, :2], 0) / scale + [ml, bl]
+        light = np.array([(np.log(table(*(usual_ + d)[:, None])) - np.log(table(*(usual_ - d)[:, None])))[0] @ LIGHT / 0.1 for d in 0.05 * np.eye(2)]) / scale
+        much = near * np.where(shown, got[..., 4], 1)
+        more, times = beside(maps.face[..., :2].astype(np.float32), np.asarray(Image.open(old))[..., :2].astype(np.float32), more, hers, much.astype(np.float32), skin, light.astype(np.float32), mm)
+        log("[face] beside what the picture shows her freckles and fine lines are made " + ", ".join(f"{t:.1f} times as strong at {lo:g} to {hi:g} mm" for t, (lo, hi) in zip(times, BANDS)), flush=True)
+    moved = np.abs(more).max(-1) > 0.05
+    grain = np.random.default_rng(5)
+    for c in range(2):
+        new = face[..., c].astype(np.float32) + more[..., c]
+        face[..., c] = np.where(moved, np.clip(np.floor(new + grain.random(new.shape, np.float32)), 0, 255), face[..., c]).astype(np.uint8)
     saved(face, maps.home / a["face"])
-
-
-def through_hair(left: np.ndarray) -> np.ndarray:
-    """The stain of a scalp seen through hair, natural log: brown, never gold. A place as yellow as hair is as dark as hair in the shade, for the gloss of hair is not on the skin."""
-    line = np.minimum(left, 0.0)
-    y = (line @ LIGHT)[..., None]
-    line = y + 0.6 * (line - y)
-    return line + np.minimum(0.0, -0.6 * (line[..., 0] - line[..., 2]) - line @ LIGHT)[..., None]
 
 
 def put_on_brows(who: str, shot: Shot) -> None:
@@ -381,13 +443,6 @@ def put_on_brows(who: str, shot: Shot) -> None:
     y, x = np.nonzero(zone > 0)
     n = len(zone)
     ends = [np.array([x.min(), y.min()]) / n, np.array([x.max() + 1, y.max() + 1]) / n]
-    # Her hairline lies in the same stain: pigment of skin knows brown and red only, and with it the hair that shines through there came out as red as a burn.
-    (c, line), lined = shot.line, bool(about.get("hairline"))
-    if (line > 0.05).any():
-        there = shot.under[line > 0.05]
-        ends = [np.minimum(ends[0], np.percentile(there, 0.05, axis=0) - 0.002), np.maximum(ends[1], np.percentile(there, 99.95, axis=0) + 0.002)]
-    if lined:
-        ends = [np.minimum(ends[0], was[:2]), np.maximum(ends[1], np.add(was[:2], was[2:]))]
     box = [float(v) for v in (*ends[0], *(ends[1] - ends[0]))]
     # On the layout a width of 1 is so many millimetres of this skin.
     y, x = np.nonzero(shot.zone > 0.5)
@@ -398,14 +453,10 @@ def put_on_brows(who: str, shot: Shot) -> None:
     left = np.log(np.maximum(cv2.remap(im, *there, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(about.get("stain_top", 1.0) ** -0.5,) * 3), 0.05)) * np.float32(about.get("stain_depth", [2, 2, 2])) + np.log(about.get("stain_top", 1.0))
     place = np.dstack([u, v]).astype(np.float32)
     brow, lid = (C.read(z, place) for z in zones(who))
-    left *= ((brow + lid > 0) | lined)[..., None]
+    left *= (brow + lid > 0)[..., None]
     (a, hers), (b, round_) = shot.brow(), shot.lid()
     want, sure = laid_down(shot.at, a * hers[..., None] + b * round_[..., None], hers + round_, tuple(box), size)  # the two zones are shares of one whole
     left += want * sure[..., None] * (sure > 0.02)[..., None]
-    want, sure_ = laid_down(shot.under, c, line, tuple(box), size)
-    left += want * (sure_ * (sure_ > 0.02) * (brow + lid <= 0))[..., None]
-    # Scalp in the shade of her hair would have to be made as bright as straw to look as light as the strands before it. That is their business, and it shone out at the temples as soon as she turned.
-    left = np.where(((sure_ > 0.02) & (brow + lid <= 0))[..., None], through_hair(left), left)
     # Skin of the lids that is tucked away now shows when they close.
     label = C.read(C.areas_on(2048), place, how=cv2.INTER_NEAREST) == C.AREAS.index("eyes") + 1
     seen = ramp(sure, 0.1, 0.5)[..., None]
@@ -414,10 +465,20 @@ def put_on_brows(who: str, shot: Shot) -> None:
     code += (np.random.default_rng(5).random(code.shape) - 0.5) * (np.abs(left).max(-1) > 0)[..., None]  # without steps between one value and the next
     Image.fromarray(np.clip(np.rint(code), 0, 255).astype(np.uint8)).save(home / "brows.png")
     about |= {"stain": [round(v, 6) for v in box], "stain_top": TOP, "stain_depth": [2.0, 2.0, 2.0], "picture": hashlib.sha256((home / "brows.png").read_bytes()).hexdigest()[:12]}
-    about["brows"]["traced"] = about["hairline"] = True
+    about["brows"]["traced"] = True
+    about.pop("hairline", None)
     new = home / "lashes.json.new"
     new.write_text(json.dumps(about, separators=(",", ":")))
     os.replace(new, home / "lashes.json")
+
+
+def laid_on(who: str) -> Path | None:
+    """The picture somebody was cast with, if the face lies on it."""
+    from .eyes_make import PICTURES, locked, origin, person
+
+    ws, tag = origin(who)
+    picture = PICTURES / person(who) / f"{person(who)}_cast.png"
+    return picture if locked(ws / tag) and picture.is_file() else None
 
 
 def main() -> int:
@@ -425,24 +486,21 @@ def main() -> int:
     ap.add_argument("who")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--only", choices=("brows", "skin"), help="brows and lids, or the rest")
+    ap.add_argument("--skin", help="another bake than the live one: it is changed instead, and brows and lids stay")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--look", type=Path)
     a = ap.parse_args()
-    from .eyes_make import PICTURES, locked, origin, person
-
-    ws, tag = origin(a.who)
-    who = person(a.who)
-    picture = PICTURES / who / f"{who}_cast.png"
-    if not locked(ws / tag) or not picture.is_file():
+    picture = laid_on(a.who)
+    if not picture:
         raise SystemExit("[face] the face has to be laid onto the picture she was cast with first (onto_cast.py)")
     book = json.loads((C.WEB / "actors" / a.who / "targets.json").read_text())
     high, name = cv2.imread(str(picture)).shape[0], picture.stem
     lids = C.WEB / "lab/eyes" / a.who / "lids.json"
-    if not a.check and a.only != "skin" and lids.is_file() and (form := json.loads(lids.read_text())).get("crease"):
+    if not a.check and a.only != "skin" and not a.skin and lids.is_file() and (form := json.loads(lids.read_text())).get("crease"):
         form["crease"] = 0.0  # the page's own line of the fold is as wide everywhere; hers is in the stain
         replaced(lids, json.dumps(form).encode())
     for round_ in range(1 if a.check else a.rounds + 1):
-        page = Front(a.who, None, "targets", high, name)
+        page = Front(a.who, a.skin, "targets", high, name)
         try:
             shot = Shot(page, name, book[name])
         finally:
@@ -457,9 +515,9 @@ def main() -> int:
             cv2.imwrite(str(a.look / f"face_{'after' if round_ else 'before'}.png"), np.hstack([shot.photo[cut], shot.ours[cut]])[..., ::-1])
         if not a.check and round_ < a.rounds:
             if a.only != "brows":
-                put_on_hue(a.who, shot)
-                put_on_skin(a.who, shot)
-            if a.only != "skin":
+                put_on_hue(a.skin or a.who, shot)
+                put_on_skin(a.skin or a.who, shot)
+            if a.only != "skin" and not a.skin:
                 put_on_brows(a.who, shot)
     wrong = [k for k, (least, low, high_) in LIMIT.items() if told[k][0] < least or not low <= told[k][1] <= high_] + ["lids"] * (told["lids"][0] > LIDS) + ["hue"] * (told["hue"] > HUE)
     if wrong:

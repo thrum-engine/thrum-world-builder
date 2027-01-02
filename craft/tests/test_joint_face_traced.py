@@ -65,48 +65,84 @@ def shot(photo: np.ndarray, page: np.ndarray, mm: float, **more) -> f.Shot:
     s, light = object.__new__(f.Shot), lambda im: np.log(np.maximum(f.undone(im).astype(np.float32), 2e-3))
     at = np.dstack([0.2 + 0.0004 * x, 0.2 + 0.0004 * y])
     flat = lambda v: np.full((h, w), v, np.float32)
-    s.__dict__.update(photo=photo, ours=page, mm=mm, at=at, under=at, log=[light(photo), light(page)], bare=light(page), scalp=light(page), leans=flat(1), skin=flat(1), aslant=flat(1), open=flat(1), zone=flat(0),
+    s.__dict__.update(photo=photo, ours=page, mm=mm, at=at, log=[light(photo), light(page)], bare=light(page), skin=flat(1), aslant=flat(1), open=flat(1), zone=flat(0),
                       around=flat(0), area=np.ones((h, w), int), lids=np.zeros((h, w), bool))
     s.__dict__.update(more)
     return s
 
 
-SKIN, HAIR, DARK = (215, 175, 155), (200, 140, 92), (110, 62, 30)
+SKIN = 215, 175, 155
 
 
 def painted(h: int, w: int, colour) -> np.ndarray:
     return np.full((h, w, 3), colour, np.uint8)
 
 
-class Hairline(unittest.TestCase):
-    def test_the_scalp_gets_the_darkness_of_light_hair_and_the_forehead_none(self):
-        photo, page = painted(260, 200, SKIN), painted(260, 200, SKIN)
-        photo[:110], photo[:60] = HAIR, DARK  # the forehead begins at row 110, a quarter of a millimetre to a pixel
-        zone, area = np.zeros((260, 200), np.float32), np.ones((260, 200), int)
-        zone[220:230], area[:110] = 1, 0
-        s = shot(photo, page, 0.25, zone=zone, area=area)
-        want, w = s.hairline()
-        self.assertGreater(w[95:100, 50:150].min(), 0.9)
-        self.assertLess(w[120:, :].max(), 0.05)
-        self.assertLess(w[:30].max(), 0.05)  # further in hair hides it
-        np.testing.assert_allclose(want[97, 100], (s.log[0] - s.scalp)[97, 100], atol=0.03)
+class Seen(unittest.TestCase):
+    def test_hers_ends_softly_at_the_edge_of_the_face_and_never_reaches_the_neck(self):
+        area = np.zeros((400, 400), int)
+        area[40:280, 40:360] = f.C.AREAS.index("cheeks") + 1  # a quarter of a millimetre to a pixel
+        area[280:] = f.C.AREAS.index("neck") + 1
+        seen = shot(painted(400, 400, SKIN), painted(400, 400, SKIN), 0.25, area=area).seen
+        self.assertGreater(seen[150, 200], 0.99)
+        self.assertLess(seen[278, 200], 0.02)
+        self.assertEqual(float(seen[281:].max()), 0)
+        self.assertLess(abs(np.diff(seen[40:200, 200])).max(), 0.06)  # no step
 
-    def test_a_scalp_seen_through_hair_is_brown_and_never_gold(self):
-        gold, shade = np.float32([0.0, -0.3, -1.2]), np.float32([-0.9, -1.0, -1.1])
-        brown = f.through_hair(gold)
-        self.assertLess(brown @ f.LIGHT, -0.4)
-        self.assertLess(brown[0] - brown[2], 0.8)
-        np.testing.assert_allclose(f.through_hair(shade) @ f.LIGHT, shade @ f.LIGHT, atol=1e-5)
-        np.testing.assert_allclose(f.through_hair(np.zeros(3, np.float32)), 0, atol=1e-6)
+    def test_eyes_and_mouth_are_no_edge_of_it(self):
+        area = np.full((400, 400), f.C.AREAS.index("cheeks") + 1)
+        skin = np.ones((400, 400), np.float32)
+        skin[190:210, 180:220] = 0
+        self.assertGreater(shot(painted(400, 400, SKIN), painted(400, 400, SKIN), 0.25, area=area, skin=skin).seen[185, 200], 0.99)
 
-    def test_a_freckle_is_no_hair(self):
-        photo = painted(260, 200, SKIN)
-        photo[:110] = HAIR
-        y, x = np.mgrid[:260, :200]
-        photo[np.hypot(x - 100, y - 150) < 2.5] = HAIR
-        zone, area = np.zeros((260, 200), np.float32), np.ones((260, 200), int)
-        zone[220:230], area[:110] = 1, 0
-        self.assertLess(shot(photo, painted(260, 200, SKIN), 0.25, zone=zone, area=area).hairline()[1][140:160, 90:110].max(), 0.05)
+
+class Beside(unittest.TestCase):
+    """Two pigments on a map, half a millimetre a texel: on its left half the picture shows her."""
+
+    def setUp(self):
+        rng, n = np.random.default_rng(2), 400
+        y, x = np.mgrid[:n, :n]
+
+        def freckles(many, strong):
+            a = np.zeros((n, n), np.float32)
+            for cy, cx, s in zip(*rng.integers(5, n - 5, (2, many)), rng.gamma(4, strong / 4, many)):
+                a += s * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 2 / 1.2**2)
+            return np.dstack([a, 0.3 * a]) + rng.normal(0, 0.05 * strong, (n, n, 2)).astype(np.float32)
+
+        self.mm, self.light, self.x = 0.5, np.float32([-0.02, -0.01]), x
+        self.picture, self.heads = 100 + freckles(1500, 30), 100 + freckles(900, 12)
+        self.hers = np.clip((220 - x) / 16, 0, 1).astype(np.float32)
+        self.on, self.much = np.ones((n, n), bool), np.ones((n, n), np.float32)
+
+    def changed(self, live):
+        more = (self.picture - live) * self.hers[..., None]
+        return f.beside(live, self.heads, more, self.hers, self.much, self.on, self.light, self.mm)
+
+    def test_beside_the_picture_freckles_are_as_dark_as_hers(self):
+        got, times = self.changed(self.heads.copy())
+        new = (self.heads + got) @ self.light
+        new = new - f.blurred(new.astype(np.float32), 6)
+        for share in (0.01, 0.05):
+            a, b = (np.quantile(new[:, c], share) for c in (slice(100, 200), slice(250, 390)))
+            self.assertLess(abs(b / a - 1), 0.25, (share, a, b))
+        self.assertGreater(min(times), 1.5)
+
+    def test_done_again_it_changes_nothing(self):
+        live = self.heads + self.changed(self.heads.copy())[0]
+        again, _ = self.changed(live)
+        self.assertLess(float(abs(again).mean()), 0.1 * float(abs(live - self.heads).mean()))
+
+    def test_what_an_earlier_step_left_beside_the_picture_goes(self):
+        live = self.heads.copy()
+        live[200:202, 260:380] += 40  # a line
+        got = live + self.changed(live)[0]
+        clean = self.heads + self.changed(self.heads.copy())[0]
+        self.assertLess(float(abs(got - clean)[200:202, 262:378].mean()), 6)
+
+    def test_a_mole_stays_as_the_heads_show_it(self):
+        self.heads[300:308, 320:328] += 150
+        got = self.heads + self.changed(self.heads.copy())[0]
+        self.assertLess(abs(float(got[304, 324, 0] - self.heads[304, 324, 0])), 25)
 
 
 class Hue(unittest.TestCase):

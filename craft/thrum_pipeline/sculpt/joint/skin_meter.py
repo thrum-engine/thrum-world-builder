@@ -412,6 +412,22 @@ def told(V: list, W: list, common: np.ndarray, lights: list, names: list[str]) -
     return out
 
 
+def from_the_sheets(who: str) -> None:
+    """Pigments again as the sheets gave them. What a run before this one measured and painted is measured anew from there: begun with its own result, every run added to the last. How the skin shines was read
+    by itself, and stays."""
+    folder = C.WEB / "lab/skin" / who
+    about = json.loads((folder / "skin.json").read_text())
+    for k, own in (("face", 2), ("pigment", 4)):  # of its channels so many are pigment
+        old, new = folder / "baked" / about[k], folder / f"{about[k]}.new.webp"
+        if not old.is_file():
+            return
+        im, live = (np.asarray(Image.open(f)).copy() for f in (old, folder / about[k]))
+        im[..., own:] = live[..., own:]
+        Image.fromarray(im).save(new, "WEBP", lossless=True, quality=60, method=2, exact=True)
+        os.replace(new, folder / about[k])
+    (folder / "toned.npy").unlink(missing_ok=True)
+
+
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("id")
@@ -434,6 +450,8 @@ def main() -> int:
     cast = near[:1] or cast  # the picture somebody was cast with decides alone. The others with hair were drawn again from it, and every time a face comes out a little different
     mouth, theirs = (lips(), middle()) if cast else np.zeros((2, HEAD, HEAD), np.float32)
     signal.alarm(1500 + 360 * (o.rounds + 1))
+    if not o.check:
+        from_the_sheets(o.skin or o.id)
     for turn in range(o.rounds + 1):
         V, W, basis = measured(o.id, book, names, o.skin, o.book)
         say = [None] * len(V)
@@ -471,10 +489,13 @@ def main() -> int:
         if turn == o.rounds and not o.check:
             front = [n for n in names if "front" in n][:2] or names[:2]
             if near:
+                from .face_traced import laid_on
                 from .skin_pores import settle as settle_pores
-                from .skin_spots import settle as settle_spots
 
-                settle_spots(o.id, hers, near, o.skin, o.cast)
+                if not laid_on(o.id):  # else her freckles come with all else that her picture shows (face_traced.py)
+                    from .skin_spots import settle as settle_spots
+
+                    settle_spots(o.id, hers, near, o.skin, o.cast)
                 settle_pores(o.id, hers, near, o.skin, o.cast)
                 more = max(0.0, strength(o.id, book, front, o.skin, o.book))
                 print(f"[meter] pores and fine lines are now {np.exp(more):.2f} times as strong as in the large heads", flush=True)
