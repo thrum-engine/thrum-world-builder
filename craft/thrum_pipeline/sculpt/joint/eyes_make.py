@@ -19,6 +19,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from scipy.spatial import cKDTree
 
 from . import brow_skin
 from .brow_hairs import make_brows
@@ -81,18 +82,24 @@ def fitted_origin(joint: Path, actor: Path, sha: str) -> tuple[Path, str] | None
 
 
 def origin(name: str) -> tuple[Path, str]:
-    """The build whose surface the published body is, recognised by its points."""
+    """The build whose surface the published body is, recognised by its points. Two builds of one person often differ in the face alone, so of those that look alike the one counts that shares most of them;
+    taken for another, a step writes its result into somebody else's folder."""
     actor = ROOT / "web/public/actors" / name
     body = read_body(actor / "character.glb")
     if found := fitted_origin(JOINT, actor, body["sha256"]):
         return found
     p = body["p"].astype(np.float64)
-    some = p[np.linspace(0, len(p) - 1, 60).astype(int)]
-    for f in sorted(JOINT.glob("*/*/detail_rest.npy"), key=lambda f: (not f.parts[-3].startswith(person(name)), -f.stat().st_mtime)):
-        rest = np.load(shown(f.parent))
+    some, many = p[np.linspace(0, len(p) - 1, 60).astype(int)], p[np.linspace(0, len(p) - 1, 6000).astype(int)]
+    alike = []
+    for f in JOINT.glob("*/*/detail_rest.npy"):
+        rest, out = np.load(shown(f.parent)), f.parent
         if np.median([np.abs(rest - q).max(1).min() for q in some[:12]]) < 1e-5 and np.median([np.abs(rest - q).max(1).min() for q in some]) < 1e-5:  # packing moved a few points beside the lids
-            return f.parent.parent, f.parent.name
-    raise SystemExit(f"none of the builds under {JOINT} is the body published as {name}")
+            share = float((cKDTree(rest).query(many, distance_upper_bound=1e-4)[0] < 1e-5).mean())
+            alike.append((round(share, 2), out.parent.name.startswith(person(name)), name.endswith(f"-{out.name}"), f.stat().st_mtime, out))
+    if not alike:
+        raise SystemExit(f"none of the builds under {JOINT} is the body published as {name}")
+    out = max(alike)[-1]
+    return out.parent, out.name
 
 
 def resting(pictures: Path, who: str) -> Path:
