@@ -1,9 +1,12 @@
 // A film whose movement is known to the last degree: our own body, dressed in the colours of the real films, in front of the same camera.
 // The motion study's solver reads it like any other film; tools/known.py then compares. Opened by tools/known.mjs, which hands over the movement.
+import {requireActor} from '../cast.js'
+import {cast} from '../stage.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 
-const id=new URLSearchParams(location.search).get('c')??'ciara-v7',canvas=document.querySelector('canvas'),W=+(new URLSearchParams(location.search).get('w')??832),H=+(new URLSearchParams(location.search).get('h')??1248)
+const {id}=requireActor(await cast(),new URLSearchParams(location.search).get('c'))
+const canvas=document.querySelector('canvas'),W=+(new URLSearchParams(location.search).get('w')??832),H=+(new URLSearchParams(location.search).get('h')??1248)
 const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
 renderer.setPixelRatio(1);renderer.setSize(W,H);renderer.shadowMap.enabled=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15
 const scene=new T.Scene();scene.background=new T.Color('#8b8b8f')

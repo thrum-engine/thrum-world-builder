@@ -20,6 +20,9 @@ from ...contract import ROOT
 from .mocap import receipt
 
 
+DEFAULT_POOL = Path(__file__).with_name("animation_pool.json")
+
+
 @dataclass(frozen=True)
 class Member:
     subject: str
@@ -27,6 +30,8 @@ class Member:
     sheets: str
     speech: bool = False
     label: str | None = None
+    aliases: tuple[str, ...] = ()
+    featured: bool = False
 
     @property
     def display(self):
@@ -51,7 +56,20 @@ def members(spec: dict) -> list[Member]:
     if (not isinstance(lines, list) or not all(isinstance(s, str) and s.strip() for s in lines)
             or len(set(lines)) != len(lines)):
         raise ValueError("Choose distinct line ids for dialogue comparison")
-    group = [Member(**r) for r in spec["members"]]
+    group = []
+    identifiers = set()
+    for row in spec["members"]:
+        aliases = row.get("aliases", [])
+        if not isinstance(aliases, list) or not all(isinstance(a, str) and name.fullmatch(a) for a in aliases):
+            raise ValueError("Expected a list of former actor ids")
+        item = Member(**{**row, "aliases": tuple(aliases)})
+        if type(item.featured) is not bool or item.featured and any(m.featured for m in group):
+            raise ValueError("Only one actor can be featured")
+        for key in (item.actor, *item.aliases):
+            if key in identifiers:
+                raise ValueError(f"Repeated actor id or alias {key}")
+            identifiers.add(key)
+        group.append(item)
     if len(group) < 2:
         raise ValueError("A transfer test needs at least two subjects")
     subjects, folders, labels = set(), set(), set()
@@ -168,7 +186,7 @@ def run(spec: dict, mode: str) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pool", type=Path, default=ROOT/"tests/animation_pool.json")
+    parser.add_argument("--pool", type=Path, default=DEFAULT_POOL)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="List needed work for each actor (default)")
     mode.add_argument("--build", action="store_true", help="Build and check each actor in the working copy")

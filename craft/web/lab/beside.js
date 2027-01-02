@@ -1,7 +1,8 @@
 // A photograph of somebody and our own picture of them, taken by the same camera. Cameras come from thrum_pipeline/sculpt/joint/portrait.py.
-// Address: ?c=ciara-v7&photo=ciara_hair_front_s1&light=Shade&high=900&only=skin,eyes&book=controls   (book: another file of cameras beside targets.json)
+// Address: ?c=<actor>&photo=<cast>&light=Shade&high=900&only=skin,eyes&book=controls   (book: another file of cameras beside targets.json)
 // For scripts: await beside.show('name',{light,angle,height}), beside.sheet(['a','b']) gives one picture of many pairs, beside.measure() the difference in numbers.
 
+import {requireActor} from './cast.js'
 import * as T from 'three'
 import {Features,TOPICS} from './features.js'
 import {cast,makeRenderer,openStage} from './stage.js'
@@ -15,7 +16,7 @@ if(params.has('keep'))import.meta.hot?.on('vite:beforeFullReload',()=>new Promis
 const AS=params.get('as')??'replay'
 const HIGH=+(params.get('high')??Math.round(Math.min(820,(innerWidth-50)/2,innerHeight-130))),renderer=makeRenderer(canvas,'desk'),features=new Features(()=>{})
 features.listen(renderer)
-const people=await cast(),id=params.get('c')??'ciara-v7',person=people.find(p=>p.id===id)??people[0]
+const people=await cast(),person=requireActor(people,params.get('c'))
 const book=await fetch(`/actors/${person.id}/${(params.get('book')??'targets').replace(/\W/g,'')}.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).catch(()=>({}))
 const option=(v,t=v)=>Object.assign(document.createElement('option'),{value:v,textContent:t})
 el('who').append(...people.map(p=>option(p.id,p.name)));el('who').value=person.id

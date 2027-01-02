@@ -488,9 +488,9 @@ def publish(path: Path, name: str) -> None:
     if (path.parent / "shaved.bin").is_file():
         shutil.copy(path.parent / "shaved.bin", home / slug / "shaved.bin")
     (home / slug / "actor.json").write_text(json.dumps(about, indent=1))
-    index = home / "index.json"
-    rows = [r for r in (json.loads(index.read_text()) if index.is_file() else []) if r["id"] != slug]
-    index.write_text(json.dumps(sorted([*rows, {"id": slug, "name": name}], key=lambda r: r["id"]), indent=1))
+    from .cast_index import refresh
+
+    refresh(home, {"id": slug, "name": name})
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 // beside a photograph of the same pose, and with a check that counts what shows through the lids.
 // Address: ?c=henrik picks the person, ?view=Side the view, ?state=Shut the pose, ?with=skin,expressions adds other studies' work.
 
+import {requireActor} from '../cast.js'
 import * as T from 'three'
 import {cast,guessTier,makeRenderer,openStage} from '../stage.js'
 import {Features} from '../features.js'
@@ -12,7 +13,7 @@ import {leaks} from './check.js'
 const el=id=>document.getElementById(id),params=new URLSearchParams(location.search),canvas=document.querySelector('canvas')
 // While pictures are being taken (?hold), someone saving a shared file must not reload the page. Vite gives up a reload when this throws.
 if(params.has('hold'))import.meta.hot?.on('vite:beforeFullReload',()=>{throw new Error('Reload held back')})
-const people=await cast(),who=people.find(p=>p.id===params.get('c'))??people[0],tier=guessTier()
+const people=await cast(),who=requireActor(people,params.get('c')),tier=guessTier()
 const renderer=makeRenderer(canvas,tier)
 renderer.debug.onShaderError=(gl,program,vs,fs)=>{
   for(const s of [vs,fs]){const e=(gl.getShaderInfoLog(s)??'').split('\n').filter(l=>/ERROR/.test(l));for(const l of e.slice(0,6)){const n=+(l.match(/ERROR: \d+:(\d+)/)?.[1]??0);console.error('shader',l,'|',gl.getShaderSource(s).split('\n').slice(Math.max(0,n-2),n+1).join(' // '))}}

@@ -3,6 +3,7 @@
 // pictures were taken in), &with=skin,softbody loads only these
 // other studies, ?bare hides everything but the character, ?keep ignores files that change while the page is open.
 
+import {requireActor} from '../cast.js'
 import * as T from 'three'
 import {Rig} from '../camera.js'
 import {Features} from '../features.js'
@@ -142,7 +143,7 @@ function paint(){
 
 // ---- who
 async function meet(id){
-  const person=people.find(p=>p.id===id)??people[0]
+  const person=requireActor(people,id)
   if(!person){el('say').textContent='There is no character here yet.';return}
   if(stage?.id===person.id)return
   el('say').hidden=false;el('say').textContent=`Loading ${person.name}`
@@ -223,5 +224,5 @@ requestAnimationFrame(frame)
 if(params.has('keep'))import.meta.hot?.on('vite:beforeFullReload',()=>new Promise(()=>{})) // other studies save files all the time
 // For tests: hold the clock and step by hand.
 window.live={get stage(){return stage},get part(){return part()},get rig(){return rig},features,T,SCENES,meet,show,lit,ready:false,hold:on=>{paused=on},advance:(s,rate=30)=>{for(let i=0,n=Math.max(1,Math.round(s*rate));i<n;i++)tick(1/rate,i===n-1)}}
-await meet(params.get('c')??'ciara-v7')
+await meet(params.get('c'))
 window.live.ready=true

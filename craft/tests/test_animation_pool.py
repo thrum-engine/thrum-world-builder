@@ -66,7 +66,7 @@ class AnimationPoolTests(unittest.TestCase):
 
     def test_studio_pool_is_registered_and_extensible(self):
         import json
-        spec=json.loads((Path(__file__).parent/"animation_pool.json").read_text())
+        spec=json.loads(pool.DEFAULT_POOL.read_text())
         self.assertTrue({"ciara-new-v1","rehearsal-new-v2"} <= {x.actor for x in pool.members(spec)})
         self.assertTrue({"Walk","Jog","Jump","Wave","Turn","PickUp","Run"} <= set(spec["movements"]))
 

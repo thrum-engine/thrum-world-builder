@@ -2,6 +2,7 @@
 // The white line is measured on the face that is drawn. Where it touches the floor inside a red band, the lips really met.
 // Address: ?c=henrik picks the character, ?with=eyes,skin adds other features, ?bare hides the controls, ?keep ignores changed files.
 
+import {requireActor} from '../cast.js'
 import * as T from 'three'
 import {cast,guessTier,makeRenderer,openStage} from '../stage.js'
 import {Rig} from '../camera.js'
@@ -12,7 +13,7 @@ const el=id=>document.getElementById(id),params=new URLSearchParams(location.sea
 const make=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 if(params.has('keep'))import.meta.hot?.on('vite:beforeFullReload',()=>new Promise(()=>{}))
-const people=await cast(),who=people.find(p=>p.id===params.get('c'))??people[0],tier=guessTier()
+const people=await cast(),who=requireActor(people,params.get('c')),tier=guessTier()
 const renderer=makeRenderer(canvas,tier),stage=await openStage({renderer,id:who.id,name:who.name,tier})
 el('name').textContent=who.name
 let wordsEnd=0

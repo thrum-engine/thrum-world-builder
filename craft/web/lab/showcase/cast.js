@@ -1,19 +1,7 @@
 import {folders,absent} from '../speech/recordings.js'
 
-// The studio gives each generation a version. The name before it can have any number of hyphens.
-const version=id=>+(id.match(/-v(\d+)$/)?.[1]??0)
-export const family=id=>id.replace(/-v\d+$/,'')
-
-export function selectActor(people,id){
-  if(id)return people.find(p=>p.id===id)
-  const first=people.find(p=>p.featured)??people.find(p=>version(p.id))??people[0]
-  if(!first||first.featured)return first
-  return people.filter(p=>family(p.id)===family(first.id)).sort((a,b)=>version(b.id)-version(a.id))[0]
-}
-
-export function displayName(person){
-  return person.displayName||person.name?.replace(/\s+v\d+$/i,'')||family(person.id).replaceAll('-',' ')
-}
+import {family} from '../cast.js'
+export {displayName,family,selectActor} from '../cast.js'
 
 // Only camera-matched head photographs. Studio exports prefix the front portrait with the actor key.
 // A face is compared with the picture it was built from, the one somebody was cast with. Pictures of the hair were drawn again from that one, and each time the face came out a little different:
@@ -80,4 +68,3 @@ export function optionsFor(c,p){
   })
   return choices
 }
-

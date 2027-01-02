@@ -1,6 +1,7 @@
 // The mouth on its own: the poses teeth have to survive, any angle, and a check that reads the skin back from the graphics card and
 // measures it against the teeth. Address: ?c=henrik&pose=Smile&view=Side&teeth=average&keep=1
 
+import {requireActor} from '../cast.js'
 import * as T from 'three'
 import {build} from '../panel.js'
 import {cast,makeRenderer,openStage} from '../stage.js'
@@ -86,7 +87,7 @@ function resize(){if(study.paused)return;renderer.setPixelRatio(Math.min(2,devic
 addEventListener('resize',resize)
 
 async function meet(id){
-  const person=people.find(p=>p.id===id)??people[0]
+  const person=requireActor(people,id)
   if(stage?.id===person.id)return
   el('about').textContent=`Loading ${person.name}`
   if(stage){part?.dispose();face?.dispose();stage.dispose();stage=part=face=null}
@@ -195,5 +196,5 @@ async function beside(){
 }
 el('beside').addEventListener('click',beside)
 requestAnimationFrame(frame)
-await meet(params.get('c')??people[0].id)
+await meet(params.get('c'))
 study.ready=true

@@ -92,3 +92,10 @@ test('an actor has only its own photographed poses, spoken lines and actual ward
   assert.deepEqual(held,[{},{Laugh:1},{Kiss:1}])
 })
 
+test('retired links select the featured build across families and ambiguous links fail closed',()=>{
+  const current={id:'north-new-v1',name:'North',featured:true,aliases:['north','north-v8']}
+  const people=[{id:'other-v4'},current]
+  for(const name of [null,'north-new-v1','north','north-v8'])assert.equal(selectActor(people,name),current)
+  assert.equal(selectActor(people,'north-v9'),undefined)
+  assert.equal(selectActor([...people,{id:'north'}],'north'),undefined)
+})

@@ -83,7 +83,7 @@ def collect(web: Path, verified: dict, *, voice: bool = False) -> dict:
     return dict(schema=1, verified=verified, wardrobe=sets, files=digests)
 
 
-def write(path: Path, report: dict):
+def write(path: Path, report: dict | list):
     """Keep the previous successful snapshot until the replacement is complete."""
     content = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)+"\n"
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:

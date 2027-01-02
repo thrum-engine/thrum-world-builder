@@ -1,3 +1,4 @@
+import {selectActor} from './lab/cast.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -8,8 +9,8 @@ import {growSkin} from './skin.js'
 const el=id=>document.getElementById(id),params=new URLSearchParams(location.search)
 const canvas=document.querySelector('canvas')
 const cast=await fetch('/actors/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).catch(()=>[])
-const who=cast.find(c=>c.id===params.get('c'))??cast[0]
-if(!who){el('name').textContent='No character yet';el('note').textContent='Build one with thrum_pipeline.sculpt.joint.actor --publish';throw new Error('no characters published')}
+const who=selectActor(cast,params.get('c'))
+if(!who){el('name').textContent=cast.length?'Character unavailable':'No character yet';el('note').textContent='Build one with thrum_pipeline.sculpt.joint.actor --publish';throw new Error('no characters published')}
 const path=`/actors/${who.id}/`
 
 const renderer=new T.WebGLRenderer({canvas,antialias:true})

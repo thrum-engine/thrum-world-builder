@@ -46,12 +46,12 @@ The receiving character supplies its own leg span, limb axes, support patches, h
 
 ## Replay the local rehearsal
 
-Use the frozen library at `workspace/studies/motion/rehearsal-seven`. It contains Walk, Jog, Run, Jump, Wave, PickUp and Turn. The generator also builds an idle pose, starts, stops, transitions and a range-of-motion clip. The older `rehearsal-reviewed` directory is retained for reproducing the six-take build. Use this dry run in a shared tree to inspect the requested step without replacing the actor's current motions.
+Use the frozen library at `workspace/studies/motion/multiview`. It contains Walk, Jog, Run, Jump, Wave, PickUp and Turn. The generator also builds an idle pose, starts, stops, transitions and a range-of-motion clip. The older `rehearsal-reviewed` directory is retained for reproducing the six-take build. Use this dry run in a shared tree to inspect the requested step without replacing the actor's current motions.
 
 ```sh
 THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.sculpt.joint.person \
   workspace/joint/rehearsal-new --id rehearsal-new-v1 --tag v1 \
-  --only motion --performer rehearsal-seven --list
+  --only motion --performer multiview --list
 ```
 
 Omit `--list` only for a target whose motions you intend to rebuild. A saved library includes its own film and editable calibration. Changing one of them requires another freeze from source. Copy the complete directory, including every `.performance.npz` file. No model download or cloud call is required for the frozen body recordings. Fitting a face for the first time requires the local landmark and segmentation models.
@@ -61,15 +61,19 @@ The same workspace contains the rehearsal's expression and face sheets under `wo
 ```sh
 THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.sculpt.joint.person \
   workspace/joint/rehearsal-new --id rehearsal-new-v2 --tag v2 \
-  --animate --performer rehearsal-seven \
+  --animate --performer multiview \
   --sheets workspace/performance/sheets/rehearsal-new --here 1 --list
 ```
 
 Removing `--list` rebuilds the rig and any missing or changed animation stages in the specified actor folder. Use a separate working copy while another artist is working on the same actor. Keep the queue shared on the Mac. A clean run needs the dressed sculpt and approved studio inputs mentioned above, including the shared face basis and local build tools. It can start without previously fitted speech tracks, motion clips, clothing or facial expression files.
 
+## Choose the actor the viewers open
+
+The registered cast lives in [animation_pool.json](../thrum_pipeline/sculpt/joint/animation_pool.json). Use `featured` on at most one member. The member’s `subject` and `tag` identify the published build. Declare former actor ids in `aliases` to keep bookmarks working and replace previous versions in the menus. The publisher leaves other actors and the old export files alone. After editing the list, refresh an existing installation with `.venv/bin/python -m thrum_pipeline.sculpt.joint.cast_index`.
+
 ## Add actors to the transfer test
 
-`tests/animation_pool.json` lists the actors and the recordings they share. Each member needs a distinct `subject`, its version `tag` such as `v1`, and the path to its own approved `sheets` within this working copy. Give it a short display `label`. Set `speech` to true once the speaker has an approved capture archive. The flag makes missing speech fail the test. A silent member still gets the motion, clothing, expression and mouth checks. Use `--pool path/to/cast.json` for another group.
+`thrum_pipeline/sculpt/joint/animation_pool.json` lists the actors and the recordings they share. Each member needs a distinct `subject`, its version `tag` such as `v1`, and the path to its own approved `sheets` within this working copy. Give it a short display `label`. Set `speech` to true once the speaker has an approved capture archive. The flag makes missing speech fail the test. A silent member still gets the motion, clothing, expression and mouth checks. Use `--pool path/to/cast.json` for another group.
 
 ```sh
 export THRUM_OFFLINE=1

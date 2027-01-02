@@ -1,6 +1,6 @@
 // The page for visitors, /showcase.html: Ciara, what she can do, and the photograph she was made from beside her. She herself is stage.js and the parts that plug into
 // it, as on playground.html; pointer and clock are play.js. Here is what is only this page's: how it opens, its words and buttons, and what they ask of her.
-// Address: ?open=voice begins with that chapter, ?seed=3 gives the same small movements every time, ?c=ciara-v7 an older build of her.
+// Address: ?open=voice begins with that chapter, ?seed=3 gives the same small movements every time, ?c=<actor> selects a registered character.
 // ?tier=desk shows the live one on a phone, too. For scripts: await showcase.ready, await showcase.open('close','eyes'), showcase.tour.play(). tests/showcase_pictures.py
 // goes through all of it.
 

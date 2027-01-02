@@ -2,6 +2,7 @@
 // Address: ?c=henrik &move=Hop &t=1.4 (hold a moment) &move=Elbow90 (or Elbow140, Knee120, ArmUp, Squat: the photographs' poses) &view=Stretch &compare &off=shapes,live &shot=Elbow &skin (photographic skin; the default is clay)
 //   &worker (the solver beside the page, as in the playground; here it runs on the page, so that a held moment is exact and can be measured)
 
+import {requireActor} from '../cast.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {cast,makeRenderer,openStage} from '../stage.js'
@@ -25,7 +26,7 @@ let stage,soft,mover,orbit,people=[],films=new Map(),clock=0,numbers={}
 async function meet(id){
   el('say').textContent='Loading'
   if(stage){soft?.dispose();stage.dispose();orbit.dispose()}
-  const p=people.find(p=>p.id===id)??people[0]
+  const p=requireActor(people,id)
   stage=await openStage({renderer,id:p.id,name:p.name})
   stage.set.Smile=0
   stage.replaced.add('gaze');stage.replaced.add('blink')

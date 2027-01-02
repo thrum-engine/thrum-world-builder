@@ -1,5 +1,5 @@
 {
-  "performer": "rehearsal-seven",
+  "performer": "multiview",
   "movements": [
     "Walk",
     "Jog",
@@ -21,7 +21,18 @@
       "subject": "ciara-new",
       "tag": "v1",
       "sheets": "workspace/playground/ciara/sheets",
-      "label": "Ciara"
+      "label": "Ciara",
+      "speech": true,
+      "featured": true,
+      "aliases": [
+        "ciara",
+        "ciara-v7",
+        "ciara-v8"
+      ]
     }
+  ],
+  "shared_lines": [
+    "back",
+    "keys"
   ]
 }

@@ -1,6 +1,7 @@
 // The page for meeting a finished character. It owns the camera, the tools and the panel; the character itself is stage.js, pointer and clock are play.js.
 // Address: ?c=henrik picks the character, ?only=hair,skin loads just those features, ?cost=1 opens the cost table, ?tier=phone the light version.
 
+import {requireActor} from './cast.js'
 import * as T from 'three'
 import {Rig} from './camera.js'
 import {Features,TOPICS} from './features.js'
@@ -61,8 +62,7 @@ el('lost').addEventListener('click',()=>openPanel(true))
 function whoButtons(){el('who').replaceChildren(...people.map(p=>{const b=make('button',{type:'button',textContent:p.name});b.setAttribute('aria-pressed',p.id===stage?.id);b.addEventListener('click',()=>meet(p.id));return b}))}
 let meeting=0
 async function meet(id){
-  const person=people.find(p=>p.id===id)??people[0]
-  if(id&&person.id!==id)hint(`There is nobody called “${id}” here.`,5000)
+  const person=requireActor(people,id)
   if(stage?.id===person.id)return
   const turn=++meeting
   canvas.classList.remove('here')
@@ -219,4 +219,4 @@ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();canvas.classLi
 whoButtons()
 if(params.has('keep'))import.meta.hot?.on('vite:beforeFullReload',()=>new Promise(()=>{}))
 window.play={get stage(){return stage},get rig(){return rig},features,cost,meet,shoot:n=>shoot(n),tool:pick,hold:on=>play.hold(on),advance:(...a)=>play.advance(...a),bench:n=>play.bench(n),checkWind:()=>compare(T,renderer,stage.wind),textures:()=>slots(renderer),T}
-await meet(params.get('c')??people[0].id)
+await meet(params.get('c'))
