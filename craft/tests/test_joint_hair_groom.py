@@ -71,7 +71,7 @@ class Outline(unittest.TestCase):
 
 
 class Comb(unittest.TestCase):
-    comb = {"parting": -13.0, "waver": 0.8, "crown": -18.0, "away": 0.75}
+    comb = {"parting": -13.0, "leans": 0.0, "waver": 0.8, "crown": -18.0, "away": 0.75}
 
     def test_apart_beside_the_middle_and_off_the_face(self):
         n = unit(np.array([[0.1, 1, 0.3], [-0.3, 1, 0.3], [0.2, 0.6, 0.9], [-0.5, 0.6, 0.9], [0, 0.6, -0.9], [1, 0, 0.0]]))
@@ -104,7 +104,7 @@ class Comb(unittest.TestCase):
         front = (p[k][:, 2] > 25) & (np.abs(p[k][:, 0] + 13) > 8)
         same = np.sign(x[front, 40, 0] + 13) == np.sign(p[k][front, 0] + 13)
         self.assertGreater(same.mean(), 0.97, "hair stays on its side of the parting")
-        self.assertLess(np.median(came[(np.abs(p[::4, 0] + 13) < 4) & (p[::4, 2] > 10)]), 15, "nothing comes over the parting")
+        self.assertLess(np.median(came[(np.abs(p[::4, 0] + 13) < 4) & (p[::4, 2] > 30)]), 0.5 * np.median(came[p[::4, 2] < -40]), "little comes over the parting, much over the back of her head")
 
 
 class Roots(unittest.TestCase):

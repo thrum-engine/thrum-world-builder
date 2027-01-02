@@ -110,7 +110,7 @@ impl Pose {
 
 // ---- memory shared with the caller
 
-const ROOMS: usize = 17;
+const ROOMS: usize = 18;
 struct Room { at: *mut u8, bytes: usize }
 static mut ROOM: [Room; ROOMS] = [const { Room { at: core::ptr::null_mut(), bytes: 0 } }; ROOMS];
 
@@ -129,7 +129,7 @@ fn floats(id: usize) -> &'static mut [f32] { unsafe { let r = &ROOM[id]; if r.by
 fn whole(id: usize) -> &'static mut [u32] { unsafe { let r = &ROOM[id]; if r.bytes == 0 { &mut [] } else { core::slice::from_raw_parts_mut(r.at as *mut u32, r.bytes / 4) } } }
 
 const KNOBS: usize = 0; const REST: usize = 1; const START: usize = 2; const TRAIT: usize = 3; const GUIDE: usize = 4; const SIDE: usize = 5; const BONES: usize = 6; const FIELD: usize = 7;
-const SKIN: usize = 8; const SKIN_UP: usize = 9; const SKIN_RING: usize = 10; const AIR: usize = 11; const OUT: usize = 12; const OUT_SIDE: usize = 13; const NEAR: usize = 14; const WALL: usize = 15; const LEAD: usize = 16;
+const SKIN: usize = 8; const SKIN_UP: usize = 9; const SKIN_RING: usize = 10; const AIR: usize = 11; const OUT: usize = 12; const OUT_SIDE: usize = 13; const NEAR: usize = 14; const WALL: usize = 15; const LEAD: usize = 16; const HAND: usize = 17;
 // Knobs: how the caller tunes a frame.
 const GRAVITY: usize = 0; const DRAG: usize = 1; const PACE: usize = 2; const RUB: usize = 3; const TOP: usize = 4; const TOGETHER: usize = 5; const STIFF: usize = 6; const HOLD: usize = 7; const CALM: usize = 8; const LEAST: usize = 9; const CUSHION: usize = 10; const VOLUME: usize = 11;
 const ANGLES: usize = 12; // 1: resting angles are those of START, how the hair hangs. 0: those of the places it is drawn to
@@ -137,15 +137,20 @@ const GRIP: usize = 13;
 const GRID: usize = 16; // x, y, z of the corner, cell, then three counts
 const WIND: usize = 24; // the same for the air
 const FAR: f32 = 0.11; // metres; hairs further than this from any skin look around for it less often
+const PART: f32 = 0.025; // seconds
+const HANDS: usize = 4; // fingers and brushes at once, 12 numbers each: one end and how thick, the other end and whether it is there, how fast it moves and how much hair clings to it
+const SETS: f32 = 0.12; // seconds in which hair under a hand takes on the place and the shape it is brushed into
 const BESIDE: f32 = 0.024; // a patch of skin counts as the wall for what lies no further to its side; its neighbours are 11 mm apart
 
 struct Hair {
     points: usize, blocks: usize, guides: usize, shells: usize,
     x: Vec<V>, p: Vec<V>, v: Vec<V>,
     rest: Vec<V>, shape: Vec<V>, side: Vec<V>, len: Vec<F>, neck: Vec<F>,
+    lift: Vec<V>, held: Vec<u8>, // how much higher hair is drawn than it hangs; which hairs a hand has touched in this frame
     hold: Vec<F>, bend: Vec<F>, gap: Vec<F>, open: Vec<F>, air: Vec<V>,
     wall: Vec<V>, off: Vec<F>, by: Vec<V>, up: Vec<V>, from: Vec<V>, on: Vec<F>, id: Vec<u32>, far: Vec<u8>, stuck: Vec<f32>,
     old: [Pose; 2], shell_old: Vec<f32>, tick: u32, fresh: bool,
+    later: f32, // seconds from the end of this part to the end of the frame
 }
 static mut HAIR: Option<Hair> = None;
 
@@ -164,8 +169,8 @@ pub extern "C" fn ready(guides: usize, points: usize, shells: usize) {
     let one = F::all(0.0);
     let mut h = Hair {
         points, blocks, guides, shells, x: vec![zero; n], p: vec![zero; n], v: vec![zero; n], rest: vec![zero; n], shape: vec![zero; n], side: vec![zero; blocks], len: vec![one; blocks], neck: vec![one; blocks],
-        hold: vec![one; n], bend: vec![one; n], gap: vec![one; n], open: vec![one; n], air: vec![zero; n], wall: vec![zero; n], off: vec![one; n], by: vec![zero; n], up: vec![zero; n], from: vec![zero; n], on: vec![one; n],
-        id: vec![u32::MAX; 4 * n], far: vec![0; 4 * n], stuck: vec![0.0; 4 * blocks], old: [Pose::STILL; 2], shell_old: vec![], tick: 0, fresh: true,
+        lift: vec![zero; n], held: vec![0; 4 * blocks], hold: vec![one; n], bend: vec![one; n], gap: vec![one; n], open: vec![one; n], air: vec![zero; n], wall: vec![zero; n], off: vec![one; n], by: vec![zero; n], up: vec![zero; n], from: vec![zero; n], on: vec![one; n],
+        id: vec![u32::MAX; 4 * n], far: vec![0; 4 * n], stuck: vec![0.0; 4 * blocks], old: [Pose::STILL; 2], shell_old: vec![], tick: 0, fresh: true, later: 0.0,
     };
     for b in 0..blocks {
         let mut g = [[0f32; 4]; 2];
@@ -177,6 +182,7 @@ pub extern "C" fn ready(guides: usize, points: usize, shells: usize) {
             let k = b * points + i;
             h.rest[k] = gather(floats(REST), b, i, points, guides).0;
             h.x[k] = gather(floats(START), b, i, points, guides).0;
+            h.lift[k] = h.rest[k] - h.x[k];
             let (t, w) = gather(floats(TRAIT), b, i, points, guides);
             h.hold[k] = t.x; h.bend[k] = t.y; h.gap[k] = t.z; h.open[k] = w;
         }
@@ -289,27 +295,73 @@ fn wind(g: &Grid, p: [f32; 3]) -> [f32; 3] {
     [o[0], o[1], o[2]]
 }
 
-/// Move on by `dt` seconds to the bones, skin and air now in the rooms.
+/// Move on by `dt` seconds to the bones, skin and air now in the rooms. What hair touches is looked up once for every part of a frame, so a slow page takes its long frames in several.
 #[no_mangle]
 pub extern "C" fn frame(dt: f32) {
     let h = unsafe { HAIR.as_mut().unwrap() };
-    let k = floats(KNOBS);
     let now = [Pose::read(&floats(BONES)[0..16]), Pose::read(&floats(BONES)[16..32])];
     if h.fresh { h.shell_old = floats(SKIN)[..4 * h.shells].to_vec() }
     if dt <= 0.0 { return }
+    let was = h.old;
+    let parts = ((dt / PART).ceil() as usize).clamp(1, 5);
+    for j in 1..=parts {
+        let m = if j == parts { now } else { core::array::from_fn(|i| Pose::mix(&was[i], &now[i], j as f32 / parts as f32)) };
+        h.later = dt * (parts - j) as f32 / parts as f32;
+        part(h, m, dt / parts as f32);
+    }
+    write();
+}
+
+fn part(h: &mut Hair, now: [Pose; 2], dt: f32) {
+    let k = floats(KNOBS);
     let steps = ((dt * k[PACE]).ceil() as usize).max(1);
     let s = dt / steps as f32;
     h.tick = h.tick.wrapping_add(1);
     touch(h, &now, dt);
     if k[TOGETHER] > 0.0 { together(h, k[TOGETHER]) }
     let was = h.old;
+    for c in h.held.iter_mut() { *c = 0 }
     for i in 0..steps { step(h, &was, &now, i, steps, s) }
     mend(h, &now);
+    brushed(h, &now, dt);
     lead_out(h, &was, &now, dt);
     h.old = now;
     h.shell_old.copy_from_slice(&floats(SKIN)[..4 * h.shells]);
     h.fresh = false;
-    write();
+}
+
+/// Hair stays where a hand puts it: what it is drawn to, and how it bends, goes along while it is touched. Hair that nobody touches keeps its style.
+fn brushed(h: &mut Hair, m: &[Pose; 2], dt: f32) {
+    let n = h.points;
+    let much = 1.0 - (-dt / SETS).exp();
+    for b in 0..h.blocks {
+        let on: [f32; 4] = core::array::from_fn(|l| if h.held[4 * b + l] > 0 { much } else { 0.0 });
+        if on == [0.0; 4] { continue }
+        let (o, share, neck) = (b * n, F::from(on), h.neck[b]);
+        let zero = all(0.0, 0.0, 0.0);
+        let unturn = |a: V| { let p = m[0].back(a) - m[0].back(zero); p + ((m[1].back(a) - m[1].back(zero)) - p) * neck };
+        for i in 2..n {
+            let j = o + i;
+            let off = h.x[j] - seat(m, h.rest[j] - h.lift[j], neck);
+            // What held it up in its style holds it no longer: it hangs by its own weight.
+            h.rest[j] = h.rest[j] + unturn(off) * share - h.lift[j] * share;
+            h.lift[j] = h.lift[j] * (F::all(1.0) - share);
+            // And it lies as close to the skin as it was pressed.
+            let over = h.off[j] + dot(h.wall[j], m[0].back(h.x[j]));
+            h.gap[j] = h.gap[j] + (h.gap[j].min(over.max(F::all(0.0016))) - h.gap[j]) * share;
+        }
+        let mut t = unit(h.x[o + 1] - h.x[o]);
+        let mut side = m[0].turn(h.side[b]);
+        side = unit(side - t * dot(side, t));
+        for i in 1..n - 1 {
+            let to = unit(h.x[o + i + 1] - h.x[o + i]);
+            let d = to * h.len[b];
+            let bent = v(dot(d, t), dot(d, side), dot(d, cross(t, side)));
+            h.shape[o + i] = h.shape[o + i] + (bent - h.shape[o + i]) * share;
+            side = carry(side, t, to);
+            t = to;
+        }
+    }
 }
 
 /// Walls push last in a step, and may leave a segment too long. Draw every segment that is more than SLACK times its length back to that, from the
@@ -486,6 +538,7 @@ fn step(h: &mut Hair, was: &[Pose; 2], now: &[Pose; 2], turn: usize, steps: usiz
     let grip = |i: usize| F::all(k[GRIP] * s * (1.0 - 0.6 * i as f32 / last));
     let cushion = { let c = k[CUSHION] * s * s; F::all(c / (1.0 + c)) };
     let n = h.points;
+    let hand = floats(HAND);
     let (mut c1, mut d1) = ([F::all(0.0); 64], [F::all(0.0); 64]);
     let mut way = [all(0.0, 0.0, 0.0); 64];
     for q in 0..h.blocks {
@@ -554,6 +607,41 @@ fn step(h: &mut Hair, was: &[Pose; 2], now: &[Pose; 2], turn: usize, steps: usiz
             let mine = most(d1[i] - c1[i] * pull, n - 1 - i);
             h.x[o + i + 1] = h.x[o + i + 1] + near(way[i + 1] * pull - way[i] * mine);
             pull = mine;
+        }
+        // Hands. A finger is finer than the pieces of a guide are long, so it is the pieces that it meets and not only their ends.
+        for c in hand.chunks_exact(12).take(HANDS) {
+            if c[7] <= 0.0 { continue }
+            let go = all(c[8], c[9], c[10]);
+            // It is where the caller put it at the end of the frame.
+            let from = all(c[0], c[1], c[2]) + go * F::all(-(1.0 - b) * s * steps as f32 - h.later);
+            let along = all(c[4] - c[0], c[5] - c[1], c[6] - c[2]);
+            let long = dot(along, along).max(F::all(1e-8));
+            let (none, wide, cling) = (F::all(0.0), F::all(c[3]), F::all(c[11]));
+            for i in 1..n - 1 {
+                let (j, k) = (o + i, o + i + 1);
+                let piece = h.x[k] - h.x[j];
+                let r = h.x[j] - from;
+                let (e, f, g, both) = (dot(piece, piece).max(F::all(1e-8)), dot(along, r), dot(piece, r), dot(piece, along));
+                let mut u = ((both * f - g * long) / (e * long - both * both).max(F::all(1e-12))).max(none).min(one);
+                let t = ((both * u + f) / long).max(none).min(one);
+                u = ((both * t - g) / e).max(none).min(one);
+                let near = r + piece * u - along * t;
+                let d = dot(near, near).max(F::all(1e-12)).sqrt();
+                let push = (wide - d).max(none).min(len * F::all(0.6));
+                let on = none.below(push, one, none);
+                let lanes = on.get();
+                if lanes == [0.0; 4] { continue }
+                for l in 0..4 { if lanes[l] > 0.0 { h.held[4 * q + l] = 1 } }
+                let (wa, wb) = (if i == 1 { none } else { one - u }, u);
+                let share = one / (wa * wa + wb * wb).max(F::all(0.1));
+                let out = near * (push / d * share);
+                h.x[j] = h.x[j] + out * wa;
+                h.x[k] = h.x[k] + out * wb;
+                // Hair clings to it: what slides along it is held back.
+                let slip = (h.x[j] - h.p[j]) * (one - u) + (h.x[k] - h.p[k]) * u - go * dt;
+                h.x[j] = h.x[j] - slip * (on * cling * wa);
+                h.x[k] = h.x[k] - slip * (on * cling * wb);
+            }
         }
         // Walls. None pushes further than most of a segment at once: a deep point comes out over a few steps instead of tearing the strand.
         let most = len * F::all(0.6);

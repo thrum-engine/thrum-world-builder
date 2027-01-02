@@ -23,7 +23,8 @@ FOLLOW = 0.85, 0.985  # how much easier it runs along than across the way of the
 LAYER = (-60, 40), (18.0, 8.0)  # mm: the layer most of it runs in, from the level of the jaw up to the crown
 BENEATH = 0.06  # how easily it runs under that layer
 EAR = 7.5  # mm: half as wide as a gap at the head that hair does not run through
-LOW = 3.5, 0.36  # mm hair stands off the scalp where it goes apart, and how much higher with every mm it has come over the scalp
+FADES = 60.0  # mm
+LOW = 4.5, 0.27  # mm hair stands off the scalp where it goes apart, and how much higher with every mm it has come over the scalp
 ENDS = 45.0, 110.0  # mm: hair ends where it hangs no higher than that above the lowest within that distance; what rests on a shoulder goes on round it
 
 
@@ -65,17 +66,21 @@ def from_skin(p: np.ndarray, n: np.ndarray) -> np.ndarray:
 def combed(X: np.ndarray, n: np.ndarray, comb: dict) -> np.ndarray:
     """The strokes of the comb at these points, along the outside of the hair (`n` is the way out of it).
 
-    parting   how far the line it is combed apart at lies to her left of the middle, mm; `waver` how unevenly the comb was led
-    crown     how far behind the middle of the head that line ends, mm
+    parting   how far the line it is combed apart at lies to her left of the middle at her forehead, mm; `waver` how unevenly the comb was led
+    leans     how much further to her left that line is where it ends
+    crown     where nothing is left of it, mm before the middle of the head. From FADES mm before that on, hair is combed less and less apart and more and more back, so it lies over the top of her head as high as beside it
     away      how firmly it is combed off the face"""
     x, y, z = (X[..., k] for k in range(3))
-    line = comb["parting"] + comb["waver"] * (np.sin(z / 7.3 + 1.0) + 0.7 * np.sin(z / 3.1))
-    behind, front = ease(comb["crown"] + 15, comb["crown"] - 25, z), ease(15, 55, z)
-    side = np.sign(x - line) * (1 - behind)
-    down = -(1 - 0.92 * front * ease(-10, 30, y))  # down the forehead would be into the face
-    back = -(0.2 + comb["away"] * front + behind)
-    t = np.stack([side, down, back], -1)
-    return unit(t - n * (t * n).sum(-1, keepdims=True)).astype(np.float32)
+    line = comb["parting"] + comb["leans"] * np.clip((70 - z) / (70 - comb["crown"]), 0, 1) + comb["waver"] * (np.sin(z / 7.3 + 1.0) + 0.5 * np.sin(z / 3.1))
+    top, front = ease(25, 65, y), ease(15, 55, z)
+    side = np.sign(x - line) * (1 - ease(comb["crown"] + FADES, comb["crown"], z))
+    behind = top * ease(comb["crown"] + FADES, comb["crown"], z) + (1 - top) * ease(0, -40, z)
+    # Up on her head no hair slides down towards her forehead, and where the head faces forwards, back means up and over. Beside her neck it hangs, and no comb takes it behind her shoulders.
+    down = (1 - 0.92 * front * ease(-10, 30, y))[..., None] * (n * n[..., 1:2] - np.array([0.0, 1, 0]))  # down the forehead would be into the face
+    down *= (1 - top * np.clip(2.5 * n[..., 2], 0, 1))[..., None]
+    back = ((0.2 + comb["away"] * front) * ease(-70, 0, y) + behind) * (1 + top * (1 / np.sqrt(np.maximum(1 - np.maximum(n[..., 2], 0) ** 2, 0.06)) - 1))
+    t = np.stack([side, np.zeros_like(back), -back], -1)
+    return unit(t - n * (t * n).sum(-1, keepdims=True) + down).astype(np.float32)
 
 
 def fields(made: dict, B: np.ndarray, scalp: np.ndarray, comb: dict) -> dict:
@@ -83,6 +88,9 @@ def fields(made: dict, B: np.ndarray, scalp: np.ndarray, comb: dict) -> dict:
     S, X = made["S"], cells()
     C = np.minimum(cKDTree(scalp).query(X.reshape(-1, 3), workers=6, distance_upper_bound=200)[0], 200).reshape(S.shape).astype(np.float32)
     n = -unit(np.stack([ndimage.gaussian_filter(g, 1.5) for g in np.gradient(S)], -1))
+    # Close to her scalp it is out of the scalp: the outside of her hair ends at the hairline, faces down there, and would lead hair onto her forehead.
+    near = ease(45, 15, C)[..., None]
+    n = unit((1 - near) * n + near * unit(np.stack([ndimage.gaussian_filter(g, 1.5) for g in np.gradient(np.clip(B, -30, 60))], -1)))
     return {"S": S, "B": B, "C": C, "T": combed(X, n, comb), "n": n.astype(np.float32)}
 
 

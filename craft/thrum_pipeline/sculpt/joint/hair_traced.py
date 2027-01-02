@@ -1008,7 +1008,7 @@ def write(out: Path, picture: Path, parts: dict, look: dict | None = None) -> No
             f.write(np.clip(np.rint(parts["tone"] * 64 + 128), 0, 255).astype(np.uint8).tobytes())
             f.write(parts["grows"].tobytes())
     note = json.loads((out / "hair.json").read_text())
-    note["own"] = {"hairs": len(parts["kind"]), "points": POINTS, "scale": SCALE, "picture": picture.name, "made": int(time.time()), "dyed": "dye" in parts, **({"look": look} if look else {})}
+    note["own"] = {"hairs": len(parts["kind"]), "points": POINTS, "scale": SCALE, "picture": picture.name, "made": int(time.time()), "dyed": "dye" in parts, "hangs": bool(parts.get("hangs")), **({"grown": parts["grown"]} if "grown" in parts else {}), **({"look": look} if look else {})}
     (out / "hair.json.new").write_text(json.dumps(note))
     for name in ("own.bin", "hair.json"):
         os.replace(out / f"{name}.new", out / name)
@@ -1092,6 +1092,9 @@ def looked(character: str) -> SimpleNamespace:
     try:
         page.draw(picture.stem, book[picture.stem]["lamp"], 4.0)
         locks, side, middle, surface, grows = settled(page)
+        from .hair_hang import body_of  # it stands on hair_outline, and that on this file
+
+        body = body_of(character, page.page)
     finally:
         page.close()
     skin, laid = Skin(), Laid(ROOT / "workspace/studies/hair" / character / "laid")
@@ -1109,7 +1112,7 @@ def looked(character: str) -> SimpleNamespace:
     v.seen, v.own = v.own, inward(v, mass)
     wide = spread(v, locks, live, mass)
     v.behind(wide[live] / 1000 + middle)
-    return SimpleNamespace(**{k: w for k, w in locals().items() if k in "v x skin laid locks side middle surface grows live last wide mass single face through soft cover picture out book".split()})
+    return SimpleNamespace(**{k: w for k, w in locals().items() if k in "v x skin laid locks side middle surface grows live last wide mass single face through soft cover picture out book body".split()})
 
 
 def main() -> None:

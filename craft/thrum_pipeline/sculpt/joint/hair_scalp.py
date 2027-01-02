@@ -2042,7 +2042,7 @@ def shell(head: Head, reach: float, space: float = 0.011) -> tuple[np.ndarray, n
 class Solver:
     """hair.rs as a native library. Same code, same numbers as in the browser."""
 
-    ROOM = {n: i for i, n in enumerate("knobs rest start trait guide side bones field skin skin_up skin_ring air out out_side near".split())}
+    ROOM = {n: i for i, n in enumerate("knobs rest start trait guide side bones field skin skin_up skin_ring air out out_side near wall lead hand".split())}
 
     def __init__(self) -> None:
         lib, src = CACHE / "libhair.dylib", SOURCE / "hair.rs"

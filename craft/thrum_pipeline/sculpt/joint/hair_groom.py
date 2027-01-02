@@ -34,6 +34,7 @@ from scipy.spatial import cKDTree
 
 from . import film
 from . import hair_brush as brush
+from . import hair_hang as hang
 from . import hair_outline as outline
 from . import hair_sides as hs
 from . import hair_traced as h
@@ -42,12 +43,12 @@ from .onto_cast import project
 
 ALONG, STEP = 129, 2.5  # points of a hair while it is made, and mm from one to the next while it is combed
 RECIPE = {
-    "comb": {"parting": -13.0, "waver": 0.8, "crown": -18.0, "away": 0.75},  # see hair_brush.combed
+    "comb": {"parting": -14.0, "leans": 8.0, "waver": 1.6, "crown": 8.0, "away": 0.5},  # see hair_brush.combed
     "cut": {"layers": 0.30, "ends": 0.20},  # how much shorter the shortest section is than the line of the cut, and a hair than its section
     "density": {"roots": 90, "more": 14000},  # hairs drawn on a square centimetre of scalp; how many more at most where nothing comes over them
-    "curl": {"coil": 0.75, "starts": (60.0, 200.0), "alike": 0.8, "twist": 0.6},  # how round a wave is, over which mm from the root it begins, how much neighbours wave together, how far a section turns about itself
+    "curl": {"coil": 1.25, "starts": (45.0, 160.0), "alike": 0.8, "twist": 0.6},  # how round a wave is, over which mm from the root it begins, how much neighbours wave together, how far a section turns about itself
     "section": {"flat": 0.36, "wisps": 16, "wisp": 1.9, "gathers": (50.0, 150.0), "tip": 0.42},  # hair that was curled as one: how flat, of how many wisps, how wide these are, where it comes together, how much of its width is left at the end
-    "texture": {"frizz": 0.10, "astray": 0.025, "fly": 0.012, "loose": 0.07, "out": (3.0, 16.0)},  # mm a hair strays by itself; shares of hairs that keep to no section, that fly, and of wisps that hang loose, and how far these stand off
+    "texture": {"frizz": 0.10, "astray": 0.025, "fly": 0.012, "loose": 0.12, "out": (4.0, 22.0)},  # mm a hair strays by itself; shares of hairs that keep to no section, that fly, and of wisps that hang loose, and how far these stand off
     "light": {"sun": 0.8, "room": 1.0, "white": 0.05, "uneven": (0.10, 0.09, 0.10)},  # of the lamp and the room as they shine on her skin; what a hair sends back white from its outside; doublings by which light and dark change along a hair, from hair to hair, from section to section
 }
 LIMITS = {"outline": 7.0, "roots": 70, "short": 0.02, "swing": 5.0, "colour": 0.12}  # mm beside the pictures in the middle of all places, to the cm2, share of hairs that end before the line of the cut, degrees, doublings
@@ -354,9 +355,11 @@ def dressed(character: str, a: SimpleNamespace, g: SimpleNamespace, M: dict, f: 
     kind = ((rng.random(len(g.x)) < 0.25)[hair] + 2 * g.fly[hair] + 4 * (nth == of - 1) + 8 * (nth == 0) + 16 * (g.long < 70)[hair]).astype(np.uint8)
     tone, order = uneven(R, g.of, hair, nth, of, g.long, rng), rng.permutation(n)  # any first part of them is a fair sample
     x, kind, tone = x[order].astype(float), kind[order], tone[order]
-    hold = h.held(x, a.wide, a.last)
-    p, turn = h.frames(a.locks, a.side, hold)
-    parts = {"beside": np.einsum("nkij,nkj->nki", turn, x - p), "tone": tone, "hold": hold, "kind": kind, "grows": h.growing(v, a.surface, a.grows)}
+    hangs = hang.made(g, a.body[0], R["curl"]["length"], a.body[1])
+    hold = hang.hold(hangs, hair[order], nth[order], of[order], g.long, h.POINTS)
+    p, turn = h.frames(hangs.locks, hangs.side, hold)
+    hang.write(a.out, hangs, character)
+    parts = {"hangs": True, "grown": len(g.x), "beside": np.einsum("nkij,nkj->nki", turn, x - p), "tone": tone, "hold": hold, "kind": kind, "grows": h.growing(v, a.surface, a.grows)}
     h.write(a.out, a.picture, parts)
     # Each hair takes its colour where a picture looks straight at it.
     some, K = x[:, ::4], x[:, ::4].shape[1]
@@ -388,7 +391,7 @@ def dressed(character: str, a: SimpleNamespace, g: SimpleNamespace, M: dict, f: 
                 two.append(whole(linear(w.im), inner(m, w.mm, 2.5), w.mm))
             tint = two[0] - two[1]
         dye = np.zeros((n, K, 3), np.float32)
-        for turn in range(4):
+        for turn in range(5):
             put(dye)
             more = np.zeros_like(dye)
             for view, w in views.items():
@@ -400,8 +403,12 @@ def dressed(character: str, a: SimpleNamespace, g: SimpleNamespace, M: dict, f: 
                 told[view] = np.median(off[m > 0.5], axis=0)
                 off = np.where((h.blur(m, 11 / w.mm) > 0.25)[..., None], np.clip(off, -1.2, 1.2), told[view]).astype(np.float32)
                 more += np.stack([h.sampled(off[..., c], uv[view]) for c in range(3)], -1) * (sees[view] / much)[..., None]
-            if turn == 3:
+            if turn == 4:
                 break
+            if turn == 3:  # what is left is shared among the pictures, and the one she was cast with counts as much as three others
+                left = np.average(list(told.values()), 0, [3 if k == "master" else 1 for k in told])
+                dye, look["common"] = (dye + left).astype(np.float32), [round(c + float(d), 3) for c, d in zip(look["common"], left)]
+                continue
             known = (much > 1e-3)[..., None]
             dye += (0.9 if turn == 0 else 0.7) * np.where(known, more, np.mean(list(told.values()), 0))
             # It is one head of hair: lighter and darker places are followed in part, other colours less.
