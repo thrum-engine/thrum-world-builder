@@ -253,27 +253,40 @@ class ApertureTest(unittest.TestCase):
         result = subprocess.check_output([
             "node", "--input-type=module", "-e", """
             import {Cave} from './web/lab/mouth/cave.js'
-            const f=Cave.light
-            const first=f.indexOf('vec3 sky_='), last=f.indexOf('vec3 lit=',first)
+            const f=Cave.shade('')
+            const first=f.indexOf('vec3 mouthSky('), last=f.indexOf('#endif',first)
             if(first<0||last<=first)throw Error('Missing diffuse room term')
+            if(!Cave.light.includes('mouthSky(outWindow,outerView)'))throw Error('Opening missing')
             console.log(JSON.stringify(f.slice(first,last)))
             """
         ], cwd=ROOT, text=True)
         args = {
             "source": """
                 const float RECIPROCAL_PI=1./3.14159265359;
+                const mat3 mouthSide=mat3(0.,0.,1.,0.,1.,0.,-1.,0.,0.);
+                const mat3 envMapRotation=mat3(1.);
+                const mat4 viewMatrix=mat4(1.);
+                const float envMapIntensity=1.,envMap=0.;
+                vec3 inverseTransformDirection(vec3 v,mat4 m){return (vec4(v,0.)*m).xyz;}
                 vec3 getIBLIrradiance(vec3 n){return vec3(3.14159265359*(.5+.25*n.x));}
-            """,
-            "expression": """
-                mat3 mouthSide=mat3(0.,0.,1.,0.,1.,0.,-1.,0.,0.);
-                vec3 mf=axis;
-            """ + json.loads(result) + "\n float f=sky_.r;",
+                vec4 textureCubeUV(float unused,vec3 d,float r){return vec4(.5+.375*d.x);}
+            """ + json.loads(result),
+            "expression": "float f=mouthSky(axis,rim[0].z).r;",
             "count": 2,
             "scenes": [
                 {"axis": [float(np.sin(a)),0.,float(np.cos(a))], "rim": [[0.,0.,1.]]*2}
                 for a in np.linspace(0.,2*np.pi,17)
             ],
         }
+        # A clipped aperture centred on a different ray must see the
+        # radiance there. Its cosine factor can be below the area if
+        # the surface is tilted. A closed opening contributes no light.
+        expected = [.5+.25*q["axis"][2] for q in args["scenes"]]
+        expected += [0., 0., .875*.25, .125*.25, .125*.1]
+        args["scenes"].extend(
+            {"axis": [0., 0., axis], "rim": [[0., 0., cosine]]*2}
+            for axis, cosine in ((0., 0.), (.25, 0.), (.25, .25), (-.25, .25), (-.25, .1))
+        )
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome")
             try:
@@ -282,7 +295,6 @@ class ApertureTest(unittest.TestCase):
                 browser.close()
         if results is None:
             self.skipTest("WebGL2 unavailable")
-        expected = [.5+.25*q["axis"][2] for q in args["scenes"]]
         np.testing.assert_allclose(np.array(results)/255, expected, rtol=0, atol=.003)
 
     def test_only_the_visible_arc_can_shade_the_upper_lip(self):

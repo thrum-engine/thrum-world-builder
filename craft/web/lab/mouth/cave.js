@@ -202,7 +202,7 @@ vec3 mouthArc(vec3 a,vec3 b){
   float v=(.8543985+(.4965155+.0145206*y)*y)/(3.4175940+(4.1616724+y)*y);
   return cross(b,a)*(c>0.?v:.5*inversesqrt(max(1.-c*c,1e-7))-v);
 }
-float mouthView(vec3 p,vec3 n){
+float mouthView(vec3 p,vec3 n,out vec3 window_){
   vec2 behind=mouthBehind(p);vec3 s=vec3(0.),a=mouthRim(0,p,behind),first=a;
   vec3 start_=a,prev_=a;float da=dot(a,n);bool have_=da>0.;vec3 total_=vec3(0.);
   for(int i=1;i<=${M};i++){
@@ -223,8 +223,11 @@ float mouthView(vec3 p,vec3 n){
   // way round the horizon. Resolve its winding with the full integral.
   float all_=dot(total_,n),seen_=dot(s,n);
   if(seen_<0.&&all_>0.)s+=n;
+  window_=s;
   return clamp(dot(s,n),0.,1.);
 }
+float mouthView(vec3 p,vec3 n){vec3 window_;return mouthView(p,n,window_);}
+
 float mouthSheet(vec3 q,out vec3 U,out vec3 L){ // depth of the surface between the lips here, and their two edges
   int lo=0,hi=${M/2-1};
   for(int j=0;j<4;j++){int m=(lo+hi)/2;if(mouthHole[m].x+mouthHole[${M-1}-m].x<2.*q.x)lo=m;else hi=m;}
@@ -261,7 +264,23 @@ vec3 mouthMirror(vec3 d,float wide){return textureLod(mouthRoom,vec2((atan(d.z,d
   // there and not on the tooth, where the lips' own shadow would come out as a pattern of dots. The lamp that casts shadows is always the first.
   // Three declares this matrix in the vertex shader. Materials which have
   // already installed the soft PCF chunk declare it in the fragment too.
-  static shade=source=>`\n${/uniform\s+mat4\s+directionalShadowMatrix\s*\[/.test(source)?'#define MOUTH_HAS_SHADOW_MATRIX':''}
+  static shade=source=>`\n#if defined(USE_ENVMAP) && defined(STANDARD) && defined(ENVMAP_TYPE_CUBE_UV)
+// Use the vector integral of directions through the clipped opening.
+// During speech the tongue can face up while its light enters from
+// directly ahead. A full hemisphere gives the usual diffuse integral.
+vec3 mouthSky(vec3 moment,float cosine){
+  float area=min(1.,length(moment));
+  if(cosine<=0.||area<1e-6)return vec3(0.);
+  vec3 ray=normalize(moment*mouthSide);
+  if(area>=1.-1.e-6)return getIBLIrradiance(ray)*(cosine*RECIPROCAL_PI);
+  // A cone of half angle a has projected area pi*sin(a)^2.
+  // Use its angular extent to choose the PMREM lobe (width ~ roughness^2).
+  float rough=sqrt(sqrt(area));
+  vec3 worldRay=inverseTransformDirection(ray,viewMatrix);
+  return textureCubeUV(envMap,envMapRotation*worldRay,rough).rgb*(envMapIntensity*cosine);
+}
+#endif
+${/uniform\s+mat4\s+directionalShadowMatrix\s*\[/.test(source)?'#define MOUTH_HAS_SHADOW_MATRIX':''}
 
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
 #if !defined(MOUTH_HAS_SHADOW_MATRIX) || !defined(SHADOWMAP_TYPE_PCF)
@@ -325,9 +344,10 @@ if(vLip.w>.003&&mouthAjar>.001){
     #else
       vec3 mf=mn;
     #endif
-    float view=mouthView(mp,mf),open=mouthThrough(mp,normalize(mr+vec3(0.,0.,.02)),.045),dim=MOUTH_DIM;
+    vec3 outWindow,inWindow=vec3(0.);
+    float outerView=mouthView(mp,mf,outWindow),view=outerView,open=mouthThrough(mp,normalize(mr+vec3(0.,0.,.02)),.045),dim=MOUTH_DIM;
     #ifdef MOUTH_SOFT
-      float outerView=view,innerView=insideW>0.?mouthView(mp,insideN):0.;
+      float innerView=insideW>0.?mouthView(mp,insideN,inWindow):0.;
       view=mix(outerView,innerView,insideW);
     #endif
     // The part outside the opening sees the diffuse walls. Wall radiosity
@@ -386,12 +406,11 @@ if(vLip.w>.003&&mouthAjar>.001){
     vec3 wall=.35*mouthBounce*deep*exp(min(0.,mr.z)*vec3(.7,1.,1.1)); // what does not leave through the lips meets another wet wall, a darker one further in
     vec3 shine=mix(wall,vec3(1.),open)*lampDeep;
     #if defined(USE_ENVMAP) && defined(STANDARD) && defined(ENVMAP_TYPE_CUBE_UV)
-      // Diffuse enamel receives hemispherical irradiance. A narrow
-      // reflection of the room belongs to the glossy film only.
-      vec3 sky_=getIBLIrradiance(normalize(mf*mouthSide))*RECIPROCAL_PI;
-      vec3 lit=sky_*view;
+      // Use both hemispheres of a thin edge independently. Averaging
+      // normals first would close the opening where they oppose.
+      vec3 lit=mouthSky(outWindow,outerView);
       #ifdef MOUTH_SOFT
-        if(insideW>0.)lit=mix(sky_*outerView,getIBLIrradiance(normalize(insideN*mouthSide))*RECIPROCAL_PI*innerView,insideW);
+        if(insideW>0.)lit=mix(lit,mouthSky(inWindow,innerView),insideW);
       #endif
       lit=(lit+getIBLIrradiance(normalize(mouthOut))*RECIPROCAL_PI*back_)*material.diffuseColor*dim; // a tooth that faces the side gets what comes from the side
     #else

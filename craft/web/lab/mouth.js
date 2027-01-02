@@ -87,7 +87,7 @@ ${which<2?enamel.gloss:''}`)
         .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
 #define MOUTH_AMOUNT 1.
 ${which<2?'#define MOUTH_SOFT mouthSoft\n#define MOUTH_FLESH (1.-smoothstep(.35,.65,vTone.x))\n':''}#define MOUTH_KIND ${which}
-#define MOUTH_DIM ${which<2?'mix(1.,vTone.z,.85)':'1.'} // only the occlusion of neighbouring teeth
+#define MOUTH_DIM ${which<2?'mix(mix(1.,vTone.z,.85),1.,smoothstep(.35,.65,vTone.x)*clamp(mass,0.,1.))':'1.'} // fitted enamel already integrates neighbouring crowns
 ${Cave.light}`)
     })
   }
