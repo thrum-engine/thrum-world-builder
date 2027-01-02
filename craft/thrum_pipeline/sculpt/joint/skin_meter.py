@@ -69,7 +69,7 @@ BORDER = 5.0  # mm over which that goes over into what the shaved heads say. It 
 SEES = 0.1, 0.5  # cosine: it sees the outer cheeks at a slant, and is asked there all the same. Left to the heads they are redder than she is, right up to her outline
 FADES = 18.0  # mm: beyond what it sees, half of what it wants for the last place it does see is still given at about this distance. A cheek that changes its colour at a line looks patched
 BOUNCE = 9.0  # mm: so near to her hair, and half as surely up to twice as far, a photograph says nothing about the colour of skin. Hair throws its own light on the cheek beside it. Taken for skin it
-# gave her a blush three times as red as her own pictures have, as soon as she turned her head
+# reddened the sides of her face, as soon as she turned her head
 PLAIN = 6.0  # mm: on plain skin nothing narrower than this is the tone of it
 FEATURES = ("eyes", "brows", "nose", "above the lip", "lips", "ears")  # where the colour of skin does change within a few millimetres
 ALL_OVER = 0.12  # natural log of light: the most by which all skin may change its tint at once

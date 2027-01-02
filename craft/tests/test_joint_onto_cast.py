@@ -5,9 +5,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
+from thrum_pipeline.sculpt.joint import face_traced
 from thrum_pipeline.sculpt.joint import onto_cast as o
 from thrum_pipeline.sculpt.joint.onto_side import silhouette
 from thrum_pipeline.sculpt.joint.smoothly import smoothest
@@ -100,6 +102,7 @@ class Outline(unittest.TestCase):
         np.testing.assert_allclose(np.linalg.norm(uv - 400, axis=1), r, atol=1.5)
 
 
+@mock.patch.object(o, "TURNS", 3)
 class Face(unittest.TestCase):
     """A head with a nose, lips and a chin, and a picture of somebody a little different."""
 
@@ -108,43 +111,67 @@ class Face(unittest.TestCase):
         on[: int(0.3 * o.HIGH)] = False
         return np.where(on[..., None], np.uint8([196, 150, 128]), np.uint8([250, 250, 250]))
 
-    def front(self, sculpt: Egg, now: np.ndarray, hers: Egg, there: dict) -> o.Front:
+    def front(self, head: Egg, hers: Egg, there: dict, search: bool = True) -> o.Front:
         cam = camera_in_front()
-        n = compute_vertex_normals(sculpt.x, sculpt.tris)
-        face = np.flatnonzero((n[:, 2] > 0.6) & (abs(sculpt.x[:, 1] - 1.57) < 0.05) & (sculpt.x[:, 2] > 0.08))
+        n = compute_vertex_normals(head.x, head.tris)
+        face = np.flatnonzero((n[:, 2] > 0.6) & (abs(head.x[:, 1] - 1.57) < 0.05) & (head.x[:, 2] > 0.08))
         picked = np.random.default_rng(1).choice(face, 478)
-        here, hers_ = o.project(now[picked], cam, o.HIGH)[0], o.project(hers.x[picked], there, o.HIGH)[0]
+        here, hers_ = o.project(head.x[picked], cam, o.HIGH)[0], o.project(hers.x[picked], there, o.HIGH)[0]
         a = np.radians(np.linspace(-5, 185, len(o.JAW)))
         z = o.project(np.array([[0, 1.6, 0.05]]), cam, o.HIGH)[1][0]
         mm = 2000 * np.tan(np.radians(cam["fov_y_deg"]) / 2) * z / o.HIGH
         middle = o.project(np.array([[0, 1.6, 0.05]]), cam, o.HIGH)[0][0]
         here[list(o.JAW)] = hers_[list(o.JAW)] = middle + np.column_stack([np.cos(a) * 78, np.sin(a) * 118]) / mm
         seen = {"photo": self.picture(hers, there), "mm": mm, "hers": hers_, "here": here}
-        corner = lambda s, out: int(np.argmin(np.linalg.norm(sculpt.x - [s * (0.045 if out else 0.016), 1.6, 0.12], axis=1)))
+        corner = lambda s, out: int(np.argmin(np.linalg.norm(head.x - [s * (0.045 if out else 0.016), 1.6, 0.12], axis=1)))
         o.CORNERS, kept = tuple(corner(s, out) for s, out in ((-1, 0), (-1, 1), (1, 0), (1, 1))), o.CORNERS
         try:
-            return o.Front(now, sculpt.x, sculpt, cam, seen, o.project(hers.x[list(o.CORNERS)], there, o.HIGH)[0])
+            return o.Front(head.x, head, cam, seen, o.project(hers.x[list(o.CORNERS)], there, o.HIGH)[0], search)
         finally:
             o.CORNERS = kept
 
-    def test_it_goes_where_the_picture_has_it_and_the_same_way_from_wherever_it_was(self):
+    def test_it_goes_where_the_picture_has_it_and_no_deeper_than_it_was_sculpted(self):
         sculpt, hers = Egg(), Egg()
         hers.x = hers.x + np.column_stack([0.002 * np.exp(-(((hers.x[:, 1] - 1.55) / 0.04) ** 2)) * np.tanh(hers.x[:, 0] / 0.03), 0.001 * np.exp(-(((hers.x[:, 1] - 1.58) / 0.04) ** 2)), np.zeros(len(hers.x))])
-        none = np.zeros((len(sculpt.x), 2))
-        f = self.front(sculpt, sculpt.x, hers, camera_in_front())
-        d = f.sideways(sculpt.x, none)
+        f = self.front(sculpt, hers, camera_in_front())
+        got = o.solved(f, None)
         self.assertGreater(np.percentile(f.misses(sculpt.x), 50), 0.3)
-        self.assertLess(np.percentile(f.misses(sculpt.x + f.moved(d)), 90), 0.35)
-        self.assertLess(abs(f.moved(d)[:, 2]).max(), 2e-4, "how deep it is stays as it was sculpted")
-        again = self.front(sculpt, sculpt.x + f.moved(d), hers, camera_in_front())
-        np.testing.assert_allclose(again.sideways(sculpt.x, none), d, atol=0.25)
+        self.assertLess(np.percentile(f.misses(got), 90), 0.35)
+        self.assertLess(abs(got - sculpt.x)[:, 2].max(), 2e-4)
 
     def test_a_head_that_is_turned_a_little_has_no_crooked_chin(self):
         sculpt = Egg()
-        f = self.front(sculpt, sculpt.x, Egg(), camera_in_front(1.5))
+        f = self.front(sculpt, Egg(), camera_in_front(1.5))
         self.assertAlmostEqual(np.degrees(np.arctan2(f.cam["back"][0], f.cam["back"][2])), 1.5, delta=0.3)
-        d = f.sideways(sculpt.x, np.zeros((len(sculpt.x), 2)))
-        self.assertLess(np.percentile(np.linalg.norm(d, axis=1), 95), 0.4)
+        self.assertAlmostEqual(o.turned(f.cam, camera_in_front()), 1.5, delta=0.3)
+        self.assertLess(1000 * np.percentile(np.linalg.norm(o.solved(f, None) - sculpt.x, axis=1), 95), 0.4)
+
+    def test_measured_from_where_it_was_drawn_a_turned_head_is_off(self):
+        f = self.front(Egg(), Egg(), camera_in_front(1.5), search=False)
+        self.assertEqual(f.cam, camera_in_front())
+        self.assertGreater(np.percentile(f.misses(f.x), 50), 0.5)
+
+
+class Look(unittest.TestCase):
+    def test_a_new_form_is_read_from_the_sculpt_and_a_check_from_what_is_published(self):
+        asked = []
+
+        class Page:
+            extra = "&only=skin"
+
+            def __init__(self, *_) -> None:
+                asked.append(self.extra)
+                self.page = self
+
+            def evaluate(self, *_) -> None: ...
+
+            def close(self) -> None: ...
+
+        shot = mock.Mock(at=None, mm=0.1, photo=np.zeros((8, 8, 3)), ours=np.zeros((8, 8, 3)))
+        with mock.patch.object(face_traced, "Front", Page), mock.patch.object(face_traced, "Shot", lambda *_: shot), mock.patch.object(o, "other_body", lambda *_: 0.0), mock.patch.object(o, "points", lambda _: None):
+            for sculpt in (True, False):
+                o.told("her", "cast", {}, {}, np.zeros((1, 3)), sculpt)
+        self.assertEqual(["head=shaved" in q for q in asked], [True, False])
 
 
 if __name__ == "__main__":

@@ -1,19 +1,22 @@
 """Lay the face of a sculpt onto the sheet its person was cast with.
 
-    python -m thrum_pipeline.sculpt.joint.onto_cast <id> [--check] [--look folder]      one round
-    python -m thrum_pipeline.sculpt.joint.onto_cast <id> --settle                       as many as it takes, with the body and her eyes made again in between: about four minutes each
+    python -m thrum_pipeline.sculpt.joint.onto_cast <id> [--look folder]      write the new form
+    python -m thrum_pipeline.sculpt.joint.onto_cast <id> --settle             the same, then the body and her eyes made on it, and measured on the page: about five minutes
+    python -m thrum_pipeline.sculpt.joint.onto_cast <id> --check              measure only
 
 A sculpt follows sheets that were drawn again from that one, and each drawing moved something: a corner of the eye by a millimetre, the chin by another. Every step after it measured itself against a picture
 that had been bent onto the sculpt first, so each part looked right and the face was somebody else's. Here nothing is bent but the sculpt, and that as little as will do: it is the best there is of her form.
 
-The page is drawn in the camera of her head from the front. Nose and lips are found in both pictures by the same finder (FEATURES). The corners of her eyes are points of the model (CORNERS), since on the
-page lids and lashes hide them, and the finder sees them a millimetre too far in. The outline of cheeks, jaw and chin is read in her picture. First one camera for the whole face is found from that, since a camera a little too far away makes everything wrong at once. What is left is how the face has to change: in the plane of the picture
-only, as the smoothest change that brings these places where they belong, and nothing at the ears and below the throat. How deep it is comes from the sculpt and from the side view of the same sheet (onto_side.py).
-A chin that is drawn back shows another outline from the front, so the two are solved by turns until neither changes any more.
+The page draws the sculpt itself (head=shaved), whatever form is published, in the camera of her head from the front. Nose and lips are found in both pictures by the same finder (FEATURES). The corners
+of her eyes are points of the model (CORNERS), since on the page lids and lashes hide them, and the finder sees them a millimetre too far in. The outline of cheeks, jaw and chin is read in her picture.
+First one camera for the whole face is found from that, since a camera that stands a little too far to one side makes everything wrong at once. What is left is how the face has to change: in the plane of the
+picture only, as the smoothest change that brings these places where they belong, and nothing at the ears and below the throat. How deep it is comes from the sculpt and from the side view of the same sheet
+(onto_side.py). A chin that is drawn back shows another outline from the front, so the two are solved by turns.
 
 Two things this must not do, since both have made a face that was off in every part:
     match skin with skin. Freckles are others on every sheet, and whoever lays one pattern on the other bends the face a millimetre here and two there.
-    go on from where it ended. Every round and every run solves the whole way from the sculpt (detail_rest.npy), so it can be run as often as anybody likes.
+    go on from where it ended, or look at it. Found on a face that had been bent before, the camera stood 2.5 degrees to the side, and a jaw went two millimetres after it. All is read from the sculpt
+    (detail_rest.npy) and solved from there, so it gives the same face however often it is run.
 
 The skin on the page has to be the one the sheets gave (as_baked()), since that was laid onto the sculpt they gave. Skin that was taken from the casting picture lies right on any shape and says nothing.
 
@@ -45,7 +48,8 @@ FEATURES, WEIGH = np.array(NOSE + LIPS), np.r_[np.full(len(NOSE), 1.0), np.full(
 SPREAD = 22.0  # mm over which a change spreads: an eye goes as a whole, and so does a mouth
 EDGE = 0.5  # how much a place of the outline counts
 FURTHEST = 4.0  # mm from where it was sculpted: an outline that asks for more is that of her hair
-TURNS, STOPS = 12, 0.1  # front and side are solved by turns, at most so often, and until nothing moves by more than this many mm
+LOOKS, TURNED = 4, 0.3  # the page is drawn again from the camera that was found, at most so often, and until that turns by less than this many degrees
+TURNS = 12  # front and side are solved by turns. From the third on each answer is the mean of all since, for under the chin the two swing to and fro
 OUTLINE = 0.6  # mm: four fifths of the outline of jaw and chin lie within this
 LIES = 0.5  # mm: nine tenths of the features do. Two readings of one face differ by a quarter
 ANOTHER = 0.16  # mm: a page that shows the same body comes out .09 off, for so well the layout can be read; one round earlier it was .3
@@ -211,12 +215,16 @@ def other_body(at: np.ndarray, x: np.ndarray, cam: dict, mm: float) -> float:
     return float(np.median(far)) if len(far) > 50 else np.inf
 
 
-def told(who: str, name: str, cam: dict, lamp: dict, x: np.ndarray) -> dict:
-    """One look at the page in the camera of the picture, and the points of the face in both."""
-    from .face_traced import Front, Shot
+def told(who: str, name: str, cam: dict, lamp: dict, x: np.ndarray, sculpt: bool = False) -> dict:
+    """One look at the page in the camera of the picture, and the points of the face in both. x: the points it has to show; sculpt: those of the sculpt, whatever form is published."""
+    from . import face_traced as traced
+    from .face_traced import Shot
+
+    class Page(traced.Front):
+        extra = traced.Front.extra + ("&head=shaved" if sculpt else "")
 
     for _ in range(4):
-        page = Front(who, None, "targets", HIGH, name)
+        page = Page(who, None, "targets", HIGH, name)
         try:
             page.page.evaluate("([n,c])=>{beside.book[n].camera=c}", [name, cam])
             shot = Shot(page, name, {"camera": cam, "lamp": lamp})
@@ -242,35 +250,36 @@ def corners(skin, picture: Path, x: np.ndarray, cam: dict) -> np.ndarray:
 
 
 class Front:
-    """What the picture from the front asks of a sculpt. x: the points as the page shows them, first: as they were sculpted, metres; seen: told(); eyes: corners().
+    """What the picture from the front asks of a head. x: its points as the page shows them, metres; seen: told(); eyes: corners(). Without `search` the camera stays the one it was drawn in.
 
-    All is asked of the sculpt itself. Every time the whole way from there is solved, so what an earlier round did is found anew and not added to. The camera too is the one in which the sculpt lies best on the
-    picture: a head that is turned by a degree shows a jaw that is a millimetre further to one side than eyes and mouth are, and that is not a crooked chin."""
+    The camera is the one in which the head lies best on the picture: one that is turned by a degree shows a jaw that is a millimetre further to one side than eyes and mouth are, and that is not a crooked chin."""
 
-    def __init__(self, x: np.ndarray, first: np.ndarray, skin, cam: dict, seen: dict, eyes: np.ndarray) -> None:
-        self.first, self.skin, self.photo, self.mm = first, skin, seen["photo"], seen["mm"]
+    def __init__(self, x: np.ndarray, skin, cam: dict, seen: dict, eyes: np.ndarray, search: bool = True) -> None:
+        self.x, self.skin, self.photo, self.mm, self.cam = x, skin, seen["photo"], seen["mm"], cam
         hers, here = seen["hers"][:, :2], seen["here"][:, :2]
         tri, share = under(x, compute_vertex_normals(x, skin.tris), skin.tris, cam, HIGH, here[FEATURES])
         self.tri, self.share = np.r_[tri, np.repeat(np.array(CORNERS)[:, None], 3, 1)], np.r_[share, np.tile([1.0, 0, 0], (len(CORNERS), 1))]
         self.to = np.r_[hers[FEATURES], eyes]
         M = lined(here[:468], hers[:468], self.mm)
         self.jaw = here[list(JAW)] @ M[:, :2].T + M[:, 2]
-        self.cam = aimed(self.at(first), self.to, WEIGH, cam, HIGH)
+        if not search:
+            return
+        self.cam = aimed(self.at(x), self.to, WEIGH, cam, HIGH)
         for _ in range(4):
-            pair, share, out, beyond, clear = self.outline(first)
-            p, ok = (first[pair] * share[..., None]).sum(1), clear > 0.5
+            pair, share, out, beyond, clear = self.outline(x)
+            p, ok = (x[pair] * share[..., None]).sum(1), clear > 0.5
             if ok.sum() < 20:
                 break
             goal = project(p, self.cam, HIGH)[0] + beyond[:, None] * out * [1, -1] / self.mm
-            self.cam = aimed(np.r_[self.at(first), p[ok]], np.r_[self.to, goal[ok]], np.r_[WEIGH, clear[ok] * 0.5 * WEIGH.sum() / clear[ok].sum()], self.cam, HIGH)
-        self.cam["metres_away"] = float(project(self.at(first), self.cam, HIGH)[1].mean())
+            self.cam = aimed(np.r_[self.at(x), p[ok]], np.r_[self.to, goal[ok]], np.r_[WEIGH, clear[ok] * 0.5 * WEIGH.sum() / clear[ok].sum()], self.cam, HIGH)
+        self.cam["metres_away"] = float(project(self.at(x), self.cam, HIGH)[1].mean())
 
     def at(self, p: np.ndarray) -> np.ndarray:
         return (p[self.tri] * self.share[..., None]).sum(1)
 
-    def misses(self, x: np.ndarray, cam: dict | None = None) -> np.ndarray:
+    def misses(self, x: np.ndarray) -> np.ndarray:
         """How far (mm) nose, lips and the corners of the eyes lie from where the picture has them."""
-        return np.linalg.norm(project(self.at(x), cam or self.cam, HIGH)[0] - self.to, axis=1) * self.mm
+        return np.linalg.norm(project(self.at(x), self.cam, HIGH)[0] - self.to, axis=1) * self.mm
 
     def outline(self, x: np.ndarray) -> tuple[np.ndarray, ...]:
         """The outline of cheeks, jaw and chin: pairs of points, its place between them, the way out (right, up), how many mm further out the picture has it, and how surely."""
@@ -282,8 +291,8 @@ class Front:
         return pair, np.stack([-turns[:, 1], turns[:, 0]], 1) / (turns[:, 0] - turns[:, 1])[:, None], out * [1, -1], beyond, clear
 
     def sideways(self, x: np.ndarray, d: np.ndarray) -> np.ndarray:
-        """How far every point of the sculpt goes to the right and up, mm (n, 2): nothing at ears and throat, and where hair grows. x: the head as it is now, d: how far that has gone sideways."""
-        first, skin = self.first, self.skin
+        """How far every point goes to the right and up, mm (n, 2): nothing at ears and throat, and where hair grows. x: the head as it is now, d: how far that has gone sideways."""
+        first, skin = self.x, self.skin
         on = lambda k: np.asarray(skin.groups[k]) > 0.5
         ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
         low, behind = first[on("chin_region"), 1].min(), first[on("nose_region"), 2].max() - first[:, 2]
@@ -305,72 +314,6 @@ class Front:
     def moved(self, d: np.ndarray) -> np.ndarray:
         """That way in metres, in the plane of the picture."""
         return d[:, :1] / 1000 * np.asarray(self.cam["right"], float) + d[:, 1:] / 1000 * np.asarray(self.cam["up"], float)
-
-
-def told(who: str, name: str, cam: dict, lamp: dict, x: np.ndarray) -> dict:
-    """One look at the page in the camera of the picture, and the points of the face in both."""
-    from .face_traced import Front, Shot
-
-    for _ in range(4):
-        page = Front(who, None, "targets", HIGH, name)
-        try:
-            page.page.evaluate("([n,c])=>{beside.book[n].camera=c}", [name, cam])
-            shot = Shot(page, name, {"camera": cam, "lamp": lamp})
-        finally:
-            page.close()
-        off = other_body(shot.at, x, cam, shot.mm)
-        if off < ANOTHER:
-            break
-        print(f"[onto_cast] the page still shows another body, {off:.2f} mm off; once more", flush=True)
-        time.sleep(5)
-    else:
-        raise SystemExit("[onto_cast] the page does not show the body that is in the workspace: publish it first (actor.py --publish)")
-    photo, ours = (np.rint(v).astype(np.uint8) for v in (shot.photo, shot.ours))
-    return {"photo": photo, "ours": ours, "hers": points(photo), "here": points(ours), "mm": shot.mm}
-
-
-def asked(x: np.ndarray, first: np.ndarray, skin, cam: dict, seen: dict) -> tuple[dict, list[tuple], dict]:
-    """The camera in which the face lies best on the picture, and what the picture then asks of the sculpt: rows for smoothest() with two ways, to the right and up, mm.
-
-    x: the points as the page shows them, first: as they were sculpted. What is asked is the whole way from there, so what an earlier round did is found anew and not added to."""
-    n, photo, mm = compute_vertex_normals(x, skin.tris), seen["photo"], seen["mm"]
-    hers, here = seen["hers"][:, :2], seen["here"][:, :2]
-    tri, share = under(x, n, skin.tris, cam, HIGH, here[FEATURES])
-    at = lambda p: (p[tri] * share[..., None]).sum(1)
-    off = lambda c: np.linalg.norm(project(at(x), c, HIGH)[0] - hers[FEATURES], axis=1) * mm
-    new = aimed(at(x), hers[FEATURES], WEIGH, cam, HIGH)
-    new["metres_away"] = float(project(at(x), new, HIGH)[1].mean())
-    focal = 0.5 * HIGH / np.tan(np.radians(new["fov_y_deg"]) / 2)
-    plane = lambda a, b, z: (a - b) * (z / focal)[:, None] * [1000, -1000]  # from b to a, mm to the right and up
-    uv, z = project(at(first), new, HIGH)
-    way = plane(hers[FEATURES], uv, z)
-    rows = [(tri, np.stack([share * (k == 0), share * (k == 1)], 2), way[:, k], WEIGH) for k in (0, 1)]
-    M = lined(here[:468], hers[:468], mm)
-    pair, place, out = rim(x, n, skin.quads, new, HIGH, here[list(JAW)] @ M[:, :2].T + M[:, 2], mm)
-    beyond, clear = ends(photo, place, out, mm)
-    clear = clear * np.where((beyond < 0) & (out[:, 1] < 0.55), 0.4, 1.0)  # skin outside of it is skin; hair inside of it may only lie over the cheek. None lies over the chin
-    turns = (n[pair] * (np.asarray(new["position"], float) - x[pair])).sum(2)
-    half = np.stack([-turns[:, 1], turns[:, 0]], 1) / (turns[:, 0] - turns[:, 1])[:, None]
-    out = out * [1, -1]
-    (now, z), (then, _) = (project((p[pair] * half[..., None]).sum(1), new, HIGH) for p in (x, first))
-    rows.append((pair, half[..., None] * out[:, None], beyond + (plane(now, then, z) * out).sum(1), EDGE * clear))
-    return new, rows, {"was": off(cam), "off": off(new), "way": way, "beyond": beyond, "clear": clear, "place": place}
-
-
-def sideways(first: np.ndarray, skin, cam: dict, rows: list[tuple]) -> np.ndarray:
-    """How far every point of the sculpt goes, metres, in the plane of the picture: nothing at ears and throat, and where hair grows."""
-    on = lambda k: np.asarray(skin.groups[k]) > 0.5
-    ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
-    low, behind = first[on("chin_region"), 1].min(), first[on("nose_region"), 2].max() - first[:, 2]
-    still = 5 * np.maximum.reduce([on("ears") * 1.0, ramp(low - first[:, 1], 0.035, 0.065), ramp(behind, 0.11, 0.15), ramp(first[:, 1] - first[on("forehead_region"), 1].max(), -0.01, 0.01)])
-    part = np.flatnonzero((first[:, 1] > low - 0.1) & (abs(first[:, 0] - first[on("nose_region"), 0].mean()) < 0.14))
-    back = np.full(len(first), -1)
-    back[part] = np.arange(len(part))
-    T = back[skin.tris]
-    rows = [tuple(v[(back[p] >= 0).all(1)] for v in (back[p], *more)) for p, *more in rows]
-    d = np.zeros((len(first), 2))
-    d[part] = smoothest(first[part] * 1000, T[(T >= 0).all(1)], rows, still[part], SPREAD, ways=2)
-    return d[:, :1] / 1000 * np.asarray(cam["right"], float) + d[:, 1:] / 1000 * np.asarray(cam["up"], float)
 
 
 def tied_again(who: str, home: Path, sha: str, moved: float) -> list[str]:
@@ -399,25 +342,43 @@ def as_baked(who: str) -> None:
         (folder / "toned.npy").unlink(missing_ok=True)
 
 
-def settle(who: str, rounds: int) -> int:
-    """Round after round until the face lies on the picture. Each time the body is published again, and her eyes are made again on it, since lids and brows follow the face."""
+def turned(a: dict, b: dict) -> float:
+    """By how many degrees one camera looks another way than the other."""
+    return float(np.degrees(max(np.linalg.norm(np.subtract(a[k], b[k])) for k in ("right", "up", "back"))))
+
+
+def solved(front: Front, side: dict | None) -> np.ndarray:
+    """The head as both views want it, metres."""
+    from .onto_side import deepened
+
+    first = front.x
+    d, h, way = front.sideways(first, np.zeros((len(first), 2))), np.zeros(len(first)), np.zeros_like(first)
+    for k in range(TURNS):
+        share, deep = 1 / max(1, k - 1), first + front.moved(d)
+        if side:
+            way, more = deepened(deep, front.skin, front.cam, side)
+            h = h + share * (more - h)
+            deep = deep + way * h[:, None] / 1000
+        d = d + share * (front.sideways(deep, d) - d)
+    return first + front.moved(d) + way * h[:, None] / 1000
+
+
+def settle(who: str) -> int:
+    """The new form, the body published with it, and her eyes made again on it, since lids and brows follow the face. Then the page is measured."""
     from .eyes_make import origin
     from .settle_face import WEB
 
     (ws, tag), name = origin(who), " ".join(w.capitalize() if i == 0 else w for i, w in enumerate(who.split("-")))
     as_baked(who)
     run = lambda module, *a: sub.run([sys.executable, "-W", "ignore", "-m", f"{__package__}.{module}", *map(str, a)]).returncode
-    for k in range(rounds):
-        if k and run("onto_cast", who, "--check") == 0:
-            return 0
-        if run("onto_cast", who) or run("actor", ws, "--tag", tag, "--publish", name):
-            raise SystemExit("[onto_cast] the face could not be laid onto the picture")
-        about = json.loads((WEB / "actors" / who / "actor.json").read_text())
-        moved = json.loads((ws / tag / "onto_cast.json").read_text())["scalp_mm"]
-        if moved > ROOTED:
-            print(f"[onto_cast] the scalp has moved by {moved} mm: her hair has to be laid again")
-        tied_again(who, WEB / "lab" / "hair" / who, about["sha256"], moved)
-        run("eyes_make", who)  # what it finds fault with it says, and settle_face.py goes on from there
+    if run("onto_cast", who) or run("actor", ws, "--tag", tag, "--publish", name):
+        raise SystemExit("[onto_cast] the face could not be laid onto the picture")
+    about = json.loads((WEB / "actors" / who / "actor.json").read_text())
+    moved = json.loads((ws / tag / "onto_cast.json").read_text())["scalp_mm"]
+    if moved > ROOTED:
+        print(f"[onto_cast] the scalp has moved by {moved} mm: her hair has to be laid again")
+    tied_again(who, WEB / "lab" / "hair" / who, about["sha256"], moved)
+    run("eyes_make", who)  # what it finds fault with it says, and settle_face.py goes on from there
     return run("onto_cast", who, "--check")
 
 
@@ -426,11 +387,10 @@ def main() -> int:
     ap.add_argument("character")
     ap.add_argument("--check", action="store_true", help="measure only")
     ap.add_argument("--look", type=Path, help="a folder for the two pictures as they were compared")
-    ap.add_argument("--settle", action="store_true", help="round after round until it lies on it, with body and eyes made again in between")
-    ap.add_argument("--rounds", type=int, default=3, help="of --settle, at most")
+    ap.add_argument("--settle", action="store_true", help="make body and eyes again on the new form as well, and measure it on the page")
     o = ap.parse_args()
     if o.settle:
-        return settle(o.character, o.rounds)
+        return settle(o.character)
     from . import onto_side
     from .detail import Fine
     from .eyes_make import PICTURES, origin, person
@@ -449,51 +409,50 @@ def main() -> int:
     kind, now, whole = now.dtype, now.astype(np.float64), whole.astype(np.float64)
     x, first = now[:many], whole[:many]
     cam, lamp = book[name]["camera"], book[name]["lamp"]
-    seen = told(who, name, cam, lamp, x)
-    front = Front(x, first, skin, cam, seen, corners(skin, PICTURES / person(who) / f"{name}.png", first, cam))
+    look = onto_side.picture_of(who)
+    photo = cv2.cvtColor(cv2.imread(str(look)), cv2.COLOR_BGR2RGB) if look else None
+    if not look:
+        print("[onto_cast] there is no side view of this person: how deep the face is comes from the sculpt alone", flush=True)
     tell, edge = lambda v, *q: np.percentile(v, q).round(2).tolist(), lambda f: np.abs(f[3][f[4] > 0.5])
+    say = lambda a, b, c: f"eyes, nose and lips {tell(a, 50, 90)}, outline from the front {tell(b, 50, 80)}, from the side {tell(c, 50, 90)}"
+    off = lambda q, front, side: (front.misses(q), edge(front.outline(q)), onto_side.misses(q, skin, front.cam, side) if side else np.zeros(1))
+    eyes = corners(skin, PICTURES / person(who) / f"{name}.png", first, cam)
+    for _ in range(1 if o.check else LOOKS):
+        seen = told(who, name, cam, lamp, x if o.check else first, sculpt=not o.check)
+        front = Front(x if o.check else first, skin, cam, seen, eyes, search=not o.check)
+        by, cam = turned(cam, front.cam), front.cam
+        if by < TURNED:
+            break
     if o.look:
         o.look.mkdir(parents=True, exist_ok=True)
         for k in ("photo", "ours"):
             cv2.imwrite(str(o.look / f"{k}.png"), seen[k][..., ::-1])
-
-    deep, side, d = first, None, front.sideways(first, np.zeros((many, 2)))
-    look = onto_side.picture_of(who)
-    if look:
-        photo = cv2.cvtColor(cv2.imread(str(look)), cv2.COLOR_BGR2RGB)
-        with onto_side.page(who, name, lamp, len(photo)) as draw:
-            side = onto_side.aim(x, first + front.moved(d), skin, photo, front.cam, draw, say=lambda v: print(v, flush=True))
-    else:
-        print("[onto_cast] there is no side view of this person: how deep the face is comes from the sculpt alone", flush=True)
-    before = front.misses(x), edge(front.outline(x)), onto_side.misses(x, skin, front.cam, side) if side else np.zeros(1)
-    say = lambda a, b, c: f"eyes, nose and lips {tell(a, 50, 90)}, outline from the front {tell(b, 50, 80)}, from the side {tell(c, 50, 90)}"
-    print(f"[onto_cast] off, mm, half of it and most of it: {say(*before)}", flush=True)
     if o.check:
+        side = onto_side.beside(x, skin, photo, book[look.stem]["camera"]) if look and look.stem in book else None
+        if look and not side:
+            raise SystemExit("[onto_cast] this face was never laid onto her side view")
+        before = off(x, front, side)
+        print(f"[onto_cast] off, mm, half of it and most of it: {say(*before)}", flush=True)
         said = (("features", tell(before[0], 90)[0], LIES), ("outline", tell(before[1], 80)[0], OUTLINE), ("outline from the side", tell(before[2], 90)[0], onto_side.LIES))
         bad = [f"{what} {v:.2f} mm off, allowed {most}" for what, v, most in said if v > most]
         print("GOOD" if not bad else "; ".join(bad))
         return int(bool(bad))
 
-    way, h = np.zeros_like(first), np.zeros(many)
-    for k in range(TURNS):
-        half = 0.5 if k else 0.0  # from the second time on half of the last answer is kept, or the two swing to and fro under the chin
-        base = first + front.moved(d)
-        if side:
-            way, more = onto_side.deepened(base, skin, front.cam, side)
-            h = half * h + (1 - half) * more
-        was, deep = deep, base + way * h[:, None] / 1000
-        change = 1000 * np.linalg.norm(deep - was, axis=1).max()
-        if change < STOPS:
-            break
-        d = half * d + (1 - half) * front.sideways(deep, d)
+    side = None
+    if look:
+        with onto_side.page(who, name, lamp, len(photo), sculpt=True) as draw:
+            side = onto_side.aim(first, skin, photo, front.cam, draw, say=lambda v: print(v, flush=True))
+    before = off(first, front, side)
+    print(f"[onto_cast] the sculpt is off, mm, half of it and most of it: {say(*before)}", flush=True)
+    deep = solved(front, side)
     size = 1000 * np.linalg.norm(deep - first, axis=1)
-    after = front.misses(deep), edge(front.outline(deep)), onto_side.misses(deep, skin, front.cam, side) if side else np.zeros(1)
-    print(f"[onto_cast] after {k + 1} turns ({change:.2f} mm in the last): {say(*after)}; the face goes {tell(size[size > 0.05], 50, 90, 99)} mm from the sculpt", flush=True)
+    after = off(deep, front, side)
+    print(f"[onto_cast] now: {say(*after)}; the face goes {tell(size[size > 0.05], 50, 90, 99)} mm from the sculpt", flush=True)
     full = whole + Fine(skin).P @ (deep - first)
     np.save(out / "form_rest.npy", full.astype(kind))
     on = lambda k: np.asarray(skin.groups[k]) > 0.5
     rooted = (now[:, 1] > x[on("forehead_region"), 1].max()) | ((now[:, 1] > np.median(x[on("ears"), 1])) & (now[:, 2] < x[on("nose_region"), 2].max() - 0.103))  # where hair grows
-    new = {**cam, **front.cam, "face_mm": tell(after[0], 50, 90)}
+    new = {**book[name]["camera"], **front.cam, "face_mm": tell(after[0], 50, 90)}
     said = {"picture": name, "camera": new, "off_mm": {k: tell(v, 50, 80, 90) for k, v in zip(("features", "outline", "side"), before)}, "left_mm": {k: tell(v, 50, 80, 90) for k, v in zip(("features", "outline", "side"), after)},
             "moved_mm": tell(size[size > 0.05], 50, 90, 99), "turned_deg": side and round(side["turned"], 1), "scalp_mm": round(float(1000 * np.linalg.norm(full - now, axis=1)[rooted].max()), 2)}
     (out / "onto_cast.json").write_text(json.dumps(said, indent=1))

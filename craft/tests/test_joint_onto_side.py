@@ -103,7 +103,7 @@ class Depth(unittest.TestCase):
 
         o.found = same
         try:
-            s = o.aim(sculpt.x, sculpt.x, sculpt, photo, FRONT, lambda c: {"ours": photo, "at": np.zeros((h, w, 2))}, say=lambda _: None)
+            s = o.aim(sculpt.x, sculpt, photo, FRONT, lambda c: {"ours": photo, "at": np.zeros((h, w, 2))}, say=lambda _: None)
         finally:
             o.found = found
         way, far = o.deepened(sculpt.x, sculpt, FRONT, s)
@@ -119,6 +119,8 @@ class Depth(unittest.TestCase):
             was, now = (np.percentile(o.misses(x, flat, FRONT, s), 90) for x in (flat.x, got))
             self.assertLess(now, 0.7)  # an egg of quads three millimetres long
             self.assertGreater(was, 2 * now)
+            kept = o.beside(got, flat, s["photo"] if left else s["photo"][:, ::-1], o.camera(s))  # what a check has: the camera as the page knows it
+            self.assertAlmostEqual(np.percentile(o.misses(got, flat, FRONT, kept), 90), now, delta=0.1)
             face = got[:, 1] > 1.55
             np.testing.assert_allclose(project(got, FRONT, 900)[0][face], project(flat.x, FRONT, 900)[0][face], atol=1e-6)
 

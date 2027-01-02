@@ -150,6 +150,12 @@ def ways(x: np.ndarray, n: np.ndarray, front: dict, mouth: float) -> np.ndarray:
 
     look = np.asarray(front["position"], float) - x
     look /= np.linalg.norm(look, axis=1, keepdims=True)
+    below = np.flatnonzero((x[:, 1] < mouth) & (x[:, 1] > mouth - 0.15))  # neighbours have to go the same way, or a few millimetres under the chin leave ripples on the throat
+    far, i = cKDTree(x[below]).query(x[below], k=min(80, len(below)), distance_upper_bound=0.016)
+    many = np.r_[n[below], np.zeros((1, 3))][i]
+    n = n.copy()
+    n[below] = (many * (np.exp(-((np.minimum(far, 1) / 0.008) ** 2)) * ((many * n[below][:, None]).sum(2) > 0.2))[..., None]).sum(1)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
     under = (ramp(-n[:, 1], 0.5, 0.85) * ramp(mouth - x[:, 1], 0.004, 0.016))[:, None]
     way = look * (1 - under) + n * under
     return way / np.linalg.norm(way, axis=1, keepdims=True)
@@ -196,7 +202,7 @@ def asked_by_outline(x: np.ndarray, skin, way: np.ndarray, front: dict, s: dict)
     throat = int(after[0]) if len(after) else len(line) - 1
     share = np.clip((place - chin) * STEP / 8, 0, 1)
     much = much * (1 - share) + gaussian_filter1d(np.where(met, under, 0), 2.0 / STEP, mode="nearest") * share
-    sure = np.where(place > chin, np.clip((throat - place) * STEP / 4, 0, 1) * np.maximum(1 - share, met), 1.0)
+    sure = np.where(place > chin, np.clip((throat - place) * STEP / 12, 0, 1) * np.maximum(1 - share, met), 1.0)
     # A millimetre along its way moves a point by so much across our outline.
     step = np.stack([way @ np.asarray(side["right"], float), -(way @ np.asarray(side["up"], float))], 1)
     does = (step[pairs] * out[at][:, None]).sum(2) * np.column_stack([1 - k, k])
@@ -285,23 +291,32 @@ def found(x: np.ndarray, skin, T: np.ndarray, page: dict, areas: tuple, cam: dic
     return uv + np.stack([pick(move[..., k]) for k in (0, 1)], 1), np.where(w > 0.4, w, 0)
 
 
-def aim(now: np.ndarray, base: np.ndarray, skin, photo: np.ndarray, front: dict, draw, say=print) -> dict:
-    """Where the side view was taken from, and what it shows of her. now: the points of the model as the page shows them, base: where the front view wants them, metres.
+def beside(x: np.ndarray, skin, photo: np.ndarray, cam: dict | None = None) -> dict:
+    """What a side view shows of a head. x: its points, metres; cam: where the view was taken from, as the page has it. Where she looks to the right, all is done as in a mirror: a camera whose right is its left."""
+    on = lambda k: np.asarray(skin.groups[k]) > 0.5
+    left, high, at = looks_left(photo), len(photo), x[skin.tris]
+    # How high the bare forehead ends, where the lower lip does (between the lips an outline runs back as it does under a chin), and the lowest place of the chin.
+    top, mouth, low = x[on("forehead_region"), 1].max() - 0.006, x[on("lower_lip"), 1].min() - 0.002, x[on("chin_region"), 1].min()
+    s = {"high": high, "top": top, "mouth": mouth, "low": low, "left": left, "T": skin.tris[((at[..., 1] > low - 0.15) & (abs(at[..., 0]) < 0.13)).all(1)]}
+    s["photo"] = photo if left else photo[:, ::-1]
+    s["shape"] = figure(s["photo"])
+    return seen_by(s, cam if left else {**cam, "right": (-np.array(cam["right"])).tolist()}) if cam else s
 
-    draw(camera) gives the page in that camera: {"ours", "at"}. Where she looks to the right in the picture, all is done as in a mirror: a camera whose right is its left."""
+
+def seen_by(s: dict, cam: dict) -> dict:
+    """The same from another camera: what a millimetre is, and her outline in steps of it."""
+    mm = size_of(cam, s["high"])
+    return {**s, "cam": cam, "mm": mm, "hers": before_her(s["shape"], STEP / mm), "turned": float(np.degrees(np.arctan2(cam["back"][0], cam["back"][2])))}
+
+
+def aim(x: np.ndarray, skin, photo: np.ndarray, front: dict, draw, say=print) -> dict:
+    """Where the side view was taken from, and what it shows of her. x: the points of the model as the page shows them, metres. draw(camera) gives the page in that camera: {"ours", "at"}."""
     from .onto_cast import aimed, project
 
-    on = lambda k: np.asarray(skin.groups[k]) > 0.5
-    left = looks_left(photo)
-    photo = photo if left else photo[:, ::-1]
-    high = len(photo)
-    # How high the bare forehead ends, where the lower lip does (between the lips an outline runs back as it does under a chin), and the lowest place of the chin.
-    top, mouth, low = base[on("forehead_region"), 1].max() - 0.006, base[on("lower_lip"), 1].min() - 0.002, base[on("chin_region"), 1].min()
-    at = base[skin.tris]
-    s = {"high": high, "top": top, "mouth": mouth, "low": low, "left": left, "T": skin.tris[((at[..., 1] > low - 0.15) & (abs(at[..., 0]) < 0.13)).all(1)]}
-    way = ways(base, compute_vertex_normals(base, skin.tris), front, mouth)
-    shape = figure(photo)
-    cam = first_camera(base * [1 if left else -1, 1, 1], s["T"], before_her(shape, max(1.0, high / 600)), photo.shape[:2], top, mouth)
+    s = beside(x, skin, photo)
+    left, high, photo = s["left"], s["high"], s["photo"]
+    way = ways(x, compute_vertex_normals(x, skin.tris), front, s["mouth"])
+    cam = first_camera(x * [1 if left else -1, 1, 1], s["T"], before_her(s["shape"], max(1.0, high / 600)), photo.shape[:2], s["top"], s["mouth"])
     if not left:
         cam |= {k: (np.array(cam[k]) * [-1, 1, 1]).tolist() for k in ("position", "right", "up", "back")}
 
@@ -309,22 +324,19 @@ def aim(now: np.ndarray, base: np.ndarray, skin, photo: np.ndarray, front: dict,
         page = draw(c if left else {**c, "right": (-np.array(c["right"])).tolist()})
         return {"photo": photo, **{k: v if left else v[:, ::-1] for k, v in page.items()}}
 
-    def seen(c: dict) -> dict:
-        return {**s, "cam": c, "mm": size_of(c, high), "hers": before_her(shape, STEP / size_of(c, high))}
-
     for _ in range(3):
-        to, sure = found(now, skin, s["T"], drawn(cam), FOUND, cam, high)
+        to, sure = found(x, skin, s["T"], drawn(cam), FOUND, cam, high)
         if (sure > 0).sum() < 60:
             raise SystemExit("[onto_side] page and side view do not have enough in common to be laid on each other")
         for _ in range(2):  # with what is found inside the face and its outline together, or forehead and chin lean
-            (pairs, _, _, _), a = asked_by_outline(base, skin, way, front, seen(cam))
+            (pairs, _, _, _), a = asked_by_outline(x, skin, way, front, seen_by(s, cam))
             q = a["at"] < a["chin"]
-            p, i = base[pairs[q]].mean(1), sure > 0
+            p, i = x[pairs[q]].mean(1), sure > 0
             goal = project(p, cam, high)[0] + (a["to"] - a["line"])[a["at"][q]]
-            cam = aimed(np.r_[base[i], p], np.r_[to[i], goal], np.r_[sure[i], np.full(len(p), sure[i].sum() / max(len(p), 1))], cam, high)
-            cam["metres_away"] = float(np.linalg.norm(np.asarray(cam["position"]) - base[i].mean(0) * [0, 1, 1]))
-    to, sure = found(now, skin, s["T"], drawn(cam), INSIDE, cam, high)
-    s = seen(cam) | {"to": to, "sure": sure, "turned": float(np.degrees(np.arctan2(cam["back"][0], cam["back"][2])))}
+            cam = aimed(np.r_[x[i], p], np.r_[to[i], goal], np.r_[sure[i], np.full(len(p), sure[i].sum() / max(len(p), 1))], cam, high)
+            cam["metres_away"] = float(np.linalg.norm(np.asarray(cam["position"]) - x[i].mean(0) * [0, 1, 1]))
+    to, sure = found(x, skin, s["T"], drawn(cam), INSIDE, cam, high)
+    s = seen_by(s, cam) | {"to": to, "sure": sure}
     say(f"[onto_side] the side view was taken from {s['turned']:.1f} degrees")
     return s
 
@@ -381,13 +393,13 @@ def picture_of(who: str) -> Path | None:
 
 
 @contextlib.contextmanager
-def page(who: str, name: str, lamp: dict, high: int):
-    """The page without hair, drawn beside her: the light of the picture `name` comes round with the camera, as on the sheet, where every view has the same lamps before it."""
+def page(who: str, name: str, lamp: dict, high: int, sculpt: bool = False):
+    """The page without hair, drawn beside her, as she is published or as she was sculpted: the light of the picture `name` comes round with the camera, as on the sheet, where every view has the same lamps before it."""
     from . import close_ups as C
     from .hair_sides import turned
 
     class Bare(C.Close):
-        extra = "&only=skin,eyes,clothing&fine=1"
+        extra = "&only=skin,eyes,clothing&fine=1" + ("&head=shaved" if sculpt else "")
 
     shown = Bare(who, None, "targets", high, name)
 
