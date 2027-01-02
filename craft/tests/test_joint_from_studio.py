@@ -129,11 +129,22 @@ class Sheets(unittest.TestCase):
             self.assertEqual(len(tries.read_text()), 1 if name == "skin" else 2)
 
     def test_every_step_that_needs_the_page_comes_last(self):
-        names = [s[0] for s in from_studio.steps(self.person(body=self.top))]
-        first = names.index(from_studio.ON_THE_PAGE[0])
-        self.assertTrue(all(names.index(n) >= first for n in from_studio.ON_THE_PAGE))
-        self.assertEqual(len(names), len(set(names)))
-        self.assertEqual([n for n in names if n in from_studio.ON_EACH_OTHER], list(from_studio.ON_EACH_OTHER))
+        for cast, without in ((False, {"onto", "again", "strands", "edge", "traced", "dyed"}), (True, {"loose", "lustre", "count"})):
+            with self.subTest(cast=cast):
+                if cast:
+                    (self.top / "her_head.png").write_bytes(b"")
+                names = [s[0] for s in from_studio.steps(self.person(body=self.top))]
+                there = [n for n in from_studio.ON_THE_PAGE if n not in without]
+                self.assertFalse(without & set(names), "with the picture she was cast with everything is read from that, without it nothing is")
+                self.assertTrue(all(names.index(n) >= names.index(there[0]) for n in there))
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual([n for n in names if n in from_studio.ON_EACH_OTHER], [n for n in from_studio.ON_EACH_OTHER if n not in without])
+
+    def test_a_step_that_changes_what_an_earlier_one_read_says_so(self):
+        (self.top / "her_head.png").write_bytes(b"")
+        made = {s[0]: s for s in from_studio.steps(self.person(body=self.top))}
+        body = next(f for f in made["actor"][3])
+        self.assertIn(body, made["onto"][3], "or eyes and hair would be made from the start the next time")
 
 
 class Age(unittest.TestCase):

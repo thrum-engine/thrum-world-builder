@@ -10,6 +10,9 @@ workspace/joint/<who>-new/, the pictures of the clothed or cropped views under w
 
 The last steps look at the character on the page and so need it: npm --prefix world-builder/craft run dev -- --port 5173 --strictPort. The whole takes about an hour and a half on a Mac.
 
+Everything is measured against one picture, the one she was cast with. The sheets were drawn from it, and each drawing moved something a little: so the sculpt they give is laid onto that picture first
+(onto), and from then on face, eyes, skin and hair are read from it in its own camera, pixel by pixel, and every step says how far the page still is from it.
+
 Bare pictures are only ever read by programs here. What is cut out for others to use comes from the dressed copy of sheet 1 (as long as there is none, from sheet 1 with flat grey clothing
 over it), from heads, or from sheets on which she is clothed.
 """
@@ -237,7 +240,8 @@ def steps(p: Person) -> list[tuple]:
     # The picture somebody was cast with is what the face is measured by, and the colours of skin, eyes and hair: each time a head was drawn again from it, it came out a little different.
     hers = [p.pictures / f"{p.new}_cast.png"] if (s.get("hair", body) / "her_head.png").is_file() or (p.pictures / f"{p.new}_cast.png").is_file() else []
     photos = [p.pictures / f"{p.new}_neutral.png", *hers, *haired]
-    return [
+    light = m("portrait", p.ws, "--tag", p.tag, "--id", p.id, "--light", "Photograph", "--bald", photos[0].stem, *photos)
+    made = [
         ("views", "cuts sheet 1 up for the sculpt", [body / "body.png", body / "order_body.json", body / "maps/body"], [p.ws / "cameras.json"], lay_out, 4),
         ("sculpt", "her shape, about 15 minutes", [p.ws / "cameras.json", p.ws / "maps", p.ws / "views"], [v / "detail_rest.npy", v / "surface.npz"], m("run", p.ws, "--tag", p.tag), 8),
         ("pictures", "cuts out the pictures that her face and hair are measured in", [s.get("skin", body) / "head_front.png", s.get("hair", body) / "hair.png", s.get("hair", body) / "her_head.png"], [p.pictures / "who.json"], measured_in, 4),
@@ -249,26 +253,35 @@ def steps(p: Person) -> list[tuple]:
         ("hair", "the hair of her head", [glb, p.pictures / "head"], [groom / "hair.json"], m("hair", p.id), 6),
         ("locks", "every lock laid as in the pictures", [groom / "hair.bin"], [groom / "hair.bin"], m("hair_lay", p.id), 5),
         ("loose", "single hairs that fly round the outline", [groom / "hair.bin", p.pictures / "head"], [groom.with_name(f"{p.id}-stray") / "stray.json"], m("hair_stray", p.id), 5),
-        ("light", "camera and light of her pictures", [glb, colour, *photos], [targets], m("portrait", p.ws, "--tag", p.tag, "--id", p.id, "--light", "Photograph", "--bald", photos[0].stem, *photos), 6),
+        ("light", "camera and light of her pictures", [glb, colour, *photos], [targets], light, 6),
+        ("onto", "her face laid onto the picture she was cast with", [v / "form.json", *hers], [v / "onto_cast.json", v / "form_rest.npy", glb, PAGE / "lab/eyes" / p.id / "lids.json", PAGE / "lab/hair" / p.id / "face.json"], m("onto_cast", p.id, "--settle"), 8),
+        ("again", "camera and light of her pictures, now that her face lies where it belongs", [glb, colour, *photos], [targets], light, 6),
         ("waves", "the waves and folds of her hair, as the portraits show them", [glb, laid / "rest.bin", *haired], [groom / "hair.bin"], m("hair_form", p.id, *haired), 7),
+        ("strands", "her own hair, followed strand by strand in that picture", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_traced", p.id), 5),
         ("lamps", "the light once more, found with the page itself", [glb, colour, groom / "hair.bin", *photos], [targets], m("skin_light_page", p.id, "--names", ",".join(f.stem for f in photos), "--apply"), 5),
+        ("open", "her eyes as far open as in the picture she was cast with", [glb, colour, *photos], [v / "lids_open.json"], m("lids_open", p.id), 6),
         ("heads", "camera and light of the large pictures of her head", [glb, colour, *heads], [close],
          m("portrait", p.ws, "--tag", p.tag, "--id", p.id, "--light", "Photograph", "--book", "close_ups.json", "--height", 2200, "--sheet", body, "--bald", names, *heads), 6),
         ("tents", "their light once more, found with the page itself", [glb, colour, *heads], [close], m("skin_light_page", p.id, "--book", "close_ups", "--names", names, "--apply"), 5),
         ("white", "what all lamps have in common goes into her skin", [glb, colour, *photos, *heads], [skin / "skin.json"], m("white", p.id, "--noted"), 1),
         ("shine", "how strongly her skin shines, place by place", [glb, colour, *photos], [skin / "skin.json", skin / "face.webp"], m("skin_shine", p.id), 5),
         ("down", "the fine pale hair of her skin", [glb, *heads], [groom / "down.json"], m("down", p.ws, "--tag", p.tag, "--id", p.id, "--book", "close_ups", "--rounds", 2), 5),
+        ("edge", "how much that hair lights up the edge of her cheeks in the picture she was cast with", [glb, colour, *hers], [skin / "skin.json"], m("skin_down", p.id), 6),
         ("tone", "her skin colour place by place, and how strongly pores show, measured on the page", [glb, colour, *photos, *heads], [skin / "skin.json", skin / "pigment.webp"], m("skin_meter", p.id), 6),
         ("mirror", "the lamp that her eyes mirror", [PAGE / "lab/eyes" / p.id / "lids.bin", *photos], [targets], m("eye_mirror", p.id, *photos), 2),
         ("colours", "eyes, brows, lids and hair as in the pictures", [colour, PAGE / "lab/eyes" / p.id / "lids.bin", groom / "hair.bin", *photos],
          [PAGE / "lab/eyes" / p.id / "iris.json"], m("settle_face", p.id, "--lids"), 5),
         ("lustre", "how her hair shines", [colour, groom / "hair.bin", *photos], [groom / "hair.json"], m("hair_shine", p.id, *haired, "--rounds", 3), 5),
         ("count", "as many loose hairs as in the pictures", [groom / "hair.bin", *photos], [groom.with_name(f"{p.id}-stray") / "stray.json"], m("hair_stray", p.id, "--beside"), 5),
+        ("traced", "freckles, fine lines and brows where that picture has them", [glb, colour, *hers], [skin / "face.webp", PAGE / "lab/eyes" / p.id / "brows.png"], m("face_traced", p.id), 5),
+        ("dyed", "the colour of every strand, in the light as it is now", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_traced", p.id), 5),
     ]
+    # Hair that is her own needs no loose hairs made up for it, and no shine: both are in the picture. Without that picture there is nothing to lay a face onto.
+    return [s for s in made if s[0] not in (("loose", "lustre", "count") if hers else ("onto", "again", "strands", "edge", "traced", "dyed"))]
 
 
-ON_THE_PAGE = ("locks", "light", "waves", "lamps", "heads", "tents", "white", "shine", "down", "tone", "mirror", "colours", "lustre", "count")
-ON_EACH_OTHER = ("light", "waves", "lamps", "heads", "tents", "white", "shine", "down", "tone", "mirror", "colours", "lustre", "count")  # each works on what the one before it left in the same files: when one is made, those after it are made too
+ON_THE_PAGE = ("locks", "light", "onto", "again", "waves", "strands", "lamps", "open", "heads", "tents", "white", "shine", "down", "edge", "tone", "mirror", "colours", "lustre", "count", "traced", "dyed")
+ON_EACH_OTHER = ON_THE_PAGE[1:]  # each works on what the one before it left in the same files: when one is made, those after it are made too
 
 
 def page_up() -> bool:

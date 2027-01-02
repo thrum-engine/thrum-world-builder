@@ -59,6 +59,7 @@ def face_points(rgb: np.ndarray, skin) -> tuple[np.ndarray, np.ndarray, np.ndarr
 def pupils(rgb: np.ndarray) -> list | None:
     """Where the picture shows the middle of each pupil, the person's right eye first, in shares of its width and height; None without a face. So the character can
     look where the person looks and not into the lens, which nobody does in a picture from the side."""
+    from .eyelids import both_pupils
     from .skin import _faces
 
     mp, finder = _faces()
@@ -75,17 +76,15 @@ def pupils(rgb: np.ndarray) -> list | None:
     c, half = (p.min(0) + p.max(0)) / 2, 0.62 * np.ptp(p, axis=0).max()  # once more, closer
     x0, y0, x1, y1 = (int(v) for v in (max(0, c[0] - half), max(0, c[1] - half), min(rgb.shape[1], c[0] + half), min(rgb.shape[0], c[1] + half)))
     q = find(rgb[y0:y1, x0:x1])
-    p, out = p if q is None else q + [x0, y0], []
-    for k in (468, 473):  # the finder knows the iris to a millimetre; the pupil itself is the darkest spot in it
+    p, out, irises = p if q is None else q + [x0, y0], [], []
+    for k in (468, 473):  # the finder knows the iris to a millimetre
         r = float(np.linalg.norm(p[k + 1 : k + 5] - p[k], axis=1).mean())
         a, (cx, cy) = int(np.ceil(r)), np.rint(p[k]).astype(int)
         if min(cx, cy) < a or cx + a >= rgb.shape[1] or cy + a >= rgb.shape[0] or r < 3:
             return None
-        g = cv2.cvtColor(rgb[cy - a : cy + a + 1, cx - a : cx + a + 1], cv2.COLOR_RGB2GRAY).astype(np.float64)
-        near = np.hypot(*np.mgrid[-a : a + 1, -a : a + 1]) < 0.75 * r
-        dark = cv2.morphologyEx((near & (g < np.quantile(g[near], 0.16))).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-        n, _, size, middle = cv2.connectedComponentsWithStats(dark)
-        at = middle[1 + size[1:, 4].argmax()] - a + [cx, cy] if n > 1 else p[k]
+        irises.append((*(p[k] - 0.5), r))
+    for iris, (hole, sure) in zip(irises, both_pupils(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), irises)):
+        at = hole[:2] if sure > 0.3 else np.array(iris[:2])
         out.append([round(float(at[0] + 0.5) / rgb.shape[1], 5), round(float(at[1] + 0.5) / rgb.shape[0], 5)])
     return out
 
@@ -410,6 +409,10 @@ def main() -> None:
     where = out.parent / o.book
     book = json.loads(where.read_text()) if where.is_file() else {}
     known = of_the_sheet(o.ws, o.tag, o.sheet, skin, x) if o.sheet else {}
+    laid = o.ws / o.tag / "onto_cast.json"
+    if laid.is_file():  # the face was laid onto this picture, in this camera: another one would move it off again
+        told = json.loads(laid.read_text())
+        known[told["picture"]] = dict(told["camera"])
     again = []  # pictures in which the person wears a grey shirt: they are read twice, see skin_light.light_of
     for path in o.pictures:
         head = of_picture(path.stem)
