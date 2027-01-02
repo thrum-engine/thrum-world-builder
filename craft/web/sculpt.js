@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodyView, frameSculpt } from './studio/sculpt-frame.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -117,8 +118,6 @@ const controls = new OrbitControls(activeCamera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.1;
 controls.enableZoom = false; // Handled directly by our Mac trackpad pinch & wheel gesture controller
-controls.minDistance = 0.08;
-controls.maxDistance = 12.0;
 
 // Sculptural studio lighting calibrated to match Blender Cycles clay renders (with real soft self-shadows)
 const hemiLight = new THREE.HemisphereLight(0xdce6f0, 0x1e242c, 0.40);
@@ -1045,7 +1044,7 @@ function apply3DCameraFromShared({ snapOrientation = false } = {}) {
       controls.object = activeCamera;
     }
 
-    const { glAspect, viewW, viewH } = getGlViewWorldSize(state.zoom);
+    const { viewW, viewH } = getGlViewWorldSize(state.zoom);
     const target3D = spec.baseTarget.clone()
       .addScaledVector(spec.right, state.panU * spec.refWorldW)
       .addScaledVector(spec.up, state.panV * spec.refWorldH);
@@ -1064,24 +1063,7 @@ function apply3DCameraFromShared({ snapOrientation = false } = {}) {
     }
 
     if (snapOrientation) activeCamera.up.fromArray(spec.portraitUp || [0, 1, 0]);
-    controls.target.copy(target3D);
-    activeCamera.position.copy(target3D).addScaledVector(dir, spec.dist);
-
-    if (activeCamera.isOrthographicCamera) {
-      activeCamera.left = -viewW * 0.5;
-      activeCamera.right = viewW * 0.5;
-      activeCamera.top = viewH * 0.5;
-      activeCamera.bottom = -viewH * 0.5;
-      activeCamera.zoom = 1.0;
-      activeCamera.updateProjectionMatrix();
-    } else {
-      const vfovDeg = THREE.MathUtils.radToDeg(2 * Math.atan((viewH * 0.5) / Math.max(0.1, spec.dist)));
-      activeCamera.fov = THREE.MathUtils.clamp(vfovDeg, 2.5, 72);
-      activeCamera.aspect = glAspect;
-      activeCamera.updateProjectionMatrix();
-    }
-
-    controls.update();
+    frameSculpt(controls, target3D, dir, spec.dist, viewW, viewH);
 
     const span = spec.dist < 1.5 ? 0.22 : 0.60;
     depthUniforms.uNear.value = Math.max(0.05, spec.dist - span);
@@ -1117,6 +1099,11 @@ function snapCameraToCurrentView({ resetZoom = false } = {}) {
 }
 
 function focusBodyRegion(regionKey) {
+  // A portrait cannot be panned far enough to show the knees or feet.
+  if (regionKey !== 'head') {
+    const idx = bodyView(state.manifest, state.viewIdx);
+    if (idx !== state.viewIdx) selectView(idx);
+  }
   if (regionKey === 'full') {
     resetViewFraming({ snapOrientation: true });
     return;
@@ -1202,6 +1189,11 @@ function updateReferencePane() {
   }
 
   const relUrl = ch[state.refChannel];
+  const modelOnly = Boolean(state.manifest.actor && !relUrl);
+  els.refViewport.closest('.ref-pane').hidden = modelOnly;
+  els.glContainer.closest('.gl-pane').style.gridColumn = modelOnly ? 'span 2' : '';
+  els.syncToggle.closest('label').hidden = modelOnly;
+  els.refChannelTabs.hidden = Boolean(state.manifest.actor);
   if (relUrl) {
     els.refImage.src = `${BASE_URL}/${state.subjectId}/${relUrl}`;
     els.refImage.hidden = false;
