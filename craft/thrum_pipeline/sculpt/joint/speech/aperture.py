@@ -37,7 +37,7 @@ MEASURED = (COLUMNS, WITH_CONTACT, WITH_BORDER, WITH_RAYS)
 # with the original measurements. Older and uncalibrated takes still play.
 WITH_MOTION = WITH_RAYS + 5 + COUNT + 2 * BORDER
 WIDTHS = MEASURED + (WITH_MOTION,)
-VERSION = 8
+VERSION = 9
 
 
 @lru_cache(maxsize=1)
@@ -359,7 +359,7 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
             raise ValueError("A calibrated multiview performance is required for lip landmarks")
         strips_rgb = [] if clearance is not None else None
         observed = lip_pixels.load(markers, len(gap), track["size"], fps)
-        changes, edges = [], []
+        changes, edges, ceiling = [], [], []
 
         def sample(i, image):
             if tuple(image.shape[:2]) != tuple(track["size"]):
@@ -372,6 +372,7 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
                     heights.append(height)
             mid = points[i, :, CENTRE].mean(0)
             edges.append(cutting_edges(image, parts[i], boxes[i], mid, mm[i]))
+            ceiling.append(lip_pixels.enamel_ceiling(image, points[i], mm[i], gap[i], centre[i], marks[i,1:]))
             changes.append(lip_pixels.observe(image, points[i], mm[i], observed[i], gap[i], centre[i]))
 
     tips = corners(clip, points, mm, marks, fps, strips=strips, boundary=sample)
@@ -379,7 +380,7 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
     if sample is not None:
         if clearance is not None:
             clearance.extend(lingual.clearance(heights, strips_rgb))
-        gap, line, middle = lip_pixels.adjust(gap, line, middle, changes, sigma)
+        gap, line, middle = lip_pixels.adjust(gap, line, middle, changes, sigma, ceiling=ceiling)
     if strips is not None:
         # The wet edge and the enamel colour both observe the same mixed
         # pixels. The colour strip spans the original label, so it bounds
@@ -531,7 +532,7 @@ def tracking(clip: Path, *, folder: Path = KEEP):
     if any(f.is_file() and f.stat().st_mtime_ns > target.stat().st_mtime_ns for f in (clip, clean, parts)):
         return None, None, None, None
     with np.load(target) as f:
-        if int(f["version"]) not in (1, 2, 4, 5, 6, 7, VERSION):
+        if int(f["version"]) not in (1, 2, 4, 5, 6, 7, 8, VERSION):
             return None, None, None, None
         values = f["values"]
         tongue = f.get("tongue")

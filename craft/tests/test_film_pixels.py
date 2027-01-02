@@ -108,5 +108,47 @@ class Adjustment(unittest.TestCase):
             edge.adjust(gap, np.zeros_like(gap), marks, moves, .51)
 
 
+class EnamelBoundary(unittest.TestCase):
+    def fixture(self):
+        image, _, points = setup_frame()
+        labels = np.tile([-7., 7., -2., 2., 5., 5.], (33, 1))
+        return image, points, labels
+
+    def test_dark_enamel_bounds_the_upper_roll_on_its_own_rays(self):
+        image, points, marks = self.fixture()
+        image[35:40, 45:76] = [97, 103, 113]
+        limit = edge.enamel_ceiling(image, points, 1., np.full(33, 14.), np.zeros(33), marks)
+        self.assertTrue(.1 < limit[0, 16] < 1.2)
+        self.assertTrue(np.isinf(limit[1]).all())
+        self.assertTrue(np.isinf(limit[0, :7]).all())
+
+    def test_no_constraint_for_unresolved_or_obscured_enamel(self):
+        image, points, marks = self.fixture()
+        image[34:40] = [118, 135, 141]
+        marks[2, 2:4] = np.nan
+        marks[4, 4] = .25
+        points[:, 0, 0] = -20.
+        with np.errstate(all="raise"):
+            limit = edge.enamel_ceiling(image, points, 1., np.full(33, 14.), np.zeros(33), marks)
+        self.assertTrue(np.isinf(limit[0, [0, 2, 4]]).all())
+        self.assertEqual(limit[0, 16], 0.)
+        self.assertTrue(np.isinf(limit[1]).all())
+
+    def test_adjacent_frames_cannot_cover_a_measured_cutting_edge(self):
+        gap = np.full((5, 33), 12.)
+        marks = np.tile([-6., 6., -1., 2., 5., 4.], (5, 1))
+        moves = np.ones((5, 2, 33))*2.
+        limit = np.full_like(moves, np.inf)
+        limit[2, 0, 16] = .2
+        g, line, middle = edge.adjust(gap, np.zeros_like(gap), marks, moves, .57, ceiling=limit)
+        self.assertAlmostEqual(g[2, 16], 9.8)
+        self.assertAlmostEqual(line[2, 16], -.9)
+        np.testing.assert_allclose(middle[2], [-5.8, 4., -1., 2., 4.8, 2.])
+        np.testing.assert_array_equal(moves, 2.)
+        for bad in (limit[:, :1], np.full_like(moves, -.1), np.full_like(moves, np.nan)):
+            with self.assertRaises(ValueError):
+                edge.adjust(gap, np.zeros_like(gap), marks, moves, .57, ceiling=bad)
+
+
 if __name__ == "__main__":
     unittest.main()

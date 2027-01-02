@@ -94,13 +94,77 @@ def observe(image, points, px, marks, gap, centre):
     return change/px
 
 
-def adjust(gap, centre, middle, changes, sigma):
+
+def enamel_ceiling(image, points, px, gap, centre, labels):
+    """How far the visible rim can roll inward without covering enamel.
+
+    A landmark may sit in the mouth interior, beyond the cutting edge.
+    For each labelled crown compare the chromaticity towards the inside
+    of this tooth with that of the lip on the very same image ray. Count
+    fractional tissue out to the first enamel. A dark, unresolvable strip
+    supplies no constraint.
+    """
+    n = len(gap)
+    x = np.linspace(*points[:, [0, -1], 0].mean(0), n)
+    mid = points[:, n//2, 1].mean()+px*centre
+    sides = np.array([[1.], [-1.]])
+    origin = mid-.5*sides*gap*px
+    tip = points[:, n//2, 1].mean()+px*labels[:, 2:4].T
+    span = np.maximum(0., np.minimum(px*gap, (tip-origin)*sides))
+    span = np.minimum(np.nan_to_num(span), px*labels[:, 4:6].T)
+    valid = np.isfinite(span) & (span >= 2.)
+    span = np.where(valid, np.minimum(4.*px, span), 0.)
+    # Do not let the next dark boundary or the opposite incisor provide
+    # either colour sample. Keep the two sides of each incisor separate.
+    steps = (np.arange(20)+.5)/20
+    tissue = np.linspace(-2.5*px, -px, 7)[:, None, None]+np.zeros_like(span)
+    offset = np.concatenate((tissue, steps[:, None, None]*np.maximum(0., span-.5)))
+    rows = origin+sides*offset
+    cols = x+np.array([-.65, 0., .65])[:, None, None, None]*px
+    xx, yy = np.broadcast_arrays(cols, rows)
+    h, w = image.shape[:2]
+    valid &= ((xx.min((0, 1)) >= 0.) & (xx.max((0, 1)) <= w-1) &
+              (rows.min(0) >= 0.) & (rows.max(0) <= h-1))
+    if not valid.any():
+        return np.full_like(span, np.inf)
+    xx, yy = np.where(valid, xx, xx[..., valid].min()), np.where(valid, yy, yy[..., valid].min())
+    tx, ty = int(xx.min()), int(yy.min())
+    region = image[ty:int(yy.max())+2, tx:int(xx.max())+2].astype("f")
+    colours = cv2.remap(region, (xx-tx).astype("f").reshape(-1,n),
+                        (yy-ty).astype("f").reshape(-1,n), cv2.INTER_LINEAR)
+    rgb = np.median(colours.reshape(*xx.shape, 3), 0)[...,::-1]
+    chroma = rgb[..., 1:] / np.maximum(1., rgb[..., :1])
+    lip = np.median(chroma[:7],0)
+    strip = chroma[7:]
+    tooth = np.median(strip[-8:],0)
+    delta = tooth-lip
+
+    def variance(q, base):
+        return np.median(np.sum((q-base)**2, -1), 0)
+
+    noise = np.maximum(variance(chroma[:7], lip), variance(strip[-8:], tooth))
+    power = np.sum(delta**2,axis=-1)
+    valid &= (delta.min(-1)>0.) & (power>9.*noise) & (power>1.e-6)
+    fraction = np.sum((strip-lip)*delta,-1)/np.maximum(power,1.e-6)
+    fraction = np.maximum.accumulate(np.clip(fraction,0.,1.),axis=0)
+    length = (1.-fraction.mean(0))*np.maximum(0.,span-.5)
+    return np.where(valid, length/px, np.inf)
+
+
+def adjust(gap, centre, middle, changes, sigma, *, ceiling=None):
     """Narrow the hole without crossing a seal or moving either cutting edge."""
     changes = np.asarray(changes)
     if (changes.shape != (len(gap), 2, gap.shape[1]) or np.any(changes < 0.)
             or not np.isfinite(changes).all()):
         raise ValueError("Missing or invalid lip strip")
+    if ceiling is not None:
+        ceiling = np.asarray(ceiling)
+        if ceiling.shape != changes.shape or not np.all(ceiling >= 0.):
+            raise ValueError("Invalid visible enamel limits")
+        changes = np.minimum(changes, ceiling)
     delta = gaussian_filter1d(changes, sigma, axis=0, mode="nearest")
+    if ceiling is not None:
+        delta = np.minimum(delta, ceiling)
     delta *= np.minimum(1., gap / np.maximum(delta.sum(1), 1e-12))[:, None]
     opening = np.maximum(0., gap-delta.sum(1))
     line = centre + .5*(delta[:, 0]-delta[:, 1])
