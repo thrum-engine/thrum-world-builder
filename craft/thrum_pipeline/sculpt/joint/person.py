@@ -610,18 +610,28 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
             lines = replace(lines, after=(*lines.after, "speech folds"), reads=(*lines.reads, spoken))
             idx += 1
         steps[idx] = lines
-    from .mocap import verify
+    from .mocap import library, verify
     motion = original["motion"]
+    # Both mocap.fit look and fit bypass the browser calibration when
+    # every take has an archived track. Keep tracking the actual films,
+    # tracks, cameras, pose solver, seat and fitted body in either case.
+    calibration = ("web/lab/motion/tools/film.mjs", "web/lab/motion/tools/look.mjs",
+                   "web/lab/motion/tools/viewer.mjs", "web/lab/motion/known.js", "web/lab/motion/known.html")
+    checks = tuple(source + "mocap/" + tool + ".py" for tool in ("verify", "receipt", "comparison", "check", "showcase"))
+    recordings = ROOT / "workspace/studies/motion"
+    if (recordings / w["performer"] / "takes.json").is_file():
+        _, films = library.recordings(recordings, w["id"], w["performer"])
+        if films and all("track_sha256" in row for row in films.values()):
+            checks += calibration
     # The seat uses the fitted tissue height. A grip poses the fingers
     # with the same solver, vertex supports and corrective shapes as the page.
     steps += [
         replace(motion, after=("rig", "flesh") + (("expressions",) if sheets is not None else ()),
-                checks_only=tuple(source + "mocap/" + tool + ".py" for tool in ("verify", "receipt", "comparison", "check", "showcase")),
+                checks_only=checks,
                 incomplete=lambda v: verify.incomplete(ROOT, v["id"], v["performer"]),
                 reads=(*motion.reads, "{L}/softbody/{id}/flesh.json", "{L}/softbody/{id}/flesh.bin",
                        "{L}/softbody/body.json", "{L}/softbody/body.bin", "web/lab/softbody/flesh.rs",
-                       *("web/lab/motion/tools/" + f + ".mjs" for f in ("film", "look", "seat", "viewer")),
-                       "web/lab/motion/known.js", "web/lab/motion/known.html")),
+                       "web/lab/motion/tools/seat.mjs", *calibration)),
         Step("clothing", ("flesh", "motion"), (*BODY, "{L}/softbody/{id}/flesh.bin",
              "{L}/motion/{id}/clips.json", source + "clothing/*.py"),
              tuple("{L}/clothing/{id}/" + f for f in ("wardrobe.json", "base.bin", "base.json", "sport.bin", "sport.json")),

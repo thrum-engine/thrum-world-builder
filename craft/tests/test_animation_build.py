@@ -277,6 +277,33 @@ class Continuation(unittest.TestCase):
         book.reading.return_value[folder+"stereo.py"] = "2"
         self.assertEqual(person.stale(step, self.w, book), "changed: "+folder+"stereo.py")
 
+    def test_only_a_complete_frozen_library_is_independent_of_camera_capture(self):
+        from dataclasses import replace
+        from unittest.mock import Mock, patch
+
+        with tempfile.TemporaryDirectory() as name, patch.object(person, "ROOT", Path(name)):
+            home = Path(name)/"workspace/studies/motion/actor"
+            home.mkdir(parents=True)
+            take = dict(film="turn", kind="act", track_sha256="b"*64)
+            for ext in (".mp4", ".json", ".performance.npz"):
+                (home/("turn"+ext)).touch()
+            def step():
+                (home/"takes.json").write_text(json.dumps({"format":"multiview-1", "clips":{"Turn":take}}))
+                motion = next(s for s in person.animation_steps(self.w, None) if s.name == "motion")
+                return replace(motion, makes=(), incomplete=lambda w:"")
+
+            driver = "web/lab/motion/tools/look.mjs"
+            frozen = step()
+            book = Mock(done={"motion":dict(ok=True, read={})})
+            book.reading.return_value = {driver:"changed"}
+            self.assertEqual(person.stale(frozen, self.w, book), "")
+            del take["track_sha256"]
+            self.assertIn(driver, person.stale(step(), self.w, book))
+            for path in ("web/lab/motion/tools/seat.mjs", "workspace/studies/motion/actor/turn.performance.npz",
+                         "workspace/studies/motion/actor/turn.json", "web/lab/softbody/flesh.rs"):
+                book.reading.return_value = {path:"changed"}
+                self.assertIn(path, person.stale(frozen, self.w, book))
+
     def test_build_binds_motion_to_the_new_body(self):
         by = {s.name: s for s in self.plan}
         commands = [c.format(**self.w) for s in self.plan for c in s.run]
