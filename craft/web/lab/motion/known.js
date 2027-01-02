@@ -1,3 +1,4 @@
+import {selectAnimation} from '../animation.js'
 // A film whose movement is known to the last degree: our own body, dressed in the colours of the real films, in front of the same camera.
 // The motion study's solver reads it like any other film; tools/known.py then compares. Opened by tools/known.mjs, which hands over the movement.
 import {requireActor} from '../cast.js'
@@ -26,7 +27,8 @@ float line(vec2 p,float w){vec2 d=abs(fract(p+.5)-.5),a=fwidth(p);vec2 l=1.-smoo
 }
 scene.add(ground)
 
-const gltf=await new GLTFLoader().loadAsync(`/actors/${id}/character.glb`)
+const selected=await selectAnimation(id,location.hostname)
+const gltf=await new GLTFLoader().loadAsync(`${selected?.root??''}/actors/${id}/character.glb`)
 const root=gltf.scene;scene.add(root)
 const body=root.getObjectByName('Body'),bones=Object.fromEntries(body.skeleton.bones.map(b=>[b.name,b]))
 root.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=true;if(/Cornea|Tears/.test(o.name))o.visible=false}})

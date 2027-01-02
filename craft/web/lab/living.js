@@ -8,7 +8,8 @@ import {Passes,unpack} from './living/passes.js'
 import {MARKS,light,show} from './living/shader.js'
 import {lines} from './lines.js'
 
-const HOME='/lab/living/',FORM=5,OWN=6 // forms of the shared file and of a person's own, as living.py numbers them
+import {animationRoot} from './animation.js'
+const FORM=5,OWN=6 // forms of the shared file and of a person's own, as living.py numbers them
 const PLAIN={gain:.1,tint:[.79,1.05,1.15],tint_low:[.95,1.01,1.03]} // for a face without expression pictures: what the pictures of others say
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 // Seconds a state takes to come and to go. A blush shows within seconds and is full after about fifteen (Shearn 1990); fear drains a face at once.
@@ -27,7 +28,7 @@ async function get(url,kind,need=true){
 }
 // What this person's own pictures say, if somebody has measured them (`living.py person`): the lines of their face, what squeeze brings them up, and how a fold is
 // coloured.
-async function person(id){
+async function person(id,HOME){
   const head=await get(`${HOME}${id}/own.json`,'json',false)
   if(!head)return null
   if(head.form!==OWN){console.warn(`living skin: ${id}'s own lines are of an older kind. Measure them again: living.py person ${id}`);return null}
@@ -39,7 +40,8 @@ async function person(id){
 
 export async function attach(stage){
   const {T,renderer,body,skeleton,id}=stage,G=body.geometry.attributes
-  const [head,bin,own]=await Promise.all([get(HOME+'shared.json','json'),get(HOME+'shared.bin','arrayBuffer'),person(id)])
+  const HOME=animationRoot(id)+'/lab/living/'
+  const [head,bin,own]=await Promise.all([get(HOME+'shared.json','json'),get(HOME+'shared.bin','arrayBuffer'),person(id,HOME)])
   if(head.form!==FORM)throw new Error('The shared file of living skin was made by another version of this page. Make it again, or load the page again.')
   if(head.vertices!==G.position.count)throw new Error(`Living skin was made for another body than ${stage.name??id}'s.`)
   const shared=unpack(head,await inflate(new Uint8Array(bin)))

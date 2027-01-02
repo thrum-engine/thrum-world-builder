@@ -26,12 +26,14 @@ const along=(rise,n,gaze)=>{const a=Math.min(17.999,Math.acos(clamp(n.dot(gaze),
 // A lid is too thick to follow the rim of the cornea, so it spreads the bulge out.
 const spread=rise=>rise.map((v,k)=>Math.max(v,rise[Math.max(k,9)]+(rise[0]-rise[9])*(.5+.5*Math.cos(Math.PI*Math.min(1,k/9.6)))))
 
-let shared=null // the movements are the same for every character, so they are fetched once
+import {animationRoot} from './animation.js'
+const spaces=new Map()
 export async function loadFace(id){
-  shared??=read('/lab/expressions/space','The set of face movements').catch(e=>{shared=null;throw e})
+  const root=animationRoot(id)+'/lab/expressions/'
+  if(!spaces.has(root))spaces.set(root,read(root+'space','The set of face movements').catch(e=>{spaces.delete(root);throw e}))
   // How this person's face rests in their own portrait, if that has been read (rest_pose.py): small amounts of single movements.
-  const rest=fetch(`/lab/expressions/${id}/rest.json`,{cache:'no-cache'}).then(r=>r.ok&&!/html/.test(r.headers.get('content-type')??'')?r.json():null).catch(()=>null)
-  const [space,own,pose]=await Promise.all([shared,read(`/lab/expressions/${id}/face`,`The face data of “${id}”`),rest])
+  const rest=animationRoot(id)?null:fetch(`${root}${id}/rest.json`,{cache:'no-cache'}).then(r=>r.ok&&!/html/.test(r.headers.get('content-type')??'')?r.json():null).catch(()=>null)
+  const [space,own,pose]=await Promise.all([spaces.get(root),read(`${root}${id}/face`,`The face data of “${id}”`),rest])
   return {space,own,rest:pose}
 }
 

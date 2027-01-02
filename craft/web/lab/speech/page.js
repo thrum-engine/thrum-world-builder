@@ -1,3 +1,4 @@
+import {animationRoot} from '../animation.js'
 // The page for judging speech: a character says its lines, and under it the recording is drawn with the moments the lips must be shut.
 // The white line is measured on the face that is drawn. Where it touches the floor inside a red band, the lips really met.
 // Address: ?c=henrik picks the character, ?with=eyes,skin adds other features, ?bare hides the controls, ?keep ignores changed files.
@@ -64,7 +65,7 @@ const waves=new Map()
 async function wave(file){
   if(!waves.has(file)){
     waves.set(file,null)
-    const b=await new OfflineAudioContext(1,1,22050).decodeAudioData(await (await fetch(`/lab/speech/${part.folder}/${file}`)).arrayBuffer()),x=b.getChannelData(0),n=Math.ceil(b.duration*200),out=new Float32Array(n)
+    const b=await new OfflineAudioContext(1,1,22050).decodeAudioData(await (await fetch(`${animationRoot(stage.id)}/lab/speech/${part.folder}/${file}`)).arrayBuffer()),x=b.getChannelData(0),n=Math.ceil(b.duration*200),out=new Float32Array(n)
     for(let i=0;i<n;i++){let m=0;for(let k=Math.floor(i*x.length/n);k<(i+1)*x.length/n;k++)m=Math.max(m,Math.abs(x[k]));out[i]=m}
     waves.set(file,out)
   }

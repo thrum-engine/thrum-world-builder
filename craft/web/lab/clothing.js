@@ -13,13 +13,14 @@ const bytes=async url=>{const r=await fetch(url,{cache:'no-cache'});if(!r.ok)thr
 const USUAL={id:'casual',name:'T-shirt and shorts',file:'outfit',light:'light',under:'under'}
 
 export const longest=90000 // its shaders are built on arrival, which a card that is busy with other work takes a minute for
+import {animationRoot} from './animation.js'
 export async function attach(stage){
   const {T,id,name,body,tier}=stage,G=body.geometry.attributes,asked=new URLSearchParams(location.search),plain=k=>/^[\w-]+$/.test(asked.get(k)??'')?asked.get(k):null
-  const sets=(await json(`/lab/clothing/${id}/wardrobe.json`))?.sets??[USUAL]
+  const sets=(await json(`${animationRoot(id)}/lab/clothing/${id}/wardrobe.json`))?.sets??[USUAL]
 
   // One file of clothes, unpacked. What was made for another body is not put on.
   async function open(file){
-    const at=`/lab/clothing/${id}/${file}`,head=await json(at+'.json')
+    const at=`${animationRoot(id)}/lab/clothing/${id}/${file}`,head=await json(at+'.json')
     if(!head)return null
     if(!stage.madeFor(head.sha256))throw new Error(`${name} was sculpted again after these clothes were sewn. Sew them once more.`)
     if(head.vertices!==G.position.count||16*head.joints!==stage.joints.length)throw new Error(`These clothes were made for another body than ${name}'s.`)

@@ -1,3 +1,4 @@
+import {animationRoot} from './animation.js'
 import {addSkull} from './presence/skull.js'
 import {addShoulders} from './presence/shoulders.js'
 import {observation,contact,SAMPLE_WIDTH} from './mouth/capture.js'
@@ -23,7 +24,8 @@ const LAST=x=>clamp((x-.8)*5) // mouth's own contact step only has the last bit 
 const TONGUE=['JawForward','TongueUp','TongueTeeth','TongueBack','TongueFront']
 
 export async function attach(stage){
-  const [book,data]=await Promise.all([recording(stage.id),loadFace(stage.id)])
+  const root=animationRoot(stage.id)
+  const [book,data]=await Promise.all([recording(stage.id,(url,opts)=>fetch(root+url,opts)),loadFace(stage.id)])
   if(!book)throw Error(`“${stage.id}” has no voice yet. Give one in thrum_pipeline/sculpt/joint/speech/cast.json and build it.`)
   const {folder,script}=book,{body,meshes}=stage,{takes}=script
   const lips=new Lips(data.space,body.geometry.attributes.position.array,meshes.UpperTeethGums.geometry.attributes.position.array),{n,first,jawShape,jawMm}=lips
@@ -40,7 +42,7 @@ export async function attach(stage){
   // ---- sound, placed at the mouth
   const P=body.geometry.attributes.position,places=data.space.about.places,between=[0,1,2].map(k=>(P.getComponent(places.rimUp3,k)+P.getComponent(places.rimLow3,k))/2),mouth=()=>stage.follow('Head',between)
   const audioBuffer=file=>{ // decoded once
-    if(!sounds.has(file))sounds.set(file,(async()=>{const {context}=await stage.sound.ready;return context.decodeAudioData(await (await fetch(`/lab/speech/${folder}/${file}`)).arrayBuffer())})().catch(e=>{sounds.delete(file);throw e}))
+    if(!sounds.has(file))sounds.set(file,(async()=>{const {context}=await stage.sound.ready;return context.decodeAudioData(await (await fetch(`${root}/lab/speech/${folder}/${file}`)).arrayBuffer())})().catch(e=>{sounds.delete(file);throw e}))
     return sounds.get(file)
   }
 
@@ -52,7 +54,7 @@ export async function attach(stage){
     let f=films.get(take)
     if(f?.by!==ex){
       f={by:ex,is:null};films.set(take,f)
-      const pick=async()=>new Filmed(about,new Int16Array(await (await fetch(`/lab/speech/${folder}/${about.file}?${about.samples}`,{cache:'no-cache'})).arrayBuffer()),x=>ex.pick(x),take)
+      const pick=async()=>new Filmed(about,new Int16Array(await (await fetch(`${root}/lab/speech/${folder}/${about.file}?${about.samples}`,{cache:'no-cache'})).arrayBuffer()),x=>ex.pick(x),take)
       f.wait=pick().then(is=>{f.is=is}).catch(e=>console.error(`the filmed face of “${take.id}” is missing`,e))
     }
     return f

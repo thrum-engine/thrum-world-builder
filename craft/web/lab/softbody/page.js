@@ -1,3 +1,4 @@
+import {animationRoot} from '../animation.js'
 // The page that tests the flesh: movements, a switch for each layer, plain and full side by side, and the numbers.
 // Address: ?c=henrik &move=Hop &t=1.4 (hold a moment) &move=Elbow90 (or Elbow140, Knee120, ArmUp, Squat: the photographs' poses) &view=Stretch &compare &off=shapes,live &shot=Elbow &skin (photographic skin; the default is clay)
 //   &worker (the solver beside the page, as in the playground; here it runs on the page, so that a held moment is exact and can be measured)
@@ -50,7 +51,7 @@ async function meet(id){
 
 /// Movements taken from film for this person, those that go round.
 async function filmed(id,about){
-  const get=async(f,as)=>{const r=await fetch(`/lab/motion/${id}/${f}`,{cache:'no-cache'});return r.ok&&!/html/.test(r.headers.get('content-type'))?r[as]():null}
+  const get=async(f,as)=>{const r=await fetch(`${animationRoot(id)}/lab/motion/${id}/${f}`,{cache:'no-cache'});return r.ok&&!/html/.test(r.headers.get('content-type'))?r[as]():null}
   const rows=(await get('clips.json','json')??[]).filter(r=>r.loop),list=await Promise.all(rows.map(async r=>{const data=await get(r.file,'arrayBuffer');return data&&film(r,data,about)}))
   return new Map(list.filter(Boolean).map(f=>[f.name,f]))
 }

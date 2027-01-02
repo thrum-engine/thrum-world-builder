@@ -9,6 +9,7 @@ import {Features,TOPICS} from '../features.js'
 import {Play} from '../play.js'
 import {cast,guessTier,makeRenderer,openStage} from '../stage.js'
 import {chapters} from './chapters.js'
+import {selectAnimation,checkAnimation,films,animationRoot} from '../animation.js'
 import {available,displayName,family,openingPortrait,optionsFor,portraits,readyChapters,selectActor} from './cast.js'
 import {Fineness} from './fineness.js'
 import {Hand} from './hand.js'
@@ -168,9 +169,11 @@ if(tier==='phone'&&!params.has('tier')){
 // ---- the graphics card
 let renderer
 try{renderer=makeRenderer(canvas,tier)}catch(e){stop('This browser cannot draw in 3D, so only her photograph is here. Open the page in Chrome to see the live model.',e)}
-const packages=available(person.id,TOPICS)
+const selected=await selectAnimation(person.id,location.hostname).catch(e=>stop(e.message,e))
+const packages=available(person.id,TOPICS,(url,opts)=>fetch(animationRoot(person.id)+url,opts))
 const otherVoice=packages.then(async topics=>{
   if(!topics.includes('speech'))return false
+  if(selected)return selected.partners.some(id=>family(id)!==family(person.id))
   for(const key of new Set(people.map(a=>a.id))){
     if(family(key)!==family(person.id)&&(await available(key,['speech'])).length)return true
   }
@@ -449,7 +452,7 @@ function choose(id){
   if(now.id==='pose'){
     const panel=el('portrait-pose'),img=panel.querySelector('img')
     img.alt=name+' · '+o.name
-    img.src='/lab/expressions/'+encodeURIComponent(person.id)+'/pictures/'+encodeURIComponent(id)+'.jpg'
+    img.src=animationRoot(person.id)+'/lab/expressions/'+encodeURIComponent(person.id)+'/pictures/'+encodeURIComponent(id)+'.jpg'
     panel.hidden=false
   }
   hand.stop();p.part('expressions')?.hold(null)
@@ -547,12 +550,14 @@ play.rig=view;play.stage=stage
 await features.open(stage,await packages)
 while([...features.list.values()].some(f=>f.state==='loading'||f.state==='waiting'))await wait(.2) // a slow part goes on by itself
 {const url=new URL(location);url.searchParams.delete('wear');history.replaceState(null,'',url)}
-p.reference=reference(el('chapter'),'/.local-reference/'+(p.part('speech')?.folder??family(person.id))+'/',p)
+try{checkAnimation(selected,stage)}catch(e){stop(e.message,e)}
+p.release=selected?.release
+p.reference=reference(el('chapter'),films(person.id)+(p.part('speech')?.folder??family(person.id))+'/',p)
 play.inspect=()=>p.reference.inspecting
 if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
   offerPool(title,people,person,p)
   if(p.part('speech'))comparisonReady=p.reference.load()
-  if(p.part('motion'))movementReady=p.reference.loadMovements('/.local-reference/'+person.id+'/motion/')
+  if(p.part('motion'))movementReady=p.reference.loadMovements(films(person.id)+person.id+'/motion/')
 }
 p.air=stage.wind.level
 if(p.part('presence')?.mind?.own)p.part('presence').mind.own.meet=1.4 // the studies' control 'Eye contact': somebody has come to see her

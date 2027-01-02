@@ -99,3 +99,10 @@ test('retired links select the featured build across families and ambiguous link
   assert.equal(selectActor(people,'north-v9'),undefined)
   assert.equal(selectActor([...people,{id:'north'}],'north'),undefined)
 })
+
+test('a wardrobe already names its outfits so the old single outfit should never be requested',async()=>{
+  const urls=[]
+  const ready=await available('bay-v1',['clothing'],async url=>{urls.push(url);return new Response('')})
+  assert.deepEqual(ready,['clothing'])
+  assert.deepEqual(urls,['/lab/clothing/bay-v1/wardrobe.json'])
+})

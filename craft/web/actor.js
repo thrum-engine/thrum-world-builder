@@ -1,3 +1,4 @@
+import {selectAnimation} from './lab/animation.js'
 import {selectActor} from './lab/cast.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
@@ -11,7 +12,8 @@ const canvas=document.querySelector('canvas')
 const cast=await fetch('/actors/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).catch(()=>[])
 const who=selectActor(cast,params.get('c'))
 if(!who){el('name').textContent=cast.length?'Character unavailable':'No character yet';el('note').textContent='Build one with thrum_pipeline.sculpt.joint.actor --publish';throw new Error('no characters published')}
-const path=`/actors/${who.id}/`
+const selected=await selectAnimation(who.id,location.hostname)
+const path=`${selected?.root??''}/actors/${who.id}/`
 
 const renderer=new T.WebGLRenderer({canvas,antialias:true})
 renderer.setPixelRatio(Math.min(devicePixelRatio,2))

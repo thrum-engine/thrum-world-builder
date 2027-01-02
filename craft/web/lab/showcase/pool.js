@@ -1,5 +1,7 @@
 // The menu is an index of the last complete local transfer test. An
 // arbitrary folder or an incomplete actor export does not qualify.
+import {films} from '../animation.js'
+
 export function availablePool(doc,people,current,body){
   const list=doc?.members
   if(!Array.isArray(list)||!body)return []
@@ -35,7 +37,7 @@ export async function offerPool(title,people,person,page){
   if(!clips?.size)return
   let doc
   try{
-    const response=await fetch('/.local-reference/pool.json',{cache:'no-cache'})
+    const response=await fetch(films(person.id)+'pool.json',{cache:'no-cache'})
     if(!response.ok||!response.headers.get('content-type')?.includes('json'))return
     doc=await response.json()
   }catch{return}

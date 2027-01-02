@@ -1,3 +1,4 @@
+import {animationRoot} from '../animation.js'
 // Feelings as they come and go, and faces held still side by side with the picture they were read from.
 // Address: ?c=henrik picks the character, ?with=mouth,skin adds other studies' work (the fitted teeth unless you say otherwise; ?with= for none),
 // ?bare hides everything but the face,
@@ -40,7 +41,7 @@ function picture(){
   figure.own=own
   figure.hidden=!has||!own.length
   if(!has||!own.length)return
-  const src=`/lab/expressions/${stage.id}/pictures/${mood}.jpg`,img=figure.querySelector('img')
+  const src=`${animationRoot(stage.id)}/lab/expressions/${stage.id}/pictures/${mood}.jpg`,img=figure.querySelector('img')
   if(!img.src.endsWith(src))img.src=src
   img.alt=`${stage.name}, ${say(mood)}`
   figure.querySelector('figcaption').textContent=mood==='Calm'?`${stage.name} at rest, generated picture`:shapes==='Own'?`${say(mood)} was read from this generated picture`:`${say(mood)} in a generated picture, to compare`

@@ -16,7 +16,7 @@ const UPPER=[1,2,3,4,5,6,7,8],LOWER=[17,16,15,14,13,12,11,10]
 
 // Throws, with what to do about it, if there is nothing, or something this code or this body cannot use. Better no new lids than a hole in the face.
 export async function loadLids(id,name=id,body=null){
-  const base=`/lab/eyes/${id}/lids`,make=`Make them with: python -m thrum_pipeline.sculpt.joint.eyes_make ${id}`,none=new Error(`${name} has no eyes of this kind yet. ${make}`)
+  const base=body?.userData?.lidSource??`/lab/eyes/${id}/lids`,make=`Make them with: python -m thrum_pipeline.sculpt.joint.eyes_make ${id}`,none=new Error(`${name} has no eyes of this kind yet. ${make}`)
   const [a,b]=await Promise.all([fetch(base+'.json',{cache:'no-cache'}),fetch(base+'.bin',{cache:'no-cache'})]).catch(()=>{throw none})
   if(!a.ok||!b.ok||/html/.test(a.headers.get('content-type')??''))throw none
   const about=await a.json()

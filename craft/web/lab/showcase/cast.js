@@ -44,7 +44,11 @@ export async function available(id,topics,request=fetch){
       return false
     }catch{return true}
   }
-  const found=await Promise.all(topics.map(async t=>!files[t]||(await Promise.all(files[t].map(file=>check(t,file)))).some(Boolean)))
+  const found=await Promise.all(topics.map(async topic=>{
+    if(!files[topic])return true
+    for(const file of files[topic])if(await check(topic,file))return true
+    return false
+  }))
   return topics.filter((_,i)=>found[i])
 }
 

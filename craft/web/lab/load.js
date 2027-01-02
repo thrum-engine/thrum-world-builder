@@ -3,6 +3,7 @@
 
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {selectAnimation} from './animation.js'
 import {tissueFor} from './tissue.js'
 import {inflate,openShared,unpack} from './unpack.js'
 
@@ -114,7 +115,9 @@ export async function shaved(scene,path){
 }
 
 export async function loadCharacter({id,path,tier,progress}){
-  const full=new URLSearchParams(location.search).has('full'),meter=new Meter(progress),start=performance.now(),flesh=Promise.all([json(path+'flesh.json'),meter.fetch(path+'flesh.bin',4e5).catch(()=>null)])
+  const selected=await selectAnimation(id,location.hostname),root=selected?.root??''
+  path=root+path
+  const full=!!selected||new URLSearchParams(location.search).has('full'),meter=new Meter(progress),start=performance.now(),flesh=Promise.all([json(path+'flesh.json'),meter.fetch(path+'flesh.bin',4e5).catch(()=>null)])
   const [about,info]=await Promise.all([json(path+'actor.json').then(a=>a??{}),full?null:json(`${HOME}${id}/pack.json`)])
   let got=null,note='',source=about.sha256
   if(info?.format===1&&(!about.sha256||info.source===about.sha256)){
@@ -128,14 +131,17 @@ export async function loadCharacter({id,path,tier,progress}){
       const hash=await crypto.subtle.digest('SHA-256',bytes)
       source=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
     }
-    const give=await responseFor(gltf.scene.getObjectByName('Body')?.geometry?.attributes.uv)
+    if(selected&&(source!==selected.body||source!==about.sha256))throw Error('Fitted model differs from its animation build')
+    const give=await responseFor(gltf.scene.getObjectByName('Body')?.geometry?.attributes.uv,(url,opts)=>fetch(root+url,opts))
     if(!give)console.warn(`${id}: no response for this surface, using joint estimates. Run thrum_pipeline.sculpt.joint.playground --touch-only`)
     got={gltf,give,larger:[],source:'full'}
   }
   if(new URLSearchParams(location.search).get('head')==='shaved')await shaved(got.gltf.scene,path)
   const skin=got.gltf.scene.getObjectByName('Body')
   if(skin){
-    const material=await tissueFor(HOME+'tissue-'+id+'.bin',source??info?.source,skin.geometry.attributes.position.count)
+    if(selected)skin.userData.lidSource=root+'/lab/eyes/'+id+'/lids'
+    const material=await tissueFor(root+HOME+'tissue-'+id+'.bin',source??info?.source,skin.geometry.attributes.position.count)
+    if(selected&&!material)throw Error('Missing tissue for the fitted skeleton')
     if(material)skin.userData.tissue=material
   }
   const [head,bin]=await flesh

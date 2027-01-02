@@ -15,8 +15,9 @@ import {Stool} from './motion/stool.js'
 import {Tread} from './motion/tread.js'
 import {strideAt,exitAt} from './motion/stride.js'
 
+import {animationRoot} from './animation.js'
 const from=new URLSearchParams(location.search).get('moves')??'' // `&moves=_try`: clips that are not published yet, from /lab/motion/_try/
-const HOME='/lab/motion/'+(/^\w+$/.test(from)?from+'/':''),FADE=.35
+const DEFAULT='/lab/motion/'+(/^\w+$/.test(from)?from+'/':''),FADE=.35
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),ease=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 const json=url=>fetch(url,{cache:'no-cache'}).then(r=>r.ok&&!/text\/html/.test(r.headers.get('content-type')??'')?r.json():null).catch(()=>null)
 
@@ -110,6 +111,7 @@ class Ground{
 const PRESS=.0012 // metres a bare sole gives way under somebody who stands
 
 export async function attach(stage){
+  const root=animationRoot(stage.id),HOME=root?root+'/lab/motion/':DEFAULT
   const {T,mixer}=stage,rows=await json(`${HOME}${stage.id}/clips.json`)??[]
   // Incidental gestures are picked by index. Preserve catalogue order
   // even when a cached file arrives before the first item.

@@ -10,7 +10,7 @@ import {Play,VIEWS,board} from './softbody/play.js'
 import {Bones,loosen,readBones,reads} from './softbody/solver.js'
 
 export {VIEWS}
-const DATA='/lab/softbody/'
+import {animationRoot} from './animation.js'
 const json=async url=>{const r=await fetch(url,{cache:'no-cache'});return r.ok&&!/text\/html/.test(r.headers.get('content-type')??'')?r.json():null}
 const bytes=async url=>{const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw new Error(`Part of the soft body is missing (${r.status}).`);return r.arrayBuffer()}
 const AHEAD=2,FAR_AHEAD=600 // frames the worker may owe: in the ordinary run of the page, and when a test runs the clock by hand
@@ -77,7 +77,7 @@ if(softView>.5)diffuseColor.rgb=softHeat(vSoft.x)${s.fragmentShader.includes('fl
 
 // here: solve on the page itself, in step with it. For tests and for looking at one moment; also ?softbody=here
 export async function attach(stage,{here=new URLSearchParams(location.search).get('softbody')==='here'}={}){
-  const {T,id,name,body,tier}=stage,geo=body.geometry,place=`${DATA}${id}/flesh`
+  const {T,id,name,body,tier}=stage,geo=body.geometry,DATA=animationRoot(id)+'/lab/softbody/',place=`${DATA}${id}/flesh`
   const [head,shared]=await Promise.all([json(place+'.json'),json(DATA+'body.json')])
   if(!head||!shared)throw new Error(`No flesh has been built for ${name} yet.`)
   if(!reads(head.version)||!reads(shared.version))throw new Error(`${name}'s flesh was built by another version of this page. Build it once more, or load the page again.`)

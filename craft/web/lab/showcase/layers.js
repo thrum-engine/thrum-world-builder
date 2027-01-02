@@ -1,3 +1,4 @@
+import {animationRoot} from '../animation.js'
 // What lies under what one sees. Most of it the parts of her can show themselves (softbody.js, living.js); clay, relief and colour are three more ways to end the skin's
 // own shader, and the guide hairs are drawn from the same numbers that bend the hair. Whatever is on her as clothing stays as it is in every one of them.
 // A layer stands beside the finished picture, with a line between them that one can move: the same moment is drawn twice into one picture, left of the line as the layer,
@@ -118,7 +119,7 @@ if(layerClay()){cloth=1.;diffuseColor.rgb=mix(vec3(.50,.475,.45),diffuseColor.rg
     const files=set?[...(own.length?own:[set.file]),...(set.under&&set.under!=='under'?[set.under]:[])]:[],box=document.createElement('div'),W='http://www.w3.org/2000/svg' // underwear is not shown
     box.className='pieces'
     for(const f of files){
-      const text=await fetch(`/lab/clothing/${this.p.stage.id}/${f}.svg`).then(r=>r.ok?r.text():'').catch(()=>'')
+      const text=await fetch(`${animationRoot(this.p.stage.id)}/lab/clothing/${this.p.stage.id}/${f}.svg`).then(r=>r.ok?r.text():'').catch(()=>'')
       for(const [,d] of text.matchAll(/<path d="([^"]+)" class="panel/g)){
         const [xs,ys]=[...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].reduce((a,m)=>(a[0].push(+m[1]),a[1].push(+m[2]),a),[[],[]]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
         const svg=document.createElementNS(W,'svg'),path=document.createElementNS(W,'path')
