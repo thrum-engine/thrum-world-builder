@@ -236,7 +236,8 @@ def main() -> None:
         print(f"[form] {f.name} beside {SAME_SIDE[key]}: camera {cam['face_mm'][0]} mm off, moved {how['moved_mm']} mm and turned {how['turned_deg']} deg, "
               f"nose and lips {np.degrees(how['ruler'][0]):.1f} > {np.degrees(how['ruler'][1]):.1f} deg apart", flush=True)
     read.close()
-    (out / "form_rest.npy").unlink(missing_ok=True) if not o.dry else None  # of an older sculpt
+    if not o.dry and (out / "form_rest.npy").is_file():  # of an older sculpt, or laid onto the casting picture since (onto_cast.py), which has to be done again after this
+        (out / "form_rest.npy").replace(out / "form_rest_before.npy")
     if len(told) < 2:
         (out / "form.json").write_text(json.dumps({"portraits": {k: v[2] for k, v in told.items()}, "agree": False}, indent=1))
         raise SystemExit("[form] at least two portraits with hair have to say the same; the face stays as the shaved heads show it")
