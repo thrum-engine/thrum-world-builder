@@ -68,12 +68,20 @@ test('master contact has independent losses and widths at material stations',()=
   const table=Array.from({length:33},(_,i)=>[[i,2,3,.4],[5,i+7,6,.8]])
   const stations=table.map((_,i)=>i)
   stations[14]=14.5
-  const run=()=>Red.prototype.contact.call({uniforms},table,stations)
+  const host={uniforms}
+  const run=()=>Red.prototype.contact.call(host,table,stations)
   run()
   assert.equal(uniforms.mouthClosure.value,1)
   assert.deepEqual(uniforms.mouthSeam.value[14].q,[2,.4,21.5,.8])
   assert.deepEqual(uniforms.mouthContact.value[14].q,[14.5,3,5,6])
   assert.equal(uniforms.mouthContact.value[32].q[0],32)
+  const ratios=new Float32Array(2*33).fill(1)
+  ratios[28]=.5
+  Red.prototype.compression.call(host,ratios)
+  assert.deepEqual(uniforms.mouthSeam.value[14].q,[1.5,.4,21.5,.8])
+  assert.deepEqual(uniforms.mouthContact.value[14].q,[10.875,2.25,5,6])
+  Red.prototype.compression.call(host,null)
+  assert.deepEqual(uniforms.mouthContact.value[14].q,[14.5,3,5,6])
   table[10][1][3]=0
   assert.throws(run,/Invalid measured lip contact/)
   table[10][1][3]=NaN

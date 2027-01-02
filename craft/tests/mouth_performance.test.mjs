@@ -82,3 +82,23 @@ test('reject stale clocks, unbound vertices and incomplete or invalid records',(
     assert.throws(()=>target(p),/recorded lip/)
   }
 })
+
+test('only the measured seal changes the optical depth on a recorded exposure',()=>{
+  const data=pack(),outlet=out()
+  data.tissue_contact_0=new Float32Array([1,1,.25,.5])
+  const lips=target(data)
+  follow(lips,observation(rows(),.5,1,outlet,'first'))
+  near(lips.recordedContact[0],.625)
+  near(lips.recordedContact[1],.75)
+  follow(lips,observation(rows(),1,.5,outlet,'first'))
+  near(lips.recordedContact[0],.625)
+  follow(lips,observation(rows(),1,1,outlet,'other'))
+  assert.equal(lips.recordedContact,null)
+  follow(lips,observation(rows(),1,1,outlet,'first'))
+  follow(lips,null)
+  assert.equal(lips.recordedContact,null)
+  data.tissue_contact_0[0]=-1
+  assert.throws(()=>target(data),/Invalid recorded/)
+  data.tissue_contact_0=new Float32Array([1,1])
+  assert.throws(()=>target(data),/Invalid recorded/)
+})

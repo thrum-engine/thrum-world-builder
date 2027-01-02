@@ -7,7 +7,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 
-from .. import filmed
+from .. import filmed, mouth_closure
 from ..mouth_motion import Observations
 from ..mouth_patch import chart, profile_edge
 from ..mouth_registration import notch, outline, smooth
@@ -184,5 +184,8 @@ def measure(source, data, position, patch):
     measured = material(data, position, patch, prior, panels, poses, px)
     measured.colour = lip_colour.measure(
         data, position, patch, poses, prior, *panels[0], px, source.samples, filmed.REST
+    )
+    measured.pressure = mouth_closure.pressure(
+        panels[0][0], p-panels[0][1], px, source.samples[:, 10:43], source.samples[:, 43:76], filmed.REST
     )
     return measured, prior, poses

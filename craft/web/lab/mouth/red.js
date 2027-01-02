@@ -149,6 +149,7 @@ export class Red{
   // This person's own creases, flattened by mouth_lips.py: along the lip from corner to corner, and from the line to a little past the edge of the red.
   lines(image,about,portrait){
     this.about=about;this.portrait=portrait;this.exposed(about)
+    this.contactRest=null
     if(this.uniforms.mouthClosure)this.uniforms.mouthClosure.value=0
     this.uniforms.mouthRegistered.value=this.lips.data.about.registration?.master&&portrait?.red&&portrait?.shape?1:0
     if(portrait?.fade)this.uniforms.mouthFade.value.set(...portrait.fade)
@@ -183,12 +184,25 @@ export class Red{
       stations.length!==N||!stations.every(s=>Number.isFinite(s)&&s>=0&&s<=N-1))
       throw new Error('Invalid measured lip contact')
     this.uniforms.mouthClosure.value=1
-    stations.forEach((f,j)=>{
+    this.contactRest=stations.map((f,j)=>{
       const i=Math.min(N-2,Math.floor(f))
       const [u,l]=table[i].map((q,k)=>q.map((v,c)=>v+(f-i)*(table[i+1][k][c]-v)))
       this.uniforms.mouthSeam.value[j].set(u[1],u[3],l[1],l[3])
       this.uniforms.mouthContact.value[j].set(u[0],u[2],l[0],l[2])
+      return {i,t:f-i,u,l}
     })
+  }
+  // Changes in optical depth only apply where the two lips still touch.
+  compression(weights){
+    if(!this.contactRest)return
+    const {mouthSeam:seam,mouthContact:colour}=this.uniforms
+    for(let j=0;j<N;j++){
+      const {i,t,u,l}=this.contactRest[j],k=2*i
+      const a=weights?weights[k]+t*(weights[k+2]-weights[k]):1
+      const b=weights?weights[k+1]+t*(weights[k+3]-weights[k+1]):1
+      seam.value[j].set(a*u[1],u[3],b*l[1],l[3])
+      colour.value[j].set(a*u[0],a*u[2],b*l[0],b*l[2])
+    }
   }
   // How much of a crease's dark each colour takes, as light and no longer as film.
   exposed(about){
@@ -361,6 +375,7 @@ vec4 skinS0=texture(skinShared,vec3(vSkinUv,0.))`),
   }
 
   step(dt=0){ // how far the corners are pulled open, and how much each part of a lip is stretched: a tight lip has no creases, a gathered one deeper ones
+    this.compression(this.lips.recordedContact)
     const {now,rest,gap0}=this.lips,[U,L]=now,f=i=>1-.88*clamp((U[i].y-L[i].y-gap0[i]-.0003)/.0014),slack=this.uniforms.mouthSlack.value
     this.uniforms.mouthPit.value.set(f(2),f(N-3))
     let wide=0;for(let i=0;i<N;i++)wide=Math.max(wide,U[i].y-L[i].y-gap0[i])

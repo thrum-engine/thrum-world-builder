@@ -22,15 +22,19 @@ export function recordings(data,capacity,points){
     // Signed micrometres share the existing uint16 transport. A thin
     // triangle can require the full-precision field in millimetres.
     const pose=packed?new Int16Array(raw.buffer,raw.byteOffset,raw.length):raw
-    takes.set(key,{frames,pose,rim,scale:packed?1e-6:.001})
+    const contact=data['tissue_contact_'+slot]
+    if(contact!==undefined)requireField(contact instanceof Float32Array&&contact.length===2*points*frames&&
+      contact.every(v=>Number.isFinite(v)&&v>=0&&v<=2))
+    takes.set(key,{frames,pose,rim,contact,scale:packed?1e-6:.001})
   }
-  return {vertex,mix,takes,rim:new Float32Array(6*points)}
+  return {vertex,mix,takes,contact:new Float32Array(2*points),rim:new Float32Array(6*points)}
 }
 
 export function follow(lips,d){
   const table=lips.recordings,at=d?.surface
   const take=table&&at&&table.takes.get(at.source)
   if(!take||!(d[0]>0)){
+    lips.recordedContact=null
     if(lips.recordedRim){
       lips.tissue.fill(0)
       lips.recordedRim=null
@@ -55,6 +59,15 @@ export function follow(lips,d){
   for(let n=0,x=i*rim.length,y=j*rim.length;n<rim.length;n++){
     const a=take.rim[x++],b=take.rim[y++]
     rim[n]=a+u*(b-a)
+  }
+  lips.recordedContact=null
+  if(take.contact){
+    const c=table.contact
+    for(let n=0,x=i*c.length,y=j*c.length;n<c.length;n++){
+      const a=take.contact[x++],b=take.contact[y++]
+      c[n]=1.+d[0]*(a+u*(b-a)-1.)
+    }
+    lips.recordedContact=c
   }
   lips.recordedRim=rim
   lips.tissueMap.needsUpdate=true

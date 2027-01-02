@@ -45,3 +45,23 @@ class LipContact(unittest.TestCase):
         data = np.full((2, 51, 3), -1.35)
         table = closure.fit(data, np.linspace(0., 2.5, 51))
         np.testing.assert_allclose(table[:, :3], 0., atol=1e-10)
+
+    def test_press_uses_this_films_contrast_and_releases_at_opening(self):
+        y = np.arange(60)[:, None, None] - 30.
+        closed = np.exp(-.5*(y/1.35)**2)
+        sequence = [1., 1., 1., .32, 1.8, .45]
+        frames = [np.broadcast_to((200 - 128*closed*t).clip(1, 255), (60, 140, 3)).copy()
+                  for t in sequence]
+        n, width = len(frames), 33
+        gap = np.zeros((n, width))
+        gap[4] = 9.
+        points = np.full((n, 2, width, 2), 30.)
+        points[..., 0] = np.linspace(10., 130., width)
+        result = closure.pressure(frames, points, np.full(n, 3.), gap, gap*0., slice(0, 3))
+        self.assertEqual(result.dtype, np.float32)
+        np.testing.assert_allclose(result[:3], 1.)
+        self.assertTrue(np.all(result[3] < .6))
+        np.testing.assert_allclose(result[4], 1.)
+        self.assertTrue(np.all(result[5] < .7))
+        with self.assertRaises(ValueError):
+            closure.pressure(frames[1:], points, np.full(n, 3.), gap, gap*0., slice(0, 3))

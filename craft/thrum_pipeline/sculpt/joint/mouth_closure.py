@@ -73,3 +73,57 @@ def measure(path, points, width_mm):
         sections = np.stack([np.median(q[np.abs(at - t) <= 0.65 * px], 0) for t in x])
         table.append(fit(sections, distance))
     return gaussian_filter1d(np.stack(table, 1), 0.4, axis=0, mode="nearest").round(5).tolist()
+
+
+def pressure(images, points, scales, gap, centre, rest):
+    """Changes in contact loss relative to this recording's own start.
+
+    At contact, compression changes how much of the wet edge is visible.
+    Estimate the difference *within* the movie to cancel the lower camera
+    resolution. Compare with the dry lip independently above and below.
+    A dark opening, tongue or tooth is not evidence of deeper contact.
+    """
+    count, width = gap.shape
+    if (len(images) != count or points.shape != (count, 2, width, 2)
+            or scales.shape != (count,) or centre.shape != gap.shape
+            or not np.isfinite(points).all() or not np.isfinite(centre).all()
+            or not np.isfinite(scales).all() or np.any(scales <= 0.)
+            or not np.isfinite(gap).all()):
+        raise ValueError("Invalid lip contact samples")
+    weight = np.clip(1.-gap, 0., 1.)
+    depth = np.zeros((count, width, 2))
+    stations = np.linspace(0., 1., width)
+    distance = np.linspace(-3.5, 3.5, 71)
+    for i, (frame, pixel, mm) in enumerate(zip(images, points, scales, strict=True)):
+        if not weight[i].any():
+            continue
+        a, b = pixel[:, [0, -1], 0].mean(0)
+        x = a+(b-a)*stations
+        y = pixel[:, width//2, 1].mean()+mm*centre[i]
+        lum = film.scene(film.linear(np.maximum(frame[..., ::-1], 1))) @ [.2126, .7152, .0722]
+        light = gaussian_filter(np.log(lum), (.12*mm, .35*mm))
+        yy = y[:, None]+mm*distance
+        xx = np.broadcast_to(x[:, None], yy.shape)
+        trace = map_coordinates(light, [yy, xx], order=1, mode="nearest")
+        peak = np.argmin(trace+.12*distance**2, axis=1)
+        shift = distance[peak]
+        d = distance[None]-shift[:, None]
+        dark = trace[np.arange(width), peak]
+        weight[i] *= np.clip(1.6-abs(shift), 0., 1.)
+        weight[i] *= (x >= 0.) & (x < light.shape[1]) & (y >= 3.5*mm) & (y < len(light)-3.5*mm)
+        for k, side in enumerate((-1., 1.)):
+            band = (side*d >= 1.3) & (side*d <= 2.2)
+            dry = (trace*band).sum(1)/np.maximum(1, band.sum(1))
+            depth[i, :, k] = np.maximum(0., dry-dark)
+    # Spatial regularisation in millimetre-sized stations, never in
+    # time across the beginning or end of contact.
+    smooth = lambda field: gaussian_filter1d(field, 1., axis=1, mode="nearest")
+    support = smooth(weight)[:, :, None]
+    loss = smooth(depth*weight[:, :, None])/np.maximum(support, 1e-8)
+    base = np.median(loss[rest], axis=0)
+    reliable = np.median(support[rest], axis=0)
+    # Dampen estimates where the original seam was barely visible.
+    noise = np.median(abs(loss[rest]-base), axis=0)
+    ratio = (loss-base)*base / (base**2 + (3.*noise)**2 + .01)
+    confidence = support*reliable
+    return (1.+confidence*np.clip(ratio, -1., 1.)).astype(np.float32)

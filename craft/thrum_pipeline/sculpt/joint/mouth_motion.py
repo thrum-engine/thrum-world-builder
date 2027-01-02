@@ -31,6 +31,7 @@ class Observations:
     film_contact: float
     actor_contact: float
     colour: ColourTracks | None = None
+    pressure: np.ndarray | None = None
 
 
 class Exposure:

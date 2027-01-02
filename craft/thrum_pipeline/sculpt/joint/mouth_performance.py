@@ -139,7 +139,7 @@ def fit(data, position, patch, contact, source, pigment):
     motion -= np.median(motion[filmed.REST], axis=0)
     for i, delta in enumerate(motion):
         motion[i] = contact.settle(delta, source.samples[i])
-    return motion
+    return motion, measured.pressure
 
 
 def encode(patch, ids, motion):
@@ -182,7 +182,8 @@ def bind(pack, about, data, position, sources, tables, log=print):
     try:
         cv2.setNumThreads(1)
         for i, (key, source) in enumerate(sorted(sources.items())):
-            motion = fit(data, position, patch, contact, source, pigment)
+            motion, pressure = fit(data, position, patch, contact, source, pigment)
+            pack.add(f"tissue_contact_{i}", pressure)
             field, decoded = encode(patch, ids, motion)
             rim = np.stack([patch.rim_map @ frame for frame in decoded])
             pack.add(f"tissue_pose_{i}", field)
