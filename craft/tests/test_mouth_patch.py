@@ -1,0 +1,126 @@
+"""Visible boundaries on a head with an open seam and overlapping rolls."""
+import unittest
+
+import numpy as np
+
+from thrum_pipeline.sculpt.joint import mouth_motion as motion
+from thrum_pipeline.sculpt.joint import mouth_patch as patch
+
+
+def fixture():
+    # Two planar lips facing the camera. The two inner edges overlap at
+    # rest, while a pair of vertices is duplicated at the texture cut.
+    count = 33
+    x = np.linspace(-22., 22., count)
+    y = np.array([4., -.12, .12, -4.])
+    p = np.column_stack((np.tile(x, 4), np.repeat(y, count), np.zeros(count*4)))
+    quads = np.r_[0:count-1, 2*count:3*count-1]
+    f = np.concatenate([quads[:, None]+d for d in [(0, count, 1), (count+1, 1, count)]])
+    edge = np.arange(count, count*3).reshape(2, count)
+    follow = np.zeros((len(p), 4))
+    follow[:2*count, 1] = 1.
+    follow[2*count:, 2] = 1.
+    follow[:, 3] = .002
+    # Split the upper edge across two GLB vertices.
+    f = f.copy()
+    f[(f == count+16) & (np.arange(len(f))[:, None] == 16)] = len(p)
+    skin = np.r_[np.arange(len(p)), count+16]
+    data = dict(skin=skin, faces=f, edge=np.repeat(edge[:, :, None], 2, axis=2),
+                share=np.zeros((2, count, 1)), inside=np.zeros(len(skin), bool),
+                follow=follow[skin])
+    return data, p[skin]
+
+
+def row():
+    a = np.zeros(160)
+    a[2], a[76], a[104] = -1., 1., 1.
+    a[102:104] = [-26., 26.]
+    return a
+
+
+def observations():
+    empty = np.empty((1, 0, 2))
+    w = np.empty((1, 0))
+    return motion.Observations(
+        np.array([], int), np.array([2.]), (empty, empty), (w, w),
+        np.zeros((1, 3)), np.array([-20., 20.]), np.zeros((1, 2)), 0., 0.
+    )
+
+
+class VisibleSurface(unittest.TestCase):
+    def test_texture_split_has_one_deformation(self):
+        surface = patch.Patch(*fixture())
+        self.assertEqual(len(surface.emit), 133)
+        self.assertEqual(surface.local[49], surface.local[-1])
+        self.assertEqual(len(surface.v), 132)
+        self.assertFalse(surface.lower[surface.local[49]])
+        self.assertTrue(surface.lower[surface.local[82]])
+        self.assertEqual(len(surface.support), 2)
+
+    def test_material_ends_and_seal(self):
+        surface = patch.Patch(*fixture())
+        sample = row()
+        sample[105:109] = [.4, .25, -2., 1.5]
+        sample[109:142] = .25
+        sample[10:43] = 4.
+        target, x, gap, _ = motion.rim_targets(
+            surface, motion.Exposure(sample), np.zeros_like(surface.p)
+        )
+        self.assertAlmostEqual(x[0], -22. - 2. + .4)
+        self.assertAlmostEqual(x[-1], 22. + 1.5 + .4)
+        np.testing.assert_array_equal(gap[[0, -1]], 0.)
+        np.testing.assert_allclose(target[[0, 32, 33, 65], 1], .25)
+        # When open, measure the visible interval in the frontal plane.
+        self.assertAlmostEqual(target[49, 1]-target[16, 1]-.24, 4.)
+
+    def test_front_keeps_the_visible_edge(self):
+        p = np.array([[0., 0.], [1., 0.], [0., 1.], [0., 2.]])
+        triangles = np.array([[0, 2, 1], [0, 3, 1]])
+        x = np.array([-.1, .25, .75, 1.1])
+        i, top = patch.front_edge(p, triangles, x, False)
+        _, bottom = patch.front_edge(p, triangles, x, True)
+        np.testing.assert_array_equal(i, [1, 2])
+        np.testing.assert_allclose(top, [1.5, .5])
+        np.testing.assert_allclose(bottom, 0.)
+        self.assertFalse(len(patch.front_edge(p, triangles[:, ::-1], x, False)[0]))
+
+    def test_perspective_support_reprojects_to_the_same_location(self):
+        p = np.array([[0., 2., 1.], [2., -4., 1.], [1., 6., -1.], [0., -3., -2.]])
+        cam = np.array([.15, -.3, .04])
+        levels = np.array([-.9, 0., 1.1])
+        i, z, a, b, t, _ = patch.profile_edge(cam, p, np.array([[0, 2], [1, 3]]), levels)
+        np.testing.assert_array_equal(a, 0)
+        q = patch.between(len(p), a, b, t) @ p
+        w = 1. + q[:, 0]*cam[2]
+        np.testing.assert_allclose((q[:, 0]*cam[0]-q[:, 1])/w, levels[i], atol=1e-12)
+        np.testing.assert_allclose((q[:, 0]*cam[1]+q[:, 2])/w, z)
+
+    def test_motion_includes_profile_and_keeps_corners_together(self):
+        surface = patch.Patch(*fixture())
+        camera = np.array([[2., 0., 0., 0.], [0., -2., 0., 0.], [0., 0., 0., 1.]])
+        rest = np.zeros_like(surface.p)
+        sample = row()
+        def solve():
+            return motion.solve(surface, rest, observations(), sample, [camera, camera],
+                                0, np.full((2, 33), 4.))
+        np.testing.assert_allclose(solve(), 0., atol=1.e-10)
+        sample[10:43] = 6.*np.sin(np.linspace(0., np.pi, 33))**2
+        moved = solve()
+        self.assertTrue(np.all(np.isfinite(moved)))
+        seam = surface.rim + (surface.rim_map @ moved).reshape(2, 33, 3)
+        opening = seam[0, :, 1]-seam[1, :, 1]
+        self.assertGreater(opening[16], 5.5)
+        self.assertLess(np.max(opening[[0, -1]]), 0.)
+
+    def test_missing_calibration_does_not_drive_motion(self):
+        bad = row()
+        bad[104] = 0.
+        for value in (bad, row()[:-1], np.full(160, np.nan)):
+            with self.assertRaises(ValueError):
+                motion.Exposure(value)
+        with self.assertRaises(ValueError):
+            patch.between(2, [0], [-1], [.25])
+        data, p = fixture()
+        data["edge"][:, 2] = data["edge"][:, 1]
+        with self.assertRaises(ValueError):
+            patch.Patch(data, p)
