@@ -12,7 +12,7 @@ from thrum_pipeline.export.skinned import Rig
 from thrum_pipeline.sculpt.joint.basewear import covers, dress, pattern, style_of
 from thrum_pipeline.sculpt.joint.cover import Drawn, body_of, cover
 from thrum_pipeline.sculpt.joint.motion_check import Glb
-from scripts.build_mara_gnm_multires_stage0 import export_clay_glb
+from thrum_pipeline.sculpt.clay_body import export_clay_glb
 
 
 class WearTests(unittest.TestCase):

@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.build_mara_makehuman_guides import build_makehuman_pose_rotvecs
+from scripts.build_pose_guides import build_makehuman_pose_rotvecs
 from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
 from thrum_pipeline.sculpt.lbs_torch import DifferentiableGNMBody, gnm_yup_to_blender_zup_torch
 from thrum_pipeline.sculpt.normal_depth import decode_normal_map
@@ -547,7 +547,7 @@ def _detect_front_glr_head_anchors_fit(
 ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Reuse Stage-0 Front GLR head/face landmark detector when available (gracefully returns [] otherwise)."""
     try:
-        from scripts.build_mara_gnm_multires_stage0 import detect_front_head_glr_anchors
+        from thrum_pipeline.sculpt.clay_body import detect_front_head_glr_anchors
 
         return detect_front_head_glr_anchors(adapter, full_to_skin, groups, rgb_full, mask_full, 240, 360)
     except Exception:

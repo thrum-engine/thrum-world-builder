@@ -32,9 +32,9 @@ SCULPT_READY_ROOT = ROOT / "workspace" / "sculpt-ready"
 # Proven 10-view pose guides (`stick` uses pure thin joint-line skeleton from spiral_open_a!)
 GUIDE_SOURCES: dict[str, tuple[Path, str]] = {
     "stick": (ROOT / "workspace" / "spiral-open-a-guides", "stick_{view}.png"),
-    "mono": (ROOT / "workspace" / "mara-h3-spike" / "guides", "mono_{view}.png"),
-    "clay": (ROOT / "workspace" / "mara-makehuman-10view" / "guides", "guide_{view}.png"),
-    "mask": (ROOT / "workspace" / "mara-makehuman-10view" / "guides", "guide_{view}_mask.png"),
+    "mono": (ROOT / "workspace" / "pose-guides", "mono_{view}.png"),
+    "clay": (ROOT / "workspace" / "pose-guides", "guide_{view}.png"),
+    "mask": (ROOT / "workspace" / "pose-guides", "guide_{view}_mask.png"),
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,48}$")

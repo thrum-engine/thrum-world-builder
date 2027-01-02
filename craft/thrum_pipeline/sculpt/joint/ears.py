@@ -152,7 +152,7 @@ def _normals(net, rgb: np.ndarray, at, mm: float) -> np.ndarray:
 
 def _marks(skin: Skin, rgb: np.ndarray, side: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Points of rim and inner ridge the landmark network finds: skin point, place and spread as fractions of the picture."""
-    from scripts.build_mara_gnm_multires_stage0 import _build_glr_to_body_index_map
+    from thrum_pipeline.sculpt.ray_lock_solver import _build_glr_to_body_index_map
     from thrum_pipeline.verify.likeness.metrics import detect_glr_landmarks
 
     slots, body = _build_glr_to_body_index_map(skin.adapter, "vit_large")

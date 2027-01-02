@@ -1,7 +1,7 @@
 """Standalone CLI to measure a 10-view turnaround set for same-pose & same-body consistency.
 
 Examples:
-  .venv/bin/python scripts/check_turnaround_set.py workspace/mara-makehuman-10view
+  .venv/bin/python scripts/check_turnaround_set.py workspace/<person>
   .venv/bin/python scripts/check_turnaround_set.py workspace/ciara-makehuman-10view
   .venv/bin/python scripts/check_turnaround_set.py workspace/playground/cohort_henrik
   .venv/bin/python scripts/check_turnaround_set.py workspace/turnaround-mannequin --views-dir workspace/turnaround-mannequin --prefix mannequin_

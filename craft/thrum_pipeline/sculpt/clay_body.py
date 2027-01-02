@@ -1,93 +1,33 @@
-"""Build Mara's Stage 0 (Front) full-body sculpt on pure-quad Catmull-Clark GNM Body v4.
-
-Pure-quad Catmull-Clark `L0 -> L1 -> L2` (`507,970` verts, `0.82 mm` head / `1.08 mm` hand
-spacing, ZERO marching-cubes voxels, ZERO pose/wrist/ankle hacks):
-  00_base_l0      : Clean posed GNM pure-quad skin (`mannequin_pose_fitted.glb`, untouched pose)
-  01_inplane_l0   : Joint orthographic silhouette SDF + 512px GLR facial anchors + generic
-                    error-gated 2D interior normal-map optical-flow UV alignment (rim pinned)
-  02_inplane_l1   : Catmull-Clark L1 (`127k` verts) subdivision checkpoint
-  04_sculpt_l2    : Catmull-Clark L2 (`508k` verts) 1-shot convex 2D Screened-Poisson ->
-                    C1 Catmull-Rom 3D harmonic ray projection + flush anatomical eyeballs +
-                    curvature-aligned quad triangulation on export
-"""
+"""The posed body as clay: unfold its joints, seat the eyes in their lids, find the face in the front picture and write a GLB."""
 
 from __future__ import annotations
 
-import argparse
-import json
-import shutil
-import sys
-import time
 from pathlib import Path
 
 import cv2
 import numpy as np
-import torch
 import trimesh
-from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from scripts.build_mara_makehuman_guides import build_makehuman_pose_rotvecs
-from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
+from thrum_pipeline.gnm.body_adapter import GNMBodyAdapter
 from thrum_pipeline.sculpt.eye_locks import (
     build_lacrimal_wet_edge_strip,
     extract_ordered_eyelid_rim,
     fit_eye_globe_sphere,
 )
-from thrum_pipeline.sculpt.lbs_torch import DifferentiableGNMBody
-from thrum_pipeline.sculpt.normal_depth import (
-    calibrate_normal_map_to_ortho,
-    decode_normal_map,
-    encode_normal_map,
-)
 from thrum_pipeline.sculpt.people_locks import (
-    auto_orient_normal_map,
     blender_zup_to_gnm_yup_np,
-    compute_people_freedom_mask,
-    enforce_eyeball_clearance,
     gnm_yup_to_blender_zup_np,
     rigid_reattach_interior_parts,
 )
-from thrum_pipeline.sculpt.universal_sculpt import (
-    SingleViewSculptConfig,
-    sculpt_single_view_universal,
-)
 from thrum_pipeline.sculpt.ray_lock_solver import _build_glr_to_body_index_map
 from thrum_pipeline.sculpt.sparse_multires import (
-    CameraModel,
-    ViewSensor,
     catmull_clark_limit,
     edge_incidence,
     quads_to_triangles,
     quads_to_triangles_adaptive,
-    smooth_ramp,
     unit_vectors,
 )
 from thrum_pipeline.verify.likeness.metrics import detect_glr_landmarks
-
-WS = ROOT / "workspace/mara-makehuman-10view"
-VIEWS_DIR = WS / "views"
-MAPS_DIR = WS / "maps"
-PUB_DIR = ROOT / "web/public/sculpt-inspector/mara_makehuman_10view"
-
-
-def load_full_gnm_reference_pose(
-    adapter: GNMBodyAdapter, skin_vidx: np.ndarray, skin_bl: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Build a 37,105-vert GNM reference array whose skin matches `skin_bl`, plus neutral rest skin."""
-    gnm_fit = np.load(ROOT / "workspace/m0d-gnm-prediction/mara_gnm_fit.npz")
-    body = DifferentiableGNMBody(device="cpu")
-    v_rest, j_rest = body.evaluate_neutral(torch.tensor(gnm_fit["body_identity"], dtype=torch.float32))
-    rv = build_makehuman_pose_rotvecs(tuple(adapter.control_joint_names))
-    with torch.no_grad():
-        v_full_ref = body.pose_lbs(v_rest, j_rest, rv).detach().cpu().numpy().astype(np.float64)
-    v_rest_skin_bl = gnm_yup_to_blender_zup_np(v_rest.detach().cpu().numpy().astype(np.float64)[skin_vidx])
-    v_full_cur = v_full_ref.copy()
-    v_full_cur[skin_vidx] = blender_zup_to_gnm_yup_np(skin_bl)
-    return rigid_reattach_interior_parts(adapter, v_full_ref, v_full_cur), v_rest_skin_bl
 
 
 def _unfold_lbs_joint_creases(
@@ -515,267 +455,3 @@ def detect_front_head_glr_anchors(
         flush=True,
     )
     return [(skin_lidx, c_mapped, w_clean)]
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Build Mara Stage 0 (Front) via pure-quad Catmull-Clark GNM multires.")
-    ap.add_argument("--work-res", type=int, default=2240, help="Long-edge sensor resolution for Front maps")
-    ap.add_argument("--levels", type=int, default=2, help="Catmull-Clark multires levels (2 = 508k verts)")
-    ap.add_argument("--max-edge-mm", type=float, default=0.0, help="Conformal refinement threshold (0 = pure Catmull-Clark L2 quads, zero diagonal waffle)")
-    ap.add_argument("--trace-dir", type=Path, default=WS / "s0_gnm_v6", help="Sub-step output folder")
-    ap.add_argument("--publish", action="store_true", help="Publish final GLB to MAIN steps/step_0_front.glb")
-    ap.add_argument("--limit-surface", action="store_true", help="Apply exact Catmull-Clark limit surface on export")
-    ap.add_argument(
-        "--resume-from",
-        choices=("", "01_inplane_l0", "02_prealign_l1", "02b_overhang_l1"),
-        default="",
-        help="Resume from a cached .npz substep checkpoint inside --checkpoint-dir (or --trace-dir) for fast iteration",
-    )
-    ap.add_argument(
-        "--checkpoint-dir",
-        type=Path,
-        default=None,
-        help="Optional directory for .npz substep checkpoints (defaults to --trace-dir)",
-    )
-    ap.add_argument(
-        "--no-calibrate-ortho",
-        action="store_true",
-        help="Disable SO(3) camera-ray perspective-pitch normal-map calibration",
-    )
-    args = ap.parse_args()
-
-    t0 = time.monotonic()
-    args.trace_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1. Load GNM Body v4 pure-quad SKIN topology + clean posed base (`mannequin_pose_fitted.glb`, NO pose edits!)
-    adapter = GNMBodyAdapter(DEFAULT_GNM_BODY_NPZ)
-    skin_mask = adapter.vertex_groups["skin"] > 0.5
-    skin_vidx = np.flatnonzero(skin_mask).astype(np.int32)
-    full_to_skin = np.full(adapter.num_vertices, -1, dtype=np.int32)
-    full_to_skin[skin_vidx] = np.arange(len(skin_vidx), dtype=np.int32)
-    q_keep = np.all(skin_mask[adapter.quads], axis=1)
-    q0 = full_to_skin[adapter.quads[q_keep]].astype(np.int32)
-    groups = {k: np.asarray(v[skin_vidx], dtype=np.float64) for k, v in adapter.vertex_groups.items()}
-
-    m_base = trimesh.load(str(WS / "mannequin_pose_fitted.glb"), force="mesh")
-    v0_bl = gnm_yup_to_blender_zup_np(np.asarray(m_base.vertices, dtype=np.float64))
-    full_ref_yup, v_rest_skin_bl = load_full_gnm_reference_pose(adapter, skin_vidx, v0_bl)
-
-    mouth_sock_init = np.clip(groups.get("mouth_sock", np.zeros(len(v0_bl))), 0.0, 1.0)
-    skin_ext_init = np.clip(groups.get("skin_exterior", np.ones(len(v0_bl))), 0.0, 1.0)
-    cav_init = (mouth_sock_init > 0.5) | (skin_ext_init < 0.5)
-    v0_bl, n_lbs_unfolded = _unfold_lbs_joint_creases(v0_bl, v_rest_skin_bl, q0, cav_init)
-    if n_lbs_unfolded > 0:
-        print(f"[Base LBS Unfold] Gently relaxed {n_lbs_unfolded} pose-induced LBS crease edges", flush=True)
-
-    # 2. Load calibrated Front camera + native high-res reference photo, mask, and normals
-    solved = json.loads((WS / "solved_cameras.json").read_text())
-    cam_d = dict(solved["views"]["front"]["camera"])
-    if "target_blender_m" not in cam_d and "target_gltf_m" in cam_d:
-        tg = cam_d["target_gltf_m"]
-        cam_d["target_blender_m"] = [float(tg[0]), float(-tg[2]), float(tg[1])]
-
-    rgb_full = np.asarray(Image.open(VIEWS_DIR / "front.png").convert("RGB"), dtype=np.uint8)
-    mask_full = np.asarray(Image.open(MAPS_DIR / "front_mask.png").convert("L"), dtype=np.uint8) > 127
-    n_rgb_full = np.asarray(Image.open(MAPS_DIR / "front_normal.png").convert("RGB"), dtype=np.uint8)
-
-    nh, nw = n_rgb_full.shape[:2]
-    sc = float(args.work_res) / float(max(nh, nw))
-    w = int(round(nw * sc))
-    h = int(round(nh * sc))
-    mask_w = cv2.resize(mask_full.astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_NEAREST) > 127
-    n_rgb_w = cv2.resize(n_rgb_full, (w, h), interpolation=cv2.INTER_AREA)
-    cam_w = CameraModel.from_orbit_dict(cam_d, width=w, height=h)
-
-    n_dec = decode_normal_map(n_rgb_w, blur_sigma=0.6)
-    n_cam, signs, sign_sc = auto_orient_normal_map(n_dec, v0_bl, q0, cam_w, mask_w)
-    cal_info: dict = {"applied": False}
-    if not args.no_calibrate_ortho:
-        n_cam, cal_info = calibrate_normal_map_to_ortho(n_cam, v0_bl, q0, cam_w, mask_w)
-    depth_near = None
-    dp = MAPS_DIR / "front_depth.png"
-    if dp.is_file():
-        d_raw = np.asarray(Image.open(dp).convert("L"), dtype=np.float32) / 255.0
-        depth_near = cv2.resize(d_raw, (w, h), interpolation=cv2.INTER_AREA).astype(np.float64)
-    print(f"[Front Sensor] {w}x{h} (ortho_scale={cam_w.ortho_scale_m:.4f}m) | normal_signs={signs} (score={sign_sc:.3f}) | ortho_cal={cal_info}", flush=True)
-
-    # Pure uniform cam_toward sculpting solves palm/wrist/foot depth continuously without wrist-shear seams!
-    v_eyes_0 = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v0_bl, skin_quads_l0=q0, skin_groups_l0=groups)
-    export_clay_glb(v0_bl, q0, args.trace_dir / "00_base_l0.glb", adapter=adapter, v_full_eyes_yup=v_eyes_0)
-
-    front_sensor = ViewSensor(
-        "front",
-        cam_w,
-        mask_w,
-        normal_cam=n_cam,
-        depth_near=depth_near,
-        view_weight=1.4,
-        normal_weight=1.0,
-        contour_weight=1.0,
-        depth_weight=0.18 if depth_near is not None else 0.0,
-        z_tol_m=0.016,
-    )
-    m0 = front_sensor.evaluate_quick_metrics(v0_bl, q0)
-    print(f"[00_base_l0]     metrics={m0}", flush=True)
-
-    # 3. Detect 512px-normalized GLR facial anchors (skip when resuming from cached ckpt_01_inplane_l0.npz with anc_pin_l0!)
-    ckpt_dir = args.checkpoint_dir or args.trace_dir
-    ckpt01_p = ckpt_dir / "ckpt_01_inplane_l0.npz"
-    can_skip_glr = False
-    if args.resume_from and ckpt01_p.is_file():
-        with np.load(ckpt01_p, allow_pickle=False) as _d:
-            can_skip_glr = "anc_pin_l0" in _d.files
-    if can_skip_glr:
-        inplane_anchors = []
-        print(f"[GLR] Skipped detection (resuming from {args.resume_from} in {ckpt_dir})", flush=True)
-    else:
-        inplane_anchors = detect_front_head_glr_anchors(adapter, full_to_skin, groups, rgb_full, mask_full, w, h)
-
-    freedom_base = compute_people_freedom_mask(v0_bl, groups, scope="whole_body")
-    mouth_sock = np.clip(groups.get("mouth_sock", np.zeros(len(v0_bl))), 0.0, 1.0)
-    skin_ext = np.clip(groups.get("skin_exterior", np.ones(len(v0_bl))), 0.0, 1.0)
-    observe_mask = np.clip(skin_ext * (1.0 - mouth_sock), 0.0, 1.0)
-    cavity_mask = ((mouth_sock > 0.5) | (skin_ext < 0.5)).astype(np.float64)
-
-    # Keep mild ear damping (0.20) and full hand freedom so fingertips, forearm edges,
-    # ears, and head crown lock tightly onto `front_mask.png` (`IoU >= 0.993`, spill < 0.8%).
-    ear_m = groups.get("ears", np.zeros(len(v0_bl)))
-    ip_freedom = freedom_base * (1.0 - 0.20 * smooth_ramp(0.20, 0.75, ear_m))
-
-    # 4. Run the asset-agnostic universal Stage-0 sculpt pipeline (L0 inplane -> L1 C2 prealign ->
-    #    L1 C2 overhang rims -> L2 pure-quad Biharmonic Screened-Poisson -> L2 ray-only C2 polish)
-    v_eyes_1_holder: list[np.ndarray] = []
-
-    def _on_substep(step_name: str, v_step: np.ndarray, f_step: np.ndarray, _met: dict) -> None:
-        if step_name == "01_inplane_l0":
-            ve = _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, v_step, skin_quads_l0=q0, skin_groups_l0=groups)
-            v_eyes_1_holder[:] = [ve]
-            export_clay_glb(v_step, f_step, args.trace_dir / "01_inplane_l0.glb", adapter=adapter, v_full_eyes_yup=ve)
-        elif step_name == "02_prealign_l1":
-            export_clay_glb(v_step, f_step, args.trace_dir / "02_prealign_l1.glb")
-
-    cfg = SingleViewSculptConfig(
-        subdiv_levels=int(args.levels),
-        max_edge_mm=float(args.max_edge_mm),
-    )
-    res = sculpt_single_view_universal(
-        v0_bl,
-        q0,
-        cam_w,
-        mask_w,
-        n_cam,
-        depth_near=depth_near,
-        inplane_anchors=inplane_anchors,
-        freedom_mask=ip_freedom,
-        cavity_mask=cavity_mask,
-        exterior_mask=skin_ext,
-        config=cfg,
-        checkpoint_dir=ckpt_dir,
-        resume_from=(args.resume_from or None),
-        on_substep=_on_substep,
-        verbose=True,
-    )
-    v_sculpt = res.verts_final
-    f_solve = res.faces_final
-    v1_aligned = res.verts_l1
-    q1 = res.quads_l1
-    ext_solve = res.exterior_mask_final
-    cav_solve = res.cavity_mask_final
-    p_metrics = res.metrics.get("03_poisson_l2", {})
-    v_eyes_1 = (
-        v_eyes_1_holder[0]
-        if v_eyes_1_holder
-        else _seat_eyeballs_flush(adapter, full_ref_yup, skin_vidx, res.verts_l0_aligned, skin_quads_l0=q0, skin_groups_l0=groups)
-    )
-    # Note: Do NOT overwrite `sculpt_view_mesh_poisson`'s smooth harmonic socket continuation with a
-    # rigid `follow_frozen_cavities` step (which previously tore a 1-2 mm step at the outer canthus)!
-
-    # Fit smooth anatomical eyeball globes directly flush against the sculpted eyelid rims
-    v_full_eyes = _seat_eyeballs_flush(
-        adapter,
-        full_ref_yup,
-        skin_vidx,
-        v_sculpt[: len(v0_bl)],
-        sculpted_skin_bl=v_sculpt,
-        recess_behind_lid_m=0.00035,
-        skin_quads_l0=q0,
-        skin_groups_l0=groups,
-    )
-    eye_globes = _fit_flush_eyeball_globes(
-        v_sculpt[: len(v0_bl)],
-        q0,
-        groups,
-        v_full_eyes,
-        adapter,
-        clearance_m=0.00035,
-        sculpted_skin_l2=v_sculpt,
-        exterior_mask_l2=(ext_solve > 0.5) & (cav_solve <= 0.5),
-    )
-    v_sculpt, n_push = _enforce_globe_clearance(
-        v_sculpt,
-        f_solve,
-        eye_globes,
-        (ext_solve > 0.5) & (cav_solve <= 0.5),
-        clearance_m=0.00025,
-    )
-    lid_margins = _build_eye_lid_margins(v_sculpt[: len(v0_bl)], q0, groups, eye_globes)
-
-    # Export trace checkpoints (`02_inplane_l1.glb`, `04_sculpt_l2.glb`)
-    export_clay_glb(v1_aligned, q1, args.trace_dir / "02_inplane_l1.glb", adapter=adapter, v_full_eyes_yup=v_eyes_1)
-    final_glb = args.trace_dir / "04_sculpt_l2.glb"
-    export_clay_glb(
-        v_sculpt,
-        f_solve,
-        final_glb,
-        adapter=adapter,
-        eye_globes=eye_globes,
-        lid_margins=lid_margins,
-        include_eyes=True,
-        limit=bool(args.limit_surface),
-    )
-    front_sensor.clear_cache()
-    m_fin = front_sensor.evaluate_quick_metrics(v_sculpt, f_solve)
-    print(
-        f"[04_sculpt_l2  ] verts={len(v_sculpt)} eye_push={n_push} poisson={p_metrics} metrics={m_fin}",
-        flush=True,
-    )
-
-    if args.publish:
-        dst = PUB_DIR / "steps/step_0_front.glb"
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(final_glb, dst)
-        # Keep Sculpt Inspector manifest pinned to Stage 0 so `/sculpt.html` shows Stage 0 live!
-        mp = PUB_DIR / "manifest.json"
-        if mp.is_file():
-            m = json.loads(mp.read_text())
-            m["title"] = f"Mara (GNM Pure-Quad Stage 0 Front Lock — {args.trace_dir.name})"
-            m["sculpt_glb"] = "steps/step_0_front.glb"
-            m["default_stage_idx"] = 0
-            m["stages"] = [{
-                "key": "stage_0_front",
-                "label": f"0. Front Locked ({args.trace_dir.name})",
-                "focus_view": "front",
-                "glb": "steps/step_0_front.glb",
-            }]
-            for vw in m.get("views", []):
-                if vw.get("view_name") == "front":
-                    vw["diagnostics"] = {
-                        "iou": m_fin.get("iou"),
-                        "normal_deg_p50": m_fin.get("normal_deg_p50"),
-                        "normal_deg_p90": m_fin.get("normal_deg_p90"),
-                    }
-            mp.write_text(json.dumps(m, indent=2) + "\n")
-        idx_p = PUB_DIR.parent / "index.json"
-        if idx_p.is_file():
-            idx = json.loads(idx_p.read_text())
-            for ch in idx.get("characters", []):
-                if ch.get("id") == "mara" and "main" in ch:
-                    ch["main"]["label"] = f"Stage 0 Front Locked ({args.trace_dir.name})"
-            idx_p.write_text(json.dumps(idx, indent=2) + "\n")
-        print(f"[Published MAIN] {dst}", flush=True)
-
-    print(f"[DONE] Total elapsed {time.monotonic() - t0:.1f}s -> {final_glb}", flush=True)
-
-
-if __name__ == "__main__":
-    main()

@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from scripts.build_mara_gnm_multires_stage0 import _build_glr_to_body_index_map
+from thrum_pipeline.sculpt.ray_lock_solver import _build_glr_to_body_index_map
 from thrum_pipeline.sculpt.joint.model import Skin
 
 FACE_VIEWS = ("front", "front_west", "front_east", "above", "below")

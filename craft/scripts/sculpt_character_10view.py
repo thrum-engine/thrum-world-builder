@@ -37,12 +37,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.build_mara_gnm_10view_raylocked import (
-    SHEET_ORDER,
-    STAGE_ORDER,
-    render_turnaround_clay_sheet,
+from scripts.fit_character_gnm_shape_pose import (
+    clean_workspace_floor_shadows,
+    fit_shape_and_pose,
+    register_mannequin_ears_to_solved_cameras,
 )
-from scripts.build_mara_gnm_multires_stage0 import (
+from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
+from thrum_pipeline.sculpt.clay_body import (
     _build_eye_lid_margins,
     _enforce_globe_clearance,
     _fit_flush_eyeball_globes,
@@ -51,13 +52,6 @@ from scripts.build_mara_gnm_multires_stage0 import (
     detect_front_head_glr_anchors,
     export_clay_glb,
 )
-from scripts.fit_character_gnm_shape_pose import (
-    clean_workspace_floor_shadows,
-    fit_shape_and_pose,
-    register_mannequin_ears_to_solved_cameras,
-)
-from scripts.solve_mara_makehuman_10view_cameras import solve_view_against_mannequin
-from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
 from thrum_pipeline.sculpt.lbs_torch import DifferentiableGNMBody
 from thrum_pipeline.sculpt.normal_depth import (
     calibrate_normal_map_to_ortho,
@@ -76,9 +70,11 @@ from thrum_pipeline.sculpt.sparse_multires import (
     catmull_clark_operator,
     compute_vertex_normals,
     feather_protection_mask,
+    quads_to_triangles,
     rasterize_triangle_id_and_depth,
     refine_coarse_quads_conformal,
     smooth_ramp,
+    unit_vectors,
 )
 from thrum_pipeline.sculpt.universal_sculpt import (
     SingleViewSculptConfig,
@@ -89,6 +85,210 @@ from thrum_pipeline.sculpt.universal_sculpt import (
 from thrum_pipeline.verify.sculpt_fidelity.audit_cli import run_sculpt_audit
 
 INSPECTOR_ROOT = ROOT / "web" / "public" / "sculpt-inspector"
+
+STAGE_ORDER: list[tuple[str, str]] = [
+    ("front", "Front (0°)"),
+    ("west", "West Profile (+90°)"),
+    ("east", "East Profile (-90°)"),
+    ("back", "Back (180°)"),
+    ("front_west", "Front West (+45°)"),
+    ("front_east", "Front East (-45°)"),
+    ("back_west", "Back West (+135°)"),
+    ("back_east", "Back East (-135°)"),
+    ("above", "Above (+28°)"),
+    ("below", "Below (-22°)"),
+]
+
+
+SHEET_ORDER: list[str] = [
+    "front", "front_west", "front_east", "above", "below",
+    "west", "east", "back_west", "back_east", "back",
+]
+
+
+def render_turnaround_clay_sheet(
+    v_bl: np.ndarray,
+    quads: np.ndarray,
+    solved: dict[str, Any],
+    out_path: Path,
+    *,
+    title: str = "10-View Spiral Ray-Locked Sculpt Clay",
+) -> None:
+    """Render a labeled 2x5 clay turnaround proof sheet across all 10 calibrated views."""
+    tris = quads_to_triangles(quads).astype(np.int32)
+    vn = compute_vertex_normals(v_bl, quads)
+    l_key = unit_vectors(np.array([[0.38, 0.36, 0.85]]))[0]
+    tiles = []
+    for vn_name in SHEET_ORDER:
+        cd = dict(solved["views"][vn_name]["camera"])
+        if "target_blender_m" not in cd and "target_gltf_m" in cd:
+            tg = cd["target_gltf_m"]
+            cd["target_blender_m"] = [float(tg[0]), float(-tg[2]), float(tg[1])]
+        w, h = 360, 536
+        cam = CameraModel.from_orbit_dict(cd, width=w, height=h)
+        tb, _ = rasterize_triangle_id_and_depth(v_bl, tris, cam)
+        img = np.full((h, w, 3), (24, 28, 34), dtype=np.uint8)
+        hit = tb >= 0
+        if hit.any():
+            tv = tris[tb[hit]]
+            nw = unit_vectors(vn[tv[:, 0]] + vn[tv[:, 1]] + vn[tv[:, 2]])
+            nc = unit_vectors(cam.world_normals_to_cam(nw))
+            sh = np.clip(0.18 + 0.82 * np.maximum(0.0, nc @ l_key), 0.0, 1.0)
+            img[hit] = (sh[:, None] * 235.0).astype(np.uint8)
+        cv2.putText(img, vn_name, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.72, (235, 240, 248), 2, cv2.LINE_AA)
+        tiles.append(img)
+    grid = np.vstack([np.hstack(tiles[:5]), np.hstack(tiles[5:])])
+    hdr = np.full((36, grid.shape[1], 3), (18, 22, 26), dtype=np.uint8)
+    cv2.putText(hdr, title, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (230, 238, 245), 1, cv2.LINE_AA)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.vstack([hdr, grid])).save(out_path)
+
+
+def solve_view_against_mannequin(
+    v_bl: np.ndarray,
+    f_all: np.ndarray,
+    vn_bl: np.ndarray,
+    vname: str,
+    init_az: float,
+    init_el: float,
+    base_ortho: float,
+    mask_full: np.ndarray,
+    n_cam_full: np.ndarray,
+) -> tuple[dict, dict]:
+    """Solve 5-DOF rigid orthographic camera against the COMPLETE closed 3D mannequin."""
+    ws, hs = 360, 540
+    m_s = cv2.resize(mask_full.astype(np.uint8) * 255, (ws, hs), interpolation=cv2.INTER_NEAREST) > 127
+    n_s = cv2.resize(n_cam_full.astype(np.float32), (ws, hs), interpolation=cv2.INTER_AREA)
+    n_s /= np.maximum(1e-6, np.linalg.norm(n_s, axis=-1, keepdims=True))
+
+    if vname == "front":
+        cd = {
+            "camera_mode": "ortho",
+            "mode": "ortho",
+            "azimuth_deg": 0.0,
+            "elevation_deg": 0.0,
+            "distance_m": 4.0,
+            "ortho_scale_m": base_ortho,
+            "focal_mm": 85.0,
+            "target_blender_m": [0.0, 0.0, 0.0],
+            "target_gltf_m": [0.0, 0.0, 0.0],
+            "width": mask_full.shape[1],
+            "height": mask_full.shape[0],
+        }
+        cam = CameraModel.from_orbit_dict(cd, width=ws, height=hs)
+        tb, _ = rasterize_triangle_id_and_depth(v_bl, f_all, cam)
+        hit = tb >= 0
+        iou = float((hit & m_s).sum()) / max(1, int((hit | m_s).sum()))
+        return cd, {"iou": round(iou, 4), "med_deg": 0.0, "clamped": False}
+
+    # Wide, physically sensible bounds around each nominal turnaround angle
+    if vname in ("above", "below"):
+        az_lo, az_hi = -12.0, 12.0
+        el_lo, el_hi = (2.0, 42.0) if vname == "above" else (-42.0, -2.0)
+        az_grid = np.array([-4.0, 0.0, 4.0])
+        el_grid = np.linspace(el_lo + 2.0, el_hi - 2.0, 9)
+    elif vname == "back":
+        az_lo, az_hi = 165.0, 195.0
+        el_lo, el_hi = -6.0, 6.0
+        az_grid = np.linspace(170.0, 190.0, 5)
+        el_grid = np.array([0.0])
+    elif vname in ("west", "east"):
+        az_lo, az_hi = init_az - 20.0, init_az + 20.0
+        el_lo, el_hi = -6.0, 6.0
+        az_grid = np.linspace(az_lo + 2.0, az_hi - 2.0, 9)
+        el_grid = np.array([0.0])
+    else:
+        # 3/4 obliques (front_west, front_east, back_west, back_east): search full ±36 deg window!
+        az_lo, az_hi = init_az - 36.0, init_az + 36.0
+        el_lo, el_hi = -8.0, 8.0
+        az_grid = np.linspace(az_lo + 2.0, az_hi - 2.0, 13)
+        el_grid = np.array([0.0])
+
+    # Precompute torso+head core weight mask (y_frac < 0.88, ignore arms-only edge drift when finding yaw)
+    def eval_x(x):
+        az = float(np.clip(x[0], az_lo, az_hi))
+        el = float(np.clip(x[1], el_lo, el_hi))
+        sf = float(np.clip(x[2], 0.90, 1.12))
+        tx = float(np.clip(x[3], -0.08, 0.08))
+        tz = float(np.clip(x[4], -0.08, 0.08))
+        az_r = np.deg2rad(az)
+        el_r = np.deg2rad(el)
+        # Translate target along camera right & world up so horizontal alignment works at ALL azimuths (incl. ±90°!)
+        c_right = np.array([np.cos(az_r), np.sin(az_r), 0.0], dtype=np.float64)
+        tb = c_right * tx + np.array([0.0, 0.0, tz], dtype=np.float64)
+        tg = np.array([tb[0], tb[2], -tb[1]], dtype=np.float64)
+        cd = {
+            "camera_mode": "ortho",
+            "mode": "ortho",
+            "azimuth_deg": az,
+            "elevation_deg": el,
+            "distance_m": 4.0,
+            "ortho_scale_m": base_ortho * sf,
+            "focal_mm": 85.0,
+            "target_blender_m": tb.tolist(),
+            "target_gltf_m": tg.tolist(),
+            "width": mask_full.shape[1],
+            "height": mask_full.shape[0],
+        }
+        cam = CameraModel.from_orbit_dict(cd, width=ws, height=hs)
+        tb, _ = rasterize_triangle_id_and_depth(v_bl, f_all, cam)
+        hit = tb >= 0
+        both = hit & m_s
+        n_both = int(both.sum())
+        if n_both < 300:
+            return 200.0, cd, {"iou": 0.0, "med_deg": 99.0}
+        iou = float(n_both) / max(1, int((hit | m_s).sum()))
+        hy, hx = np.nonzero(both)
+        tv = f_all[tb[hy, hx]]
+        nw = unit_vectors(vn_bl[tv[:, 0]] + vn_bl[tv[:, 1]] + vn_bl[tv[:, 2]])
+        sn = unit_vectors(cam.world_normals_to_cam(nw))
+        nr = n_s[hy, hx]
+        core = (sn[:, 2] > 0.25) & (nr[:, 2] > 0.25)
+        if np.any(core):
+            ang = np.rad2deg(np.arccos(np.clip(np.sum(sn[core] * nr[core], axis=-1), -1.0, 1.0)))
+            med = float(np.median(ang))
+        else:
+            med = 45.0
+        # Jointly optimize silhouette overlap + surface normal orientation agreement
+        loss = 0.85 * med + 60.0 * (1.0 - iou) + 8.0 * abs(sf - 1.0)
+        return loss, cd, {"iou": round(iou, 4), "med_deg": round(med, 2)}
+
+    best_x = np.array([init_az, init_el, 1.0, 0.0, 0.0], dtype=np.float64)
+    best_l = 1e9
+    for a in az_grid:
+        for e in el_grid:
+            cand = np.array([a, e, 1.0, 0.0, 0.0])
+            lv, _, _ = eval_x(cand)
+            if lv < best_l:
+                best_l = lv
+                best_x = cand
+
+    step_vec = np.array([
+        4.0 if vname not in ("above", "below") else 2.0,
+        3.0 if vname in ("above", "below") else 1.5,
+        0.03,
+        0.04,
+        0.04,
+    ], dtype=np.float64)
+    simplex = np.tile(best_x, (len(best_x) + 1, 1))
+    for k in range(len(best_x)):
+        simplex[k + 1, k] += step_vec[k]
+
+    res = minimize(
+        lambda x: eval_x(x)[0],
+        x0=best_x,
+        method="Nelder-Mead",
+        options={"initial_simplex": simplex, "maxiter": 140, "xatol": 0.1, "fatol": 0.02},
+    )
+    _, best_cd, best_st = eval_x(res.x)
+    az_f, el_f = best_cd["azimuth_deg"], best_cd["elevation_deg"]
+    clamped = (
+        abs(az_f - az_lo) < 0.2
+        or abs(az_f - az_hi) < 0.2
+        or (vname in ("above", "below") and (abs(el_f - el_lo) < 0.2 or abs(el_f - el_hi) < 0.2))
+    )
+    best_st["clamped"] = bool(clamped)
+    return best_cd, best_st
 
 
 def _load_character_gnm_reference_pose(

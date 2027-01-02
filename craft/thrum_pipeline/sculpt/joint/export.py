@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from scripts.build_mara_gnm_multires_stage0 import (
+from thrum_pipeline.sculpt.clay_body import (
     _build_eye_lid_margins,
     _enforce_globe_clearance,
     _fit_flush_eyeball_globes,

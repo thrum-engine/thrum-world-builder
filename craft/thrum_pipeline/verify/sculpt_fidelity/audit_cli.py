@@ -2947,11 +2947,11 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples:\n"
             "  THRUM_OFFLINE=1 .venv/bin/python -m thrum_pipeline.verify.sculpt_fidelity.audit_cli \\\n"
-            "    --mesh web/public/sculpt-inspector/mara_makehuman_10view/steps/step_0_front.glb \\\n"
-            "    --cameras workspace/mara-makehuman-10view/solved_cameras.json \\\n"
-            "    --views-dir workspace/mara-makehuman-10view/views \\\n"
-            "    --maps-dir workspace/mara-makehuman-10view/maps \\\n"
-            "    --views front --out-dir workspace/mara-makehuman-10view/audit_s0\n"
+            "    --mesh web/public/sculpt-inspector/<sculpt>/steps/step_0_front.glb \\\n"
+            "    --cameras workspace/<person>/solved_cameras.json \\\n"
+            "    --views-dir workspace/<person>/views \\\n"
+            "    --maps-dir workspace/<person>/maps \\\n"
+            "    --views front --out-dir workspace/<person>/audit_s0\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

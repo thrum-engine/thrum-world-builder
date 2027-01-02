@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.build_mara_makehuman_guides import build_makehuman_pose_rotvecs
+from scripts.build_pose_guides import build_makehuman_pose_rotvecs
 from thrum_pipeline.gnm.body_adapter import DEFAULT_GNM_BODY_NPZ, GNMBodyAdapter
 from thrum_pipeline.sculpt.lbs_torch import DifferentiableGNMBody
 from thrum_pipeline.sculpt.people_locks import blender_zup_to_gnm_yup_np, gnm_yup_to_blender_zup_np
@@ -129,7 +129,7 @@ def main() -> None:
         with torch.no_grad():
             v_yup = body.pose_lbs(v_rest, j_rest, rv).detach().cpu().numpy().astype(np.float64)[skin_vidx]
         v_bl = gnm_yup_to_blender_zup_np(v_yup)
-        # Center vertically around mid-height (same convention as build_mara_makehuman_guides)
+        # Center vertically around mid-height (same convention as build_pose_guides)
         z_mid = 0.5 * (float(v_bl[:, 2].min()) + float(v_bl[:, 2].max()))
         v_bl[:, 2] -= z_mid
         v_bl = v_bl * sc + np.array([dx, 0.0, dz], dtype=np.float64)

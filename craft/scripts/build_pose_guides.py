@@ -1,6 +1,6 @@
-"""Build Mara's exact 10-view MakeHuman forward-arm pose guides, masks, and metric macro depth maps.
+"""Build the 10-view forward-arm pose guides, masks, and metric macro depth maps.
 
-Poses GNM Body v4 with Mara's fitted female build (`mara_gnm_fit.npz`) into a symmetric
+Poses GNM Body v4 with a fitted female build (`mara_gnm_fit.npz`) into a symmetric
 MakeHuman-style scanning pose where:
   - Upper arms angle outward (~40 deg) and forward (~38 deg), elbows gently bent forward (~22 deg)
     so West (+90 deg) and East (-90 deg) profiles leave the entire ribcage, waist, armpit,
@@ -8,6 +8,9 @@ MakeHuman-style scanning pose where:
   - Open palms face forward/inward with fingers cleanly splayed so zero finger gaps pinch.
   - 10 exact orthographic turntable cameras (front, front_west, front_east, above, below,
     west, east, back_west, back_east, back) share one common target and vertical framing (~88%).
+
+Writes to `workspace/pose-guides`, where the character studio reads them. The masks and depth come out the same each
+time, but the clay pictures the studio uses now have slightly different shading, so keep a copy before a rebuild.
 """
 
 from __future__ import annotations
@@ -66,17 +69,17 @@ def build_makehuman_pose_rotvecs(joint_names: tuple[str, ...]) -> torch.Tensor:
     #   preventing BOTH Front hand foreshortening AND 3/4 hand-over-chest occlusion!
     # - Open palms facing forward with all 5 fingers widely splayed.
     # Forward-angled W-MakeHuman scanning pose:
-    # Matches Mara's validated 4K Front silhouette (elbows out & bent upward, open forward palms,
+    # Matches the validated 4K front silhouette (elbows out & bent upward, open forward palms,
     # 10 crisp separated fingers) WHILE pitching upper arms +32 deg FORWARD (+Z) so in West (+90)
     # and East (-90) profiles the elbows & forearms sit cleanly AHEAD of the ribcage & waist!
     set_deg("left_arm", 0.0, -32.0, -10.0)
     set_deg("right_arm", 0.0, 32.0, 10.0)
 
-    # Bend elbows upward + outward so forearms & fingertips align cleanly with Mara's Front master
+    # Bend elbows upward + outward so forearms & fingertips align cleanly with the front master
     set_deg("left_elbow", 8.0, -12.0, 80.0)
     set_deg("right_elbow", 8.0, 12.0, -80.0)
 
-    # Narrow leg stance by 3 deg to match Mara's hip-width parallel legs
+    # Narrow leg stance by 3 deg to match hip-width parallel legs
     set_deg("left_leg", 0.0, 0.0, -3.5)
     set_deg("right_leg", 0.0, 0.0, 3.5)
 
@@ -124,7 +127,7 @@ def render_clean_clay_guide(
     # Subtle fresnel contour edge for crisp silhouette readability
     lit = np.clip(diff, 0.14, 0.94)
     # Paint matching cobalt-blue modesty coverage directly on the 3D clay mannequin's chest & pelvis
-    # so guides match Mara's exact 3D privacy-pigment placement across all 10 angles cleanly.
+    # so guides match the exact 3D privacy-pigment placement across all 10 angles cleanly.
     v_hit = (verts_bl[tv[:, 0]] + verts_bl[tv[:, 1]] + verts_bl[tv[:, 2]]) / 3.0
     z_min, z_max = float(verts_bl[:, 2].min()), float(verts_bl[:, 2].max())
     zf = (v_hit[:, 2] - z_min) / max(1e-6, z_max - z_min)
@@ -146,10 +149,10 @@ def render_clean_clay_guide(
 
 
 def main() -> None:
-    out_dir = ROOT / "workspace/mara-makehuman-10view"
-    guides_dir = out_dir / "guides"
+    out_dir = ROOT / "workspace/pose-guides"
+    guides_dir = out_dir
     guides_dir.mkdir(parents=True, exist_ok=True)
-    art = Path("/Users/RNEL/.gemini/antigravity/brain/b169bd81-0190-47d5-97a8-be4cb0bdf6e4/showcase/mara_makehuman_10view")
+    art = out_dir / "sheets"
     art.mkdir(parents=True, exist_ok=True)
 
     body = DifferentiableGNMBody(device="cpu")

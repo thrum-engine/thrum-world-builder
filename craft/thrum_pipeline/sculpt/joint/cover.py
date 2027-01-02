@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 
-from scripts.build_mara_gnm_multires_stage0 import export_clay_glb
+from thrum_pipeline.sculpt.clay_body import export_clay_glb
 
 from ..sparse_multires import CameraModel, compute_vertex_normals, rasterize_triangle_id_and_depth
 from .basewear import covers, dress, pattern, style_of, tone

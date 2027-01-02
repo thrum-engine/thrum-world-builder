@@ -287,7 +287,7 @@ class Portrait:
 
     @staticmethod
     def landmarks(skin: Skin, rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        from scripts.build_mara_gnm_multires_stage0 import _build_glr_to_body_index_map
+        from thrum_pipeline.sculpt.ray_lock_solver import _build_glr_to_body_index_map
         from thrum_pipeline.verify.likeness.metrics import detect_glr_landmarks
 
         slots, body = _build_glr_to_body_index_map(skin.adapter, "vit_large")
