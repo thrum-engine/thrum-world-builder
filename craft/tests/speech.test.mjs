@@ -1,6 +1,7 @@
 // How a face goes with a recording, and how a body lives beside it (web/lab/speech, web/lab/presence), without a browser. Most of it on made-up lines,
 // faces and lips whose truth is known; two parts need data that is built on the machine and are skipped without it.
-import {existsSync,readFileSync,readdirSync,statSync} from 'node:fs'
+import {reviewCast} from '../web/lab/review-actors.mjs'
+import {existsSync,readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
@@ -15,7 +16,8 @@ import {Blinks,Gaze} from '../web/lab/presence/gaze.js'
 import {Deck,Stroke,habits,wait} from '../web/lab/presence/motion.js'
 import {listening,manner,phrases,speaking} from '../web/lab/presence/talk.js'
 
-const lab=new URL('../web/public/lab/',import.meta.url),there=f=>existsSync(new URL(f,lab)),near=(a,b,off,what='')=>assert.ok(Math.abs(a-b)<=off,`${what} ${a} is not ${b} (${off})`)
+const people=reviewCast()
+const near=(a,b,off,what='')=>assert.ok(Math.abs(a-b)<=off,`${what} ${a} is not ${b} (${off})`)
 const most=(n,f)=>{let m=-1e9;for(let i=0;i<n;i++)m=Math.max(m,f(i));return m}
 
 // ---- a line
@@ -80,11 +82,17 @@ test('the gauge sees how far two lips are apart',()=>{
   }
   near(read(.006).gap,6,.01);near(read(0).gap,0,.001);near(read(.006).seen,6,.01);near(read(.006).tooth[1],1,.01);near(read(.006).width,40,.01);assert.equal(read(-.002).gap,0)
 })
-const people=there('expressions')?readdirSync(new URL('expressions',lab)).filter(id=>there(`expressions/${id}/face.json`)&&existsSync(new URL(`../actors/${id}/character.glb`,lab))):[],built=there('expressions/space.json')&&people.length
-test('whatever a face does, the lips can be laid on each other and on the teeth',{skip:!built&&'the set of face movements has not been built on this machine'},()=>{
+function eachActor(title,has,run){
+  const built=people.filter(({id,lab,model})=>existsSync(new URL('character.glb',model))&&has(id,lab))
+  test(title,{skip:!built.length&&'no matching character has been built on this machine'},async t=>{
+    for(const {id,lab} of built)await t.test(id,()=>run(id,lab))
+  })
+}
+eachActor('whatever a face does, the lips can be laid on each other and on the teeth',
+  (id,lab)=>existsSync(new URL('expressions/'+id+'/face.json',lab))&&existsSync(new URL('expressions/space.json',lab)),(id,lab)=>{
   const about=JSON.parse(readFileSync(new URL('expressions/space.json',lab))),raw=readFileSync(new URL('expressions/space.bin',lab)),space={about},K={int16:Int16Array,int32:Int32Array,uint32:Uint32Array,float32:Float32Array}
   for(const [k,{type,shape,at}] of Object.entries(about.arrays))space[k]=new K[type](raw.buffer.slice(raw.byteOffset+at,raw.byteOffset+at+K[type].BYTES_PER_ELEMENT*shape.reduce((a,b)=>a*b,1)))
-  const rest=character(people.at(-1)).surface.position,at=(p,a)=>rest[3*about.places[p]+a],teeth=[]
+  const rest=character(id).surface.position,at=(p,a)=>rest[3*about.places[p]+a],teeth=[]
   for(let x=-.012;x<=.012;x+=.001)for(const y of [.001,.009])teeth.push(at('rimUp3',0)+x,at('rimLow3',1)+y,at('rimUp3',2)-.004) // a straight row just behind the lips
   const lips=new Lips(space,rest,new Float32Array(teeth)),random=habits('lips'),shapes=['Smile','JawOpen','Sad','Anger','LipsFunnel','Joy','Surprise'].filter(k=>about.shapes.includes(k)),base=new Float64Array(64)
   assert.ok(shapes.length>2,about.shapes.join())
@@ -141,9 +149,9 @@ test('what goes with words lies on the words',()=>{
   assert.ok(manner({Sadness:.8}).tempo<manner({Joy:.8}).tempo);assert.ok(manner({}).meet>0)
 })
 
-// ---- the whole of it: whoever was built last stands and talks. Everybody's own check is `node web/lab/presence/check.mjs <character>`.
-const age=id=>statSync(new URL(`../actors/${id}/actor.json`,lab)).mtimeMs,live=(there('motion')?readdirSync(new URL('motion',lab)):[]).filter(id=>there(`motion/${id}/clips.json`)&&existsSync(new URL(`../actors/${id}/actor.json`,lab))).sort((a,b)=>age(a)-age(b)).at(-1)
-test('somebody who stands and talks does nothing that nobody does, and it is noticed if they do',{skip:!live&&'nobody has been built on this machine'},()=>{
+// Each installed performance runs on the same actor as the viewer.
+eachActor('somebody who stands and talks does nothing that nobody does, and it is noticed if they do',
+  (id,lab)=>existsSync(new URL('motion/'+id+'/clips.json',lab)),live=>{
   const quiet=()=>{}
   assert.deepEqual(measure(live,2,true,null,null,quiet).wrong,[])
   const with_=fault=>measure(live,.4,true,null,p=>{const step=p.step;let n=0;p.step=dt=>{const o=step(dt);fault(p,++n);return o};return p.mind.film},quiet).wrong.join()

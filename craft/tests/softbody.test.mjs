@@ -1,5 +1,5 @@
-import {entry} from '../web/lab/animation.js'
-import {existsSync,readdirSync,readFileSync} from 'node:fs'
+import {reviewCast} from '../web/lab/review-actors.mjs'
+import {existsSync} from 'node:fs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {open} from '../web/lab/softbody/check.mjs'
@@ -7,31 +7,12 @@ import {beats,clips,kept,parts,seen,wear} from '../web/lab/softbody/swing.mjs'
 
 // On 30 December flesh stood still in every movement and no check had noticed. There were two reasons, and either was enough: the clips had lost
 // their landings when they were smoothed, and flesh was as firm in a swing as under a hand. Here both are put back in, to see that it is noticed.
-// Exercise what the viewer actually opens. A fitted release replaces a
-// studio export of the same id, even when both sets are on this machine.
-const web=new URL('../web/',import.meta.url)
-const lab=new URL('public/lab/',web)
-const json=url=>JSON.parse(readFileSync(url))
-const cast=new Map()
-if(existsSync(new URL('softbody/',lab))){
-  for(const id of readdirSync(new URL('softbody/',lab))){
-    if(existsSync(new URL(`softbody/${id}/flesh.json`,lab))&&existsSync(new URL(`motion/${id}/clips.json`,lab)))cast.set(id,lab)
-  }
-}
-const actors=new URL('public/actors/index.json',web)
-if(existsSync(actors))for(const item of json(actors))for(const old of item.aliases??[])cast.delete(old)
-const releases=new URL('.local-reference/showcase/index.json',web)
-if(existsSync(releases)){
-  const doc=json(releases)
-  for(const {id} of doc.members){
-    const actor=entry(doc,id,json(new URL('public/actors/'+encodeURIComponent(id)+'/actor.json',web)))
-    cast.set(id,new URL(actor.root.slice(1)+'/lab/',web))
-  }
-}
+const cast=reviewCast().filter(({id,lab})=>
+  existsSync(new URL('softbody/'+id+'/flesh.json',lab))&&existsSync(new URL('motion/'+id+'/clips.json',lab)))
 
 function perActor(name,run){
-  test(name,{skip:!cast.size&&'nobody has been built on this machine'},async t=>{
-    for(const [id,folder] of cast)await t.test(id,async part=>run(part,id,folder,await open(id,folder)))
+  test(name,{skip:!cast.length&&'nobody has been built on this machine'},async t=>{
+    for(const {id,lab:folder} of cast)await t.test(id,async part=>run(part,id,folder,await open(id,folder)))
   })
 }
 perActor('flesh that stands still is noticed',async(t,id,folder,b)=>{

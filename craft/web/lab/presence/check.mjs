@@ -1,9 +1,11 @@
 // Lets a character stand and talk for some minutes without a browser, and measures what a viewer would notice: sliding feet, arms in the body, joints bent too
 // far, jerks, stiffness, movements that come again, how long the eyes rest on the visitor.
-//   node web/lab/presence/check.mjs ciara-v8 [another] [minutes] [--talk] [--from .28,.03,1.6] [--top] [--written]     ends with 1 if something is beyond LIMITS
+//   node web/lab/presence/check.mjs [actor ...] [minutes] [--talk] [--from .28,.03,1.6] [--top] [--written]     ends with 1 if something is beyond LIMITS
 
 import * as T from 'three'
-import {readFileSync} from 'node:fs'
+import {reviewActor} from '../review-actors.mjs'
+import {folders} from '../speech/recordings.js'
+import {existsSync,readFileSync} from 'node:fs'
 import {Sampler} from '../motion/blend.js'
 import {SAID} from './arms.js'
 import {Body} from './body.js'
@@ -14,31 +16,40 @@ import {Reel} from './film.js'
 import {habits} from './motion.js'
 import {FINGERS,SIDES} from './rig.js'
 
-const ROOT=new URL('../../public/',import.meta.url).pathname,DEG=180/Math.PI
+const DEG=180/Math.PI
 
-export function character(id){
-  const b=readFileSync(`${ROOT}actors/${id}/character.glb`),n=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+n)),bin=b.subarray(28+n)
+export function character(id,{model}=reviewActor(id)){
+  const b=readFileSync(new URL('character.glb',model)),n=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+n)),bin=b.subarray(28+n)
   const get=i=>{const a=j.accessors[i],v=j.bufferViews[a.bufferView],K={5126:Float32Array,5123:Uint16Array,5121:Uint8Array}[a.componentType],size=a.count*{SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type],o=bin.byteOffset+(v.byteOffset??0)+(a.byteOffset??0);return new K(bin.buffer.slice(o,o+size*K.BYTES_PER_ELEMENT))}
   const s=j.skins[0],f=get(s.inverseBindMatrices),pivots=s.joints.map((_,i)=>new T.Vector3().setFromMatrixPosition(new T.Matrix4().fromArray(f,16*i).invert()).toArray()),up=new Map();j.nodes.forEach((q,i)=>q.children?.forEach(c=>up.set(c,i)))
   const bones=s.joints.map(q=>Object.assign(new T.Bone(),{name:j.nodes[q].name})),actor=new T.Group();s.joints.forEach((q,i)=>{const p=s.joints.indexOf(up.get(q));(p<0?actor:bones[p]).add(bones[i]);bones[i].position.set(...pivots[i].map((c,k)=>c-(p<0?0:pivots[p][k])))})
   const m=j.meshes[j.nodes.find(q=>q.name==='Body').mesh].primitives[0].attributes,W=get(m.WEIGHTS_0),k=W instanceof Uint8Array?255:W instanceof Uint16Array?65535:1
-  const about=JSON.parse(readFileSync(`${ROOT}actors/${id}/actor.json`,'utf8'))
+  const about=JSON.parse(readFileSync(new URL('actor.json',model),'utf8'))
   return {bones,pivots,actor,about,surface:{position:get(m.POSITION),normal:get(m.NORMAL),skinIndex:get(m.JOINTS_0),skinWeight:k===1?W:Float32Array.from(W,x=>x/k)}}
 }
-export const lines=id=>{try{return JSON.parse(readFileSync(`${ROOT}lab/speech/${id.replace(/-v\d+$/,'')}/speech.json`,'utf8')).takes}catch{return []}}
+export function lines(requested,{id,lab}=reviewActor(requested)){
+  for(const folder of folders(id)){
+    const file=new URL('speech/'+folder+'/speech.json',lab)
+    if(existsSync(file))return JSON.parse(readFileSync(file)).takes
+  }
+  return []
+}
 // The clips of this person talking, if the motion study has made any.
-export function talks(id){
-  const at=`${ROOT}lab/motion/${id}/`;let rows;try{rows=JSON.parse(readFileSync(at+'clips.json','utf8'))}catch{return []}
-  return rows.filter(r=>/^Talk/.test(r.name)).map(row=>{const b=readFileSync(at+row.file);return {row,sampler:new Sampler(row,b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)),long:(row.samples-1)/row.fps}})
+export function talks(requested,{id,lab}=reviewActor(requested)){
+  const file=name=>new URL('motion/'+id+'/'+name,lab)
+  if(!existsSync(file('clips.json')))return []
+  const rows=JSON.parse(readFileSync(file('clips.json')))
+  return rows.filter(r=>/^Talk/.test(r.name)).map(row=>{const b=readFileSync(file(row.file));return {row,sampler:new Sampler(row,b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)),long:(row.samples-1)/row.fps}})
 }
 
 // One character, living by the same parts as on the page.
-export function person(id,seed=1){
-  const c=character(id),random=habits('run '+seed),habit=habits(id.replace(/-v\d+$/,'')),{stance={}}=c.about,body=new Body(T,c,random,habit,{feet:stance.feet_out,room:stance.arms_out}),gaze=new Gaze(random),breath=new Breath(random,habit),blinks=[]
+export function person(requested,seed=1){
+  const source=reviewActor(requested),{id}=source
+  const c=character(id,source),random=habits('run '+seed),habit=habits(id.replace(/-v\d+$/,'')),{stance={}}=c.about,body=new Body(T,c,random,habit,{feet:stance.feet_out,room:stance.arms_out}),gaze=new Gaze(random),breath=new Breath(random,habit),blinks=[]
   const mind=new Mind({gaze,blinks:new Blinks(random,()=>blinks.push(mind.time)),breath,stance:body.stance,arms:body.arms},random,habit)
   const camera=new T.PerspectiveCamera(),ctx={viewer:camera.position,right:new T.Vector3(1,0,0),upward:new T.Vector3(0,1,0),eye:body.eyeAt,look:{on:false,target:new T.Vector3()},touch:null,lamp:[-52,24],speech:null,other:null,mood:{},wish:null,arms:body.ctx,cut:false}
   camera.position.set(.4,1.55,2.2)
-  const film=talks(id);if(film.length&&!process.argv.includes('--written'))mind.film=new Reel(body.rig,film,SAID)
+  const film=talks(id,source);if(film.length&&!process.argv.includes('--written'))mind.film=new Reel(body.rig,film,SAID)
   body.ctx.top=process.argv.includes('--top');body.adopt(c.actor,gaze)
   const step=dt=>{
     const o=mind.step(dt,ctx),level=breath.step(dt,{hear:mind.now.listening})
@@ -47,7 +58,7 @@ export function person(id,seed=1){
     body.pose(dt,all);body.write(1,1,gaze,all)
     return o
   }
-  return {...c,body,gaze,mind,breath,blinks,ctx,camera,step}
+  return {...c,source,body,gaze,mind,breath,blinks,ctx,camera,step}
 }
 
 // What nobody does who stands there and talks. Set by eye, well outside what Ciara does (in brackets, five minutes with talk on 30 December).
@@ -67,7 +78,7 @@ export function measure(id,minutes,talk,from,film,log=console.log){
   const p=person(id,3);if(film)p.mind.film=film(p)
   const {body,gaze,mind,ctx,bones,actor}=p,dt=1/60,N=Math.round(minutes*3600),B=Object.fromEntries(bones.map(b=>[b.name,b])),at=n=>new T.Vector3().setFromMatrixPosition(B[n].matrixWorld)
   if(from)p.camera.position.set(...from)
-  const takes=talk?lines(id):[],keep=['Hips','Head','LeftHand','RightHand','LeftFoot','RightFoot','Spine2','LeftLeg','RightLeg'],P=Object.fromEntries(keep.map(k=>[k,[]])),head=[],load=[],kinds={},eyes=[],toes=[[],[]],stats={knee:[],arm:[],inside:0,worst:0,miss:0},flank=new T.Vector3()
+  const takes=talk?lines(id,p.source):[],keep=['Hips','Head','LeftHand','RightHand','LeftFoot','RightFoot','Spine2','LeftLeg','RightLeg'],P=Object.fromEntries(keep.map(k=>[k,[]])),head=[],load=[],kinds={},eyes=[],toes=[[],[]],stats={knee:[],arm:[],inside:0,worst:0,miss:0},flank=new T.Vector3()
   let next=4,take=null,t0=0,ms=0
   for(let i=0;i<N;i++){
     const t=i*dt
@@ -113,8 +124,8 @@ export function measure(id,minutes,talk,from,film,log=console.log){
   for(const w of p.wrong)log('  BROKEN: '+w)
   return p
 }
-if(process.argv[1]?.endsWith('check.mjs')){
+if(import.meta.main){
   const args=process.argv.slice(2),flag=k=>args.includes(k),at=args.indexOf('--from'),from=at>=0?args[at+1].split(',').map(Number):null
-  const ids=args.filter((a,i)=>/-v\d|^[a-z]+$/.test(a)&&args[i-1]!=='--from'),minutes=+(args.find(a=>/^\d+(\.\d+)?$/.test(a))??2)
-  for(const id of ids.length?ids:['ciara-v8'])if(measure(id,minutes,flag('--talk'),from).wrong.length)process.exitCode=1
+  const ids=args.filter((a,i)=>!a.startsWith('--')&&!/^\d+(\.\d+)?$/.test(a)&&args[i-1]!=='--from'),minutes=+(args.find(a=>/^\d+(\.\d+)?$/.test(a))??2)
+  for(const id of ids.length?ids:[undefined])if(measure(reviewActor(id).id,minutes,flag('--talk'),from).wrong.length)process.exitCode=1
 }

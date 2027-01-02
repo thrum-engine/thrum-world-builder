@@ -1,11 +1,12 @@
 // How far each part of a body swings against its bone, in the filmed movements, and what the bones do to it.
-//   node web/lab/softbody/swing.mjs ciara-v8 [Hop Jog Run Walk ...] [--blow] [--ring] [--wear=sport]
-//   node web/lab/softbody/swing.mjs ciara-v8 --spots       the parts by their points, how deep each can swing, in metres, and how much of it is breast, for film.py
+//   node web/lab/softbody/swing.mjs [actor] [Hop Jog Run Walk ...] [--blow] [--ring] [--wear=sport]
+//   node web/lab/softbody/swing.mjs [actor] --spots       the parts by their points, how deep each can swing, in metres, and how much of it is breast, for film.py
 // The parts are found by rule on any body: the foremost point of each breast, the rearmost of each buttock, half way down a thigh, and so on.
 // Published numbers to hold them against are in workspace/studies/softbody/PLAN.md.
 
 import {existsSync,readFileSync} from 'node:fs'
 import {loosen,unpack} from '../clothing/solver.js'
+import {reviewActor} from '../review-actors.mjs'
 import {open} from './check.mjs'
 import {film} from './film.js'
 import {dressed} from './play.js'
@@ -130,9 +131,11 @@ export function beats(b,chest){
 }
 
 const f=(v,k=0,w=6)=>(Number.isFinite(v)?v.toFixed(k):'-').padStart(w)
-if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href){
-  const args=process.argv.slice(2),flags=args.filter(a=>a.startsWith('--')),[id,...names]=args.filter(a=>!a.startsWith('--')),b=await open(id),spots=parts(b),list=clips(id,b.head),{solver:S}=b,worn=flags.find(f=>f.startsWith('--wear='))?.slice(7)
-  const how=worn?await wear(id,b,worn):''
+if(import.meta.main){
+  const args=process.argv.slice(2),flags=args.filter(a=>a.startsWith('--')),[actor,...names]=args.filter(a=>!a.startsWith('--'))
+  const {id,lab}=reviewActor(actor)
+  const b=await open(id,lab),spots=parts(b),list=clips(id,b.head,lab),{solver:S}=b,worn=flags.find(f=>f.startsWith('--wear='))?.slice(7)
+  const how=worn?await wear(id,b,worn,lab):''
   if(flags.includes('--spots')){console.log(JSON.stringify(Object.fromEntries(Object.entries(spots).map(([k,i])=>[k,[i,S.hang[4*i+2],S.hang[4*i+3]]]))));process.exit()}
   const wanted=names.length?names:['Hop','Jog','Run','Walk']
   console.log(`${id}${worn?` in ${worn}, ${how}`:', nothing held'}: swing against the bone, from end to end, in mm (sideways, up and down, fore and aft)`)

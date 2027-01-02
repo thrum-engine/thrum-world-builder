@@ -3,11 +3,11 @@
 
 import {existsSync,readFileSync} from 'node:fs'
 import {Effort} from './effort.js'
-import {film} from './film.js'
+import {reviewActor} from '../review-actors.mjs'
 import {insideOut,measure} from './measure.js'
 import {MOVES,Mover,quat} from './moves.js'
 import {board,dressed,parts as members} from './play.js'
-import {LANDINGS,beats,kept,parts,range,seen,swing,wear} from './swing.mjs'
+import {LANDINGS,beats,clips,kept,parts,range,seen,swing,wear} from './swing.mjs'
 import {Bones,ENDS,Solver,forBones,unpack} from './solver.js'
 
 const here=f=>new URL(f,import.meta.url)
@@ -60,8 +60,8 @@ function firm({solver:S,head}){
   return out
 }
 /// The skin under each nail of the character's file, and the bone its nail hangs on.
-function nailed(id,{solver:S,head}){
-  const file=here(`../../public/actors/${id}/character.glb`)
+function nailed(model,{solver:S,head}){
+  const file=new URL('character.glb',model)
   if(!existsSync(file))return []
   const b=readFileSync(file),l=b.readUInt32LE(12),g=JSON.parse(b.subarray(20,20+l)),node=g.nodes.find(n=>n.mesh!=null&&g.meshes[n.mesh].name==='Nails')
   if(!node)return []
@@ -76,11 +76,6 @@ function nailed(id,{solver:S,head}){
 }
 const median=a=>a.sort((x,y)=>x-y)[a.length>>1],apart=(a,b)=>{let m=0;for(let i=0;i<a.length;i+=4)m=Math.max(m,Math.hypot(a[i]-b[i],a[i+1]-b[i+1],a[i+2]-b[i+2]));return 1000*m}
 
-/// Every clip the motion study has made for this body.
-function filmed(id,head){
-  const file=f=>here(`../../public/lab/motion/${id}/${f}`),list=file('clips.json')
-  return existsSync(list)?JSON.parse(readFileSync(list)).map(row=>film(row,bytes(file(row.file)),head)):[]
-}
 /// The steepest step in how far neighbours lag, as a share of the distance between them. Where soft flesh meets skin that stays with its bone, a landing would tear one.
 /// That distance is the one their bones give them now, or the one at rest where that is more: a hollow that lies crumpled under a hanging arm unfolds when it goes up.
 function steepest({solver:S,links}){
@@ -121,8 +116,8 @@ function snap({solver:S,head,bones,still}){
   }
   return 1000*worst
 }
-async function check(id){
-  const b=await open(id);dressed(b.head,b.solver) // in plain underwear, as she is at the least
+async function check({id,lab,model}){
+  const b=await open(id,lab);dressed(b.head,b.solver) // in plain underwear, as she is at the least
   const {solver:S,head,mover}=b,kind=Object.fromEntries(head.muscles.map((m,i)=>[m,i])),both=(w,k)=>Math.max(w[kind[k]],w[kind[k]+head.muscles.length])
   console.log(`${id}: ${head.size.tall.toFixed(2)} m, ${head.size.kg.toFixed(0)} kg, ${(100*head.size.fat).toFixed(0)}% fat, ${head.shapes?.length??0} shapes`)
   b.bones(b.still);for(let i=0;i<60;i++)b.step(DT,0)
@@ -132,10 +127,10 @@ async function check(id){
   const alive=apart(S.point,S.rest)
   say(still<.01&&alive<.1,`standing still leaves the sculpt alone: largest change ${still.toExponential(1)} mm, ${alive.toFixed(3)} with the muscles at work, stretch ${quiet.least.toFixed(4)} to ${quiet.most.toFixed(4)}`)
   // Movements
-  const [hands,feet]=['Hand','Foot'].map(k=>firm(b).filter(([,j])=>head.names[j].endsWith(k))),nails=nailed(id,b),off=(P,list)=>{let m=0;for(const [i,j] of list){const x=b.carried(j,[S.rest[4*i],S.rest[4*i+1],S.rest[4*i+2]]);m=Math.max(m,Math.hypot(x[0]-P[4*i],x[1]-P[4*i+1],x[2]-P[4*i+2]))}return 1000*m},still_=()=>({hands:0,feet:0,nails:0}),seat=still_(),far=still_()
+  const [hands,feet]=['Hand','Foot'].map(k=>firm(b).filter(([,j])=>head.names[j].endsWith(k))),nails=nailed(model,b),off=(P,list)=>{let m=0;for(const [i,j] of list){const x=b.carried(j,[S.rest[4*i],S.rest[4*i+1],S.rest[4*i+2]]);m=Math.max(m,Math.hypot(x[0]-P[4*i],x[1]-P[4*i+1],x[2]-P[4*i+2]))}return 1000*m},still_=()=>({hands:0,feet:0,nails:0}),seat=still_(),far=still_()
   const used={},ms=[],none=()=>({low:9,high:0,least:9,most:0,up:0,down:0,folded:0,lag:0,inner:0,steep:0}),worst=none(),where={},ends=none() // `Range` takes every joint to its end, further than people go when they move
   let finite=true
-  const films=filmed(id,head),own=Object.entries(MOVES).map(([name,m])=>({name,frames:m.seconds*60,at:i=>mover.solve(m.pose(mover,i/60))}))
+  const films=clips(id,head,lab),own=Object.entries(MOVES).map(([name,m])=>({name,frames:m.seconds*60,at:i=>mover.solve(m.pose(mover,i/60))}))
   for(const {name,frames,at} of [...own,...films]){
     const peak={},one=none(),all=name==='Range'?ends:worst
     S.settle();b.effort.reset()
@@ -198,7 +193,7 @@ async function check(id){
     dressed(head,S)
   }
   let bare=0;if(jog&&Object.keys(chest).length){S.held.fill(0);bare=travel()}
-  const how=await wear(id,b,'sport')
+  const how=await wear(id,b,'sport',lab)
   if(bare){const share=travel()/bare;say(share>.35&&share<.75,`a sports set takes from a chest what such tops take, 25 to 65 in 100: ${(100-100*share).toFixed(0)} of the ${bare.toFixed(0)} mm it goes in Jog with nothing on, ${how}`)}
   for(const c of films.filter(c=>LANDINGS.test(c.name))){
     const {blow,lands,parts:all,still,far}=seen(b,c,spots)
@@ -231,8 +226,9 @@ async function check(id){
   say(apart(S.point,S.rest)<.05&&b.effort.work.every(Number.isFinite),`one frame of a broken skeleton is forgotten: ${apart(S.point,S.rest).toFixed(4)} mm from rest two seconds later`)
   console.log(`        a step takes ${median(ms).toFixed(2)} ms here, one thread (budget 3.5 on a quiet machine)`)
 }
-if(process.argv[1]&&import.meta.url.endsWith(process.argv[1].split('/').pop())){
-  for(const id of process.argv.slice(2).length?process.argv.slice(2):['ciara','henrik'])await check(id)
+if(import.meta.main){
+  const ids=process.argv.slice(2)
+  for(const id of ids.length?ids:[undefined])await check(reviewActor(id))
   console.log(failed?`${failed} failed`:'all passed')
   process.exitCode=failed?1:0
 }
