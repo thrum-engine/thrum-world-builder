@@ -566,7 +566,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         # Track the material measurement and the two-view solver here,
         # since these modules only run when binding the finished bite.
         lip_fit = tuple(source+name+".py" for name in (
-            "mouth_master", "mouth_registration", "mouth_seating", "mouth_field",
+            "mouth_master", "mouth_registration", "mouth_seating", "mouth_field", "mouth_closure",
             "mouth_membrane", "mouth_patch", "mouth_motion", "mouth_performance",
             "speech/lip_prior", "speech/lip_flow", "speech/lip_capture",
         )) if originals else ()

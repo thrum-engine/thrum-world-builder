@@ -67,7 +67,7 @@ export class Red{
     this.seam(geometry)
     this.rolls=Array.from({length:2*N},()=>new T.Vector3())
     for(const l of [0,1])this.round(l,near[l])
-    this.uniforms={mouthMaps:{value:this.texture},mouthSection:{value:new Float32Array(4*SECTION)},mouthHues:{value:new Float32Array(12*SECTION)},mouthHollow:{value:0},mouthStrong:{value:new T.Vector2(1,1)},mouthMeets:{value:1},mouthPit:{value:new T.Vector2(1,1)},mouthEnds:{value:new T.Vector4()},mouthCrest:{value:new T.Vector2(...lips.crest.map(v=>1e3*v))},mouthRound:{value:this.rolls},mouthShut:{value:lips.gap0},mouthSeam:{value:Array.from({length:N},()=>new T.Vector4(...SEAM))},mouthSeamRgb:{value:new T.Vector3()},mouthInkRgb:{value:new T.Vector3()},mouthPigment:{value:new T.Vector4(0,0,0,0)},faceLines:drawn.uniform,mouthLined:{value:new T.Vector4(0,1,1.2,0)},mouthSlack:{value:new Float32Array(2*N).fill(1)},mouthRegistered:{value:0},mouthToned:{value:0},mouthFade:{value:new T.Vector4(...FADE)},mouthSkin:{value:Array.from({length:2*N},()=>new T.Vector4(1,1,128/255,128/255))},mouthHue:{value:[new T.Vector3(),new T.Vector3()]},mouthFlush:{value:new T.Vector3()},mouthWide:{value:1e3*rest[0].reduce((s,q,i)=>i?s+q.distanceTo(rest[0][i-1]):0,0)/(N-1)}}
+    this.uniforms={mouthMaps:{value:this.texture},mouthSection:{value:new Float32Array(4*SECTION)},mouthHues:{value:new Float32Array(12*SECTION)},mouthHollow:{value:0},mouthStrong:{value:new T.Vector2(1,1)},mouthMeets:{value:1},mouthPit:{value:new T.Vector2(1,1)},mouthEnds:{value:new T.Vector4()},mouthCrest:{value:new T.Vector2(...lips.crest.map(v=>1e3*v))},mouthRound:{value:this.rolls},mouthShut:{value:lips.gap0},mouthSeam:{value:Array.from({length:N},()=>new T.Vector4(...SEAM))},mouthContact:{value:Array.from({length:N},()=>new T.Vector4())},mouthClosure:{value:0},mouthSeamRgb:{value:new T.Vector3()},mouthInkRgb:{value:new T.Vector3()},mouthPigment:{value:new T.Vector4(0,0,0,0)},faceLines:drawn.uniform,mouthLined:{value:new T.Vector4(0,1,1.2,0)},mouthSlack:{value:new Float32Array(2*N).fill(1)},mouthRegistered:{value:0},mouthToned:{value:0},mouthFade:{value:new T.Vector4(...FADE)},mouthSkin:{value:Array.from({length:2*N},()=>new T.Vector4(1,1,128/255,128/255))},mouthHue:{value:[new T.Vector3(),new T.Vector3()]},mouthFlush:{value:new T.Vector3()},mouthWide:{value:1e3*rest[0].reduce((s,q,i)=>i?s+q.distanceTo(rest[0][i-1]):0,0)/(N-1)}}
     this.exposed()
   }
 
@@ -149,13 +149,18 @@ export class Red{
   // This person's own creases, flattened by mouth_lips.py: along the lip from corner to corner, and from the line to a little past the edge of the red.
   lines(image,about,portrait){
     this.about=about;this.portrait=portrait;this.exposed(about)
+    if(this.uniforms.mouthClosure)this.uniforms.mouthClosure.value=0
     this.uniforms.mouthRegistered.value=this.lips.data.about.registration?.master&&portrait?.red&&portrait?.shape?1:0
     if(portrait?.fade)this.uniforms.mouthFade.value.set(...portrait.fade)
     this.uniforms.mouthStrong.value.set(...(portrait?.lined??[1,1])) // how strongly the creases show on the upper and the lower lip: fitted to the sharpest portrait (section.js)
     if(!image||this.line.length<2)return
     const e=this.lips.rest[0],a=e[0].x,b=e[N-1].x
     this.image=image;this.tone(portrait);this.uniforms.mouthLined.value.set(a,1/(b-a),about.past,FOLD)
-    if(about.seam){
+    if(this.uniforms.mouthRegistered.value&&portrait.contact){
+      const [left,right]=portrait.ends.map(p=>p[0])
+      if(!(right>left))throw new Error('Invalid contact endpoints')
+      this.contact(portrait.contact,e.map(p=>clamp((p.x-left)/(right-left))*(N-1)))
+    }else if(about.seam){
       const own=e.map(q=>{const u=(q.x-a)/(b-a)*(N-1),i=Math.min(N-2,u|0);return about.seam[i].map((v,k)=>(v+(u-i)*(about.seam[i+1][k]-v))*(k%2?1:MISSING))})
       this.seams(portrait?.seam??own)
     }
@@ -170,6 +175,21 @@ export class Red{
   }
   // How dark the line between closed lips is against the upper lip at each place, over how many millimetres that fades, and the same for the lower lip.
   seams(table){table.forEach((q,i)=>this.uniforms.mouthSeam.value[i].set(...q))}
+  // Widths are measured in mm perpendicular to the closed line. The depths
+  // are per-channel log losses in scene light from the original master.
+  contact(table,stations){
+    if(table.length!==N||table.some(row=>row.length!==2||row.some(q=>
+      q.length!==4||!q.every(v=>Number.isFinite(v)&&v>=0)||q[3]===0))||
+      stations.length!==N||!stations.every(s=>Number.isFinite(s)&&s>=0&&s<=N-1))
+      throw new Error('Invalid measured lip contact')
+    this.uniforms.mouthClosure.value=1
+    stations.forEach((f,j)=>{
+      const i=Math.min(N-2,Math.floor(f))
+      const [u,l]=table[i].map((q,k)=>q.map((v,c)=>v+(f-i)*(table[i+1][k][c]-v)))
+      this.uniforms.mouthSeam.value[j].set(u[1],u[3],l[1],l[3])
+      this.uniforms.mouthContact.value[j].set(u[0],u[2],l[0],l[2])
+    })
+  }
   // How much of a crease's dark each colour takes, as light and no longer as film.
   exposed(about){
     const by=steep(about?.light??LIGHT),each=(at,rgb)=>this.uniforms[at].value.fromArray(rgb.map((v,k)=>v/by[k]))
@@ -468,7 +488,7 @@ float mouthHeight(vec2 q,vec2 show){
   if(abs(vTurn)<.002)return n;
   vec3 q=mouthSide*n;float r=max(length(q.xz),1e-3),a=clamp(atan(q.y,r)-vTurn,-1.5,1.5);return normalize(vec3(q.x/r*cos(a),sin(a),q.z/r*cos(a))*mouthSide);
 }`
-  static pars=`uniform vec3 mouthRound[${2*N}];uniform float mouthShut[${N}];uniform vec4 mouthSeam[${N}];uniform vec3 mouthSeamRgb,mouthInkRgb;
+  static pars=`uniform vec3 mouthRound[${2*N}];uniform float mouthShut[${N}];uniform vec4 mouthSeam[${N}];uniform float mouthClosure;uniform vec4 mouthContact[${N}];uniform vec3 mouthSeamRgb,mouthInkRgb;
 float mouthClosed(){ // whether the lips touch here
   if(vLip.w<.01)return 0.;
   int j=int(clamp(lipAt().x,0.,${N-2}.));float t=clamp(lipAt().x-float(j),0.,1.);
@@ -544,7 +564,16 @@ void mouthMeet(vec3 p,vec3 n,vec3 seen,out float sky,out vec3 lamp,out float key
   // Where the portrait's line ends it runs out into the fold, though the two surfaces may cross a little further; and down there nothing glints.
   vec2 end_=vec2(9.);if(mouthDrawn()){end_=vAcross*2.<mouthEnds.x+mouthEnds.z?vec2(vAcross-mouthEnds.x,vHigh-mouthEnds.y):vec2(mouthEnds.z-vAcross,vHigh-mouthEnds.w);end_*=1000.;}
   float still_=1.-shut_*exp(-dot(end_,end_)/4.8);
-  vec3 crease_=MOUTH_GLOW+(1.-MOUTH_GLOW)*exp(-mouthSeamRgb*deep_.x*smoothstep(-.9,1.9,end_.x)*exp(-pow(max(0.,vClear.x*1000.)/deep_.y,1.5)));
+  float profile_=smoothstep(-.9,1.9,end_.x)*exp(-pow(max(0.,vClear.x*1000.)/deep_.y,1.5));
+  vec3 crease_;
+  if(mouthClosure>.5){
+    vec4 rb_=mix(mouthContact[j_],mouthContact[j_+1],at_);
+    vec2 colour_=mix(rb_.zw,rb_.xy,smoothstep(.35,.65,lipAt().y));
+    vec3 loss_=vec3(colour_.x,deep_.x,colour_.y);
+    crease_=exp(-loss_*profile_);
+  }else{
+    crease_=MOUTH_GLOW+(1.-MOUTH_GLOW)*exp(-mouthSeamRgb*deep_.x*profile_);
+  }
   lit=mix(vec3(1.),mix(lit,crease_,shut_),kept_);lamp=mix(lamp,crease_,shut_);glass*=mix(1.,crease_.g,shut_);
   vec3 dent_=mouthHollow>.5?mouthDented():-mouthFold()*mouthSeamRgb;float fold_=max(0.,-dent_.g);vec2 pocket_=mouthPocket();lit*=exp(dent_-pocket_.y*vec3(.86,1.04,1.08))*pow(vec3(mouthInk_),mouthInkRgb);
   reflectedLight.directDiffuse*=lit;reflectedLight.indirectDiffuse*=lit;

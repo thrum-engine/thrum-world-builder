@@ -58,7 +58,8 @@ def photograph(master, slate, lips):
         or np.any(want >= view["panel"][-2:])
     ):
         raise ValueError("Invalid portrait line, pigment or panel coordinates")
-    return dict(want=want, red=red, soft=soft, left=side["yaw"] > 0, side=later, profileScale=r)
+    return dict(want=want, red=red, soft=soft, left=side["yaw"] > 0, side=later, profileScale=r,
+                front_master=master / "head.png", full_contact=want / s + view["crop"][:2])
 
 
 def surface(x, tri, a):
@@ -207,12 +208,14 @@ class Master:
     def finish(self, pack, about):
         """Rebind on the actual seated bite and derive the pigment falloff."""
         from .mouth_field import binding
+        from .mouth_closure import measure
 
         count = about["vertices"]
         blob = b"".join(pack.parts)
         d, p, stats = self.fit(blob, pack.index, count)
         result = geom.shape(d, p, self.actor, count) | geom.border(d, self.matrices, p)
         ends = geom.arc(d, p).mean(0)[[0, -1]]
+        result["contact"] = measure(d["front_master"], d["full_contact"], ends[1, 0] - ends[0, 0])
         row, weights = binding(d["vertex"], d["faces"], p * 0.001, d["follow"], ~d["inside"], ends * 0.001)
         pack.add("lip_anchor", row)
         pack.add("lip_field", weights)
