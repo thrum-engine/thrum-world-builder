@@ -311,6 +311,21 @@ if(vLip.w>.003&&mouthAjar>.001){
 }
 #endif
 `
+  // Skin resolves its diffuse light after Three's lamp pass. Blend in
+  // the lining once that light is available. Switching the skin model
+  // off halfway round the roll produced a dotted seam in side view.
+  static lining(shader,finish){
+    const sum='vec3 totalDiffuse = reflectedLight'
+    if(!shader.includes(sum))throw new Error('Missing diffuse sum for lip lining')
+    return shader.replace(sum,`#define MOUTH_AMOUNT smoothstep(.2,.45,lined)*smoothstep(-.2,1.6,mouthIn) // the rim of a lip stands in the light from outside until it turns under
+#define MOUTH_SLOT mouthSlot(vMouth,max(-lipAt().z*1000.,12.*(1.-vLip.w))) // the wedge between two lips takes the light quickly, at the corners above all
+#define MOUTH_KIND 3
+#define MOUTH_SHINE smoothstep(.2,.45,lined) // but what it mirrors, seen edge on, is the inside of the mouth
+#define MOUTH_DIM mix(1.,.3,vInk.a*vInk.a) // little light passes the teeth and the lips to the pocket beside them
+${Cave.light}
+${finish}${sum}`)
+  }
+
   // Goes after three's own lights. amount: how far this surface lies inside the mouth; dim: grooves between teeth.
   static light=`{
   #ifdef MOUTH_SOFT

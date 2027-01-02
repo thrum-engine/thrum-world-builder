@@ -93,7 +93,7 @@ ${Cave.light}`)
   }
 
   // The lining and the inner side of the lips are part of the body, so its own material is changed there: the lip's colour carried inward,
-  // a wet surface, and the light of the cave. Where the skin study is at work, its shader is asked to treat these places as not skin.
+  // a wet surface, and the light of the cave.
   function dressBody(){
     const {lips,cave,red}=run,hard=run.hard=firm(lips,headIndex)
     return stage.patch(body,'mouth',s=>{
@@ -123,7 +123,6 @@ ${Red.after}`)
 ${Red.pars}`)
         // The coat can inline the shadow chunk first. Append after its declarations.
         .replace(/void\s+main\s*\(/,`\n${Cave.shade(s.fragmentShader)}\n$&`)
-        .replace(/#define SKIN_CLOTH (\S+)/,(_,was)=>`#define SKIN_CLOTH max(lined,${was})`)
         .replace('#include <color_fragment>',`if(vInk.r>.01){ // the lip's own skin goes on round its edge, in the light of the mouth, and turns into lining over a few millimetres
   mouthIn=max(lipDeep(),12.*(1.-vLip.w));lined=smoothstep(MOUTH_RIM,MOUTH_RIM+.8,max(-lipAt().z*1000.,12.*(1.-vLip.w)));
   vec3 lip_=vInk.rgb*vInk.rgb,red_=${s.fragmentShader.includes('vec3 skinPaint(')?'mouthPigment.w>.5?skinPaint(vec3(vClear.zw+vec2(.02,.05),0.),1.)*mouthTone(vec2((vAcross-mouthLined.x)*mouthLined.y,0.))*mouthDeeper()*mouthAcross():lip_':'lip_'};
@@ -134,19 +133,12 @@ ${Red.pars}`)
 #include <metalnessmap_fragment>`)
         .replace('#include <clearcoat_normal_fragment_begin>',`normal=normalize(mix(normal,nonPerturbedNormal,lined)); // no pores in here
 #include <clearcoat_normal_fragment_begin>`)
-        .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-#define MOUTH_AMOUNT smoothstep(.2,.45,lined)*smoothstep(-.2,1.6,mouthIn) // the rim of a lip stands in the light from outside until it turns under
-#define MOUTH_SLOT mouthSlot(vMouth,max(-lipAt().z*1000.,12.*(1.-vLip.w))) // the wedge between two lips takes the light quickly, at the corners above all
-#define MOUTH_KIND 3
-#define MOUTH_SHINE smoothstep(.2,.45,lined) // but what it mirrors, seen edge on, is the inside of the mouth
-#define MOUTH_DIM mix(1.,.3,vInk.a*vInk.a) // little light passes the teeth and the lips to the pocket beside them
-${Cave.light}`)
       s.fragmentShader=Red.relief(Red.colour(s.fragmentShader))
         // The hair study takes off the skin what the photographs left there. Red lips are not stubble.
         .replace('vec3 clean=vScalp.y>0.?vScalp.yzw*(255./127.):vec3(1.)','vec3 clean=vScalp.y>0.?mix(vScalp.yzw*(255./127.),vec3(1.),smoothstep(0.,.8,mouthRed)):vec3(1.)')
       const skinned=s.fragmentShader.includes('skinSphere(')
-      s.fragmentShader=s.fragmentShader.replace('vec3 totalDiffuse = reflectedLight',`#define MOUTH_OWN ${skinned?'mix(skinAlbedo,diffuseColor.rgb,lined)':'diffuseColor.rgb'}
-${Red.light(skinned?'dot(skinSphere(normalize(normal)),vec3(.33))':'dot(irradiance+iblIrradiance,vec3(.33))')}${Cave.rim('MOUTH_OWN')}vec3 totalDiffuse = reflectedLight`)
+      s.fragmentShader=Cave.lining(s.fragmentShader,`#define MOUTH_OWN ${skinned?'mix(skinAlbedo,diffuseColor.rgb,lined)':'diffuseColor.rgb'}
+${Red.light(skinned?'dot(skinSphere(normalize(normal)),vec3(.33))':'dot(irradiance+iblIrradiance,vec3(.33))')}${Cave.rim('MOUTH_OWN')}`)
     })
   }
 
