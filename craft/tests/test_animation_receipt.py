@@ -23,7 +23,7 @@ class Receipt(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value))
 
-    def test_only_referenced_files_and_standard_wardrobe(self):
+    def products(self):
         for folder,files in (("actors","actor.json character.glb flesh.json flesh.bin"),
                              ("lab/softbody","flesh.bin flesh.json"),
                              ("lab/motion","walk.bin old.bin"),
@@ -35,6 +35,10 @@ class Receipt(unittest.TestCase):
         clothing = self.lab/"clothing"/self.actor
         rows=[dict(id="sport",file="a"),dict(id="base",file="b")]
         self.put(clothing/"wardrobe.json",dict(sets=rows))
+        return motion, clothing, rows
+
+    def test_only_referenced_files_and_standard_wardrobe(self):
+        motion, clothing, rows = self.products()
         left=receipt.collect(self.root,self.check)
         self.put(clothing/"wardrobe.json",dict(sets=rows+[dict(id="extra",file="extra")]))
         self.put(motion/"old.bin", "not in use")
@@ -45,6 +49,31 @@ class Receipt(unittest.TestCase):
         self.put(motion/"clips.json",[dict(file="../abandoned.bin")])
         with self.assertRaises(ValueError):
             receipt.collect(self.root,self.check)
+
+    def test_master_rest_pose_travels_with_its_displacements(self):
+        self.products()
+        self.check["expressions"] = ["Smile"]
+        mouth = self.lab/"mouth"/self.actor
+        for base, names in [
+            (mouth, "average.bin average.json fitted.bin fitted.json lips.png"),
+            (self.lab/"expressions"/self.actor, "face.bin face.json pictures/Smile.jpg pictures/Calm.jpg"),
+            (self.lab/"living"/self.actor, "own.json own.bin lines.webp moods.webp"),
+        ]:
+            for name in names.split():
+                self.put(base/name, {})
+        portrait = mouth/"portrait.json"
+        key = portrait.relative_to(self.root).as_posix()
+        self.put(portrait, {"shape": "unused"})
+        self.assertNotIn(key, receipt.collect(self.root, self.check)["files"])
+        self.put(mouth/"fitted.json", {"registration": {"master": "one"}})
+        self.put(portrait, {"shape": "first"})
+        first = receipt.collect(self.root, self.check)
+        self.assertIn(key, first["files"])
+        self.put(portrait, {"shape": "other"})
+        self.assertEqual(receipt.differences(first, receipt.collect(self.root, self.check)), ["changed "+key])
+        portrait.unlink()
+        with self.assertRaises(FileNotFoundError):
+            receipt.collect(self.root, self.check)
 
     def test_camera_alternates_and_associated_audio(self):
         movie=self.root/".local-reference"/self.actor

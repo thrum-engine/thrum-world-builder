@@ -68,7 +68,12 @@ def collect(web: Path, verified: dict, *, voice: bool = False) -> dict:
         files.extend(face/f for f in ("face.bin", "face.json"))
         files.extend(child(face/"pictures", name+".jpg") for name in (*verified["expressions"], "Calm"))
         files.extend(lab/"living"/actor/f for f in ("own.json", "own.bin", "lines.webp", "moods.webp"))
-        files.extend(lab/"mouth"/actor/f for f in ("average.bin", "average.json", "fitted.bin", "fitted.json", "lips.png"))
+        mouth = lab/"mouth"/actor
+        files.extend(mouth/f for f in ("average.bin", "average.json", "fitted.bin", "fitted.json", "lips.png"))
+        # The measured resting geometry and closure live in this file. Without
+        # them the film displacements would be added to a different mouth.
+        if json.loads((mouth/"fitted.json").read_text()).get("registration", {}).get("master"):
+            files.append(mouth/"portrait.json")
     if "captures" in verified or voice:
         files.extend(speech(web, actor, "captures" in verified))
     digests = {}
