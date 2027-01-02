@@ -43,6 +43,9 @@ RISE = {
     False: ([-0.10, 0.90], [-34, -34], [-70, -70]),
 }
 SPREAD = (8, 13)
+TEMPLE = 0.25, 0.55  # up to there on the lid, from the outer corner, all of a person's own way counts, and from there on none of it
+RAISED, LENGTHS = (-10.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0), (0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2)
+USUAL = 0.0, 0.0, 1.0, 1.0  # a person's own way: degrees higher at the root and at the tip, beside the temple; length there, and elsewhere
 SPIKES = 0.5  # so many of the hairs behind a stroke lie against it and end where it ends, as one thicker line with a fine point; the others stand by themselves
 HOODED = ([-0.10, 0.90], [-17, -17], [0, 0])  # under a fold that hangs over them they are pressed down
 SLIMS = 0.84, 4.0  # a lash loses so much of its thickness on the way to its tip, and with this power of the way: it is nearly as thick as at its root for two thirds of it. short.js has the same
@@ -500,12 +503,14 @@ def in_a_row(shot: Shot, lens: Portrait, eye: Socket, edge: Edge, usual, sets_ou
     return out | {"slim": np.clip(0.75 * much**0.5, 0.45, 1.0) * np.where(each[of] > 1, 0.8, 1.0) * rng.uniform(0.9, 1.1, len(told)), "much": much}
 
 
-def grow_lid(shot: Shot, lens: Portrait, eye: Socket, edge: Edge, upper: bool, hooded: bool, width: float, rng: np.random.Generator) -> dict:
-    """The lashes of one lid: root, middle and tip in mm from the eyeball's centre, place along the lid, mm above the lash line, thickness."""
+def grow_lid(shot: Shot, lens: Portrait, eye: Socket, edge: Edge, upper: bool, hooded: bool, width: float, rng: np.random.Generator, habit: tuple = USUAL, judge: bool = False) -> dict:
+    """The lashes of one lid: root, middle and tip in mm from the eyeball's centre, place along the lid, mm above the lash line, thickness. `habit`: how this person's differ from the usual
+    ones (habits). `judge`: only say how well lashes of that habit lie on the strokes of the picture, by place on the lid."""
     side = 1.0 if eye.side == "left" else -1.0  # toward the temple
     where, start, end = HOODED if upper and hooded else RISE[upper]
-    sets_out, ends = lambda t: np.interp(t, where, start), lambda t: np.interp(t, where, end)
-    usual = lambda t: np.interp(t, *LONG[upper]) * (0.8 if upper and hooded else 1.0)
+    outer = lambda t: np.interp(t, TEMPLE, [1, 0])
+    sets_out, ends = lambda t: np.interp(t, where, start) + habit[0] * outer(t), lambda t: np.interp(t, where, end) + habit[1] * outer(t)
+    usual = lambda t: np.interp(t, *LONG[upper]) * (0.8 if upper and hooded else 1.0) * (habit[3] + (habit[2] - habit[3]) * outer(t))
     lo, hi = SPAN[upper]
 
     held = lambda rise0, t: np.clip(rise0, np.radians(sets_out(t) - 1.6 * SPREAD[0]), None) if upper else np.clip(rise0, None, np.radians(sets_out(t) + 1.6 * SPREAD[0]))
@@ -572,6 +577,17 @@ def grow_lid(shot: Shot, lens: Portrait, eye: Socket, edge: Edge, upper: bool, h
         step = np.linalg.norm(np.diff(at, axis=1, prepend=at[:, :1]), axis=2)
         step[:, 0] = step[:, 1]
         return at, step
+
+    if judge:
+        few = (np.arange(14) + 0.5) / 14
+        inked = np.minimum(shot.target[upper], 1.0)
+        inked = inked - cv2.GaussianBlur(inked, (0, 0), 0.75 * shot.per_mm)
+        c = pool(3000)
+        at, step = drawn(c, few)
+        ink = cv2.GaussianBlur(inked, (0, 0), 0.08 * shot.per_mm)
+        usual_ink = float(np.percentile(ink[ink > 0.02], 80))
+        on = ((map_coordinates(ink, [at[..., 1], at[..., 0]], order=1) * (0.5 + 0.5 * grain(inked, shot.per_mm)(at)) - 0.25 * usual_ink) * (1 - SLIMS[0] * few ** SLIMS[1]) * step).sum(1) / usual_ink / shot.per_mm
+        return np.array([np.mean(np.sort(v)[-max(len(v) // 6, 1) :]) if len(v := on[(c["t"] >= a) & (c["t"] < a + 0.1)]) else 0.0 for a in np.arange(lo, hi - 0.05, 0.1)])
 
     def climbed(c):
         """A thin stroke is met by few hairs drawn by chance. So each one climbs onto the stroke nearest to it first: it is changed a little again and again,
@@ -726,6 +742,22 @@ def grow_lid(shot: Shot, lens: Portrait, eye: Socket, edge: Edge, upper: bool, h
     return out
 
 
+def habits(shots: list, log=print) -> tuple[float, ...]:
+    """How somebody's upper lashes differ from the usual ones: how many degrees higher those beside the temple set out, and end, how long they are against the usual ones, and how long all the
+    others are. The usual ones hang down at the temple before they level out; one whose lashes leave the lid level would look tired with them. Her picture decides, both eyes together: whose
+    lashes lie best along its strokes."""
+    told = lambda h: float(np.mean([grow_lid(*q, np.random.default_rng(7), habit=h, judge=True).mean() for q in shots]))
+    first = told(USUAL)
+    had, best = first, USUAL
+    for _ in range(3):
+        for k, ways in ((3, LENGTHS), (2, LENGTHS), (0, RAISED), (1, RAISED)):
+            tried = [(told(h), h) for h in (tuple(w if i == k else best[i] for i in range(4)) for w in ways)]
+            had, best = max(tried + [(had, best)])
+    log(f"[lashes] those beside the temple set out {best[0]:+.0f} and end {best[1]:+.0f} degrees higher than usual and are {best[2]:.2f} times as long, the others {best[3]:.2f}: "
+        f"they lie on {had:.2f} of her strokes, usual ones on {first:.2f}")
+    return best
+
+
 def tie(head: Head, side: str, world: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The body's triangle nearest to each root, for whoever draws these lashes without the fine lids."""
     centre = head.eyes[side][0]
@@ -763,6 +795,14 @@ def pigment(kind: str, ratio: np.ndarray, skin: np.ndarray) -> np.ndarray:
     return np.clip(sigma, 0.005, 8)
 
 
+def hue_of(sigma: np.ndarray) -> np.ndarray:
+    """The hue of lashes that look as if they absorbed this, for an amount of 1. Much of the red a portrait shows between them is light of the lid, and before a bright wall, where that is not, such lashes
+    would glow: none are redder than brown ones. But black ones, and painted ones, are black."""
+    t = float(np.clip(np.log(max(sigma[2] / sigma[0], 1.0)) / np.log(BROWN[2] / BROWN[0]), 0.1, 1.0))
+    hue = BROWN**t
+    return hue / (hue @ WEIGH)
+
+
 def look_of(kind: str, sigma: np.ndarray, skin: np.ndarray) -> np.ndarray:
     """The other way round: what a hair that absorbs this much looks like beside the skin."""
     a, b = (np.interp(np.log(np.maximum(sigma, 0.005)), np.log(ABSORBS), v) for v in SEEN[kind])
@@ -781,18 +821,18 @@ def make_lashes(name: str, lens: Portrait, eyes: list[tuple[Socket, Strip]], hea
     width, tint = close_look(close, float(np.mean([e.size for e, _ in eyes])), log)
     parts, places, hoods, notes, ratios, darks = [], [], [], {"thickness_mm": {("upper" if k else "lower"): round(v, 3) for k, v in width.items()}}, [], []
     skins = []
-    for i, (eye, strip) in enumerate(eyes):
-        up = strip.cols.up
-        shows = float(np.median(strip.show[up][(strip.cols.t[up] > 0.3) & (strip.cols.t[up] < 0.7)]))
-        hooded = shows < 2.4
+    low = [float(np.median(s.show[s.cols.up][(s.cols.t[s.cols.up] > 0.3) & (s.cols.t[s.cols.up] < 0.7)])) < 2.4 for _, s in eyes]  # hardly any of the lid shows: the fold hangs over its lashes
+    shots = [Shot.of(lens, eye, hooded, tint, tail_points(strip)) for (eye, strip), hooded in zip(eyes, low)]
+    habit = USUAL if any(low) else habits([(shot, lens, eye, Edge.of(strip, True), True, False, width[True]) for shot, (eye, strip) in zip(shots, eyes)], log)
+    notes["habit"] = list(habit)
+    for i, ((eye, strip), hooded, shot) in enumerate(zip(eyes, low, shots)):
         hoods.append(hooded)
-        shot = Shot.of(lens, eye, hooded, tint, tail_points(strip))
         ratios.append(shot.colour)
         skins.append(shot.skin)
         darks.append(shot.dark)
         for upper in (True, False):
             edge = Edge.of(strip, upper)
-            h = grow_lid(shot, lens, eye, edge, upper, hooded, width[upper], rng)
+            h = grow_lid(shot, lens, eye, edge, upper, hooded, width[upper], rng, habit if upper else USUAL)
             world = {k: h[k] / 1000 + eye.centre for k in ("root", "mid", "tip", "wet")}
             corner, bary, stand = tie(head, eye.side, world["root"])
             F = triangle_frame(head.x[corner])
@@ -813,9 +853,9 @@ def make_lashes(name: str, lens: Portrait, eyes: list[tuple[Socket, Strip]], hea
         if close_ is not None:  # how dark they are the portrait says; their hue it shows too red, as light that comes through the lid gets between them. Half way to the close-up
             tint = seen[1] * np.sqrt(seen / seen[1] * close_ / close_[1])
     sigma = pigment("lash", tint, np.mean(skins, 0))
-    # Of the hue a portrait shows, much is the red light of the lid, and before a bright wall that is not there: then such lashes would glow red. Lashes are brown, whoever wears them. And a stroke is
-    # one to three pixels wide there, with light from both sides in it: beside the photograph, at its own sharpness, hairs have to hold nearly three times the pigment before they are as dark as hers.
-    sigma = BROWN / (BROWN @ WEIGH) * float(np.clip(PALER * sigma @ WEIGH, 0.4, 2.4))
+    # And a stroke is one to three pixels wide there, with light from both sides in it: beside the photograph, at its own sharpness, hairs have to hold nearly three times the pigment before they are as
+    # dark as hers.
+    sigma = hue_of(sigma) * float(np.clip(PALER * sigma @ WEIGH, 0.4, 2.4))
     log(f"[lashes] so they absorb {sigma.round(2).tolist()}")
     notes["against_skin"], notes["absorbs"], notes["darkness"] = tint.round(3).tolist(), sigma.round(2).tolist(), round(float(np.mean(darks)), 2)
     c, b, fr, mid, tip, tuft, radius = (np.concatenate([p[i] for p in parts]) for i in range(7))

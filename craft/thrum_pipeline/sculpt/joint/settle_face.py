@@ -44,6 +44,7 @@ WEB = ROOT / "web" / "public"
 HIGH = 3000  # of the picture of the face
 TAKE = 0.85  # of what is missing, a round
 STAIN = 1.0, 1.0, 1.0  # how deep the skin under a brow is tinted to begin with; more, and it does the work of the hairs
+UNDER = 2.4  # mm below the upper lid, over which its shade on the eyeball falls to a third: web/lab/eyes/ball.js has the same number
 HOLE = 0.030, 0.021, 0.029  # what a pupil sends back until somebody has looked: the number in web/lab/eyes/ball.js
 SHINE = 5.888  # how the colour of thick hair follows from what one hair absorbs (Chiang et al. 2016, as in hair_optics.absorption_of)
 PIGMENTS = np.array([[0.419, 0.697, 1.37], [0.187, 0.40, 1.05]])  # what brown and red hair pigment absorb in red, green and blue light (d'Eon et al. 2011)
@@ -136,7 +137,7 @@ def dyed(who: str, kind: str, how) -> str:
     was = about.setdefault("thicker", {}).get(kind, 1.0)
     thicker, colour = how(now, THICKER[kind][1] / was)
     thicker = float(np.clip(was * np.clip(thicker, 0.7, 1.5) ** TAKE, *THICKER[kind]) / was)
-    before = nnls(PIGMENTS.T, now)[0] @ PIGMENTS
+    before = now if kind == "lash" else nnls(PIGMENTS.T, now)[0] @ PIGMENTS  # black lashes hold neither of the two
     colour = np.maximum(before, 0.01) ** (1 - TAKE) * colour**TAKE
     look[:, 1:] = np.clip(np.clip(deep / np.median(deep), 0.3, 3.0)[:, None] * colour, 0.005, 12)
     look[:, 0] *= thicker
@@ -208,21 +209,29 @@ def look(who: str, name: str, book: dict, finder, called: str = "targets", tall:
 
 
 def irises(s: dict, pupil: float) -> dict:
-    """Ring by ring from the pupil to the rim, and the white beside it: light in the photograph over light in ours, and both colours."""
+    """Ring by ring from the pupil to the rim, and the white beside it: light in the photograph over light in ours, and both colours. Each picture's rings begin at its own pupil: read from the same place in
+    both, a pupil that is a tenth of a millimetre too wide on the page lay in the first ring, which was made lighter for it, and she had a pale yellow ring round each pupil."""
+    from .eyelids import both_pupils
+
     side = np.radians(np.r_[np.arange(-22, 203, 2.0)])
     white = {"right": np.radians(np.arange(158, 192, 1.5)), "left": np.radians(np.arange(-12, 22, 1.5))}  # beside the nose it is redder in everybody: corners()
-    rho, out, low = np.linspace(0.08, 0.95, 14), {"iris": [], "white": [], "seen": [], "hole": []}, np.radians(np.arange(20, 161, 5.0))
-    for name, x, y, R in s["eyes"]:
-        edge = pupil / 2 / IRIS
-        rings = [np.median(around(im, x, y, R * (edge + (1 - edge) * rho), side), 1) for im in (s["photo"], s["ours"])]
+    rho, out, low = np.linspace(0.08, 0.95, 14), {"iris": [], "white": [], "seen": [], "hole": [], "pupil": []}, np.radians(np.arange(20, 161, 5.0))
+    grey = [im.astype(np.float32) @ np.float32([0.299, 0.587, 0.114]) for im in (s["photo"], s["ours"])]
+    pairs = [both_pupils(g, [(x, y, R) for _, x, y, R in s["eyes"]]) for g in grey]
+    for k, (name, x, y, R) in enumerate(s["eyes"]):
+        found = [pair[k] for pair in pairs]
+        edges = [float(np.clip(c[2] / R, 0.12, 0.7)) if sure > 0.3 else pupil / 2 / IRIS for c, sure in found]
+        if min(sure for _, sure in found) > 0.3:
+            out["pupil"].append(np.log(edges[0] / edges[1]))
+        rings = [np.median(around(im, x, y, R * (edge + (1 - edge) * rho), side), 1) for im, edge in zip((s["photo"], s["ours"]), edges)]
         beside = [np.percentile(around(im, x, y, R * np.linspace(1.15, 1.42, 7), white[name]).reshape(-1, 3), 60, axis=0) for im in (s["photo"], s["ours"])]
         out["iris"].append(np.log(light(rings[0]) / light(rings[1])))
         out["white"].append(np.log(light(beside[0]) / light(beside[1])))
-        holes = [np.median(around(im, x, y, R * edge * np.linspace(0.15, 0.7, 6), low).reshape(-1, 3), 0) for im in (s["photo"], s["ours"])]  # its lower half, where no lamp is mirrored
+        holes = [np.median(around(im, x, y, R * edge * np.linspace(0.15, 0.7, 6), low).reshape(-1, 3), 0) for im, edge in zip((s["photo"], s["ours"]), edges)]  # its lower half, where no lamp is mirrored
         out["hole"].append(np.log(light(holes[0]) / light(holes[1])))
         out["seen"].append([np.median(r[3:10], 0) for r in rings] + beside + holes)
     seen = np.mean(out["seen"], 0)
-    return {"rho": rho, "iris": np.mean(out["iris"], 0), "white": np.mean(out["white"], 0), "hole": np.mean(out["hole"], 0), "hole_off": float(np.linalg.norm(np.subtract(*lab(seen[4:6])))), "iris_off": float(np.linalg.norm(np.subtract(*lab(seen[:2])))), "white_off": float(np.linalg.norm(np.subtract(*lab(seen[2:4])))), "seen": seen}
+    return {"pupil": float(np.mean(out["pupil"])) if out["pupil"] else 0.0, "rho": rho, "iris": np.mean(out["iris"], 0), "white": np.mean(out["white"], 0), "hole": np.mean(out["hole"], 0), "hole_off": float(np.linalg.norm(np.subtract(*lab(seen[4:6])))), "iris_off": float(np.linalg.norm(np.subtract(*lab(seen[:2])))), "white_off": float(np.linalg.norm(np.subtract(*lab(seen[2:4])))), "seen": seen}
 
 
 def corners(s: dict, forms: list, camera: dict) -> dict:
@@ -317,21 +326,62 @@ def wetted(who: str, off: np.ndarray) -> None:
     replaced(path, json.dumps(about).encode())
 
 
+LOWER = (7, 163, 144, 145, 153, 154, 155), (249, 390, 373, 374, 380, 381, 382)  # the lower lids, as the face reader numbers them
+
+
+def threads(im: np.ndarray, points: np.ndarray, mm: float) -> float:
+    """How far a thread of light stands out along the very edge of both lower lids, over the eyeball inside it and the lid outside it. Each place is straightened to the edge first, which is found by its
+    colour, since a glint hides it in the light: read in a band a few millimetres wide, the wet roots of the lashes were taken for tears, and she had a hard white line under each iris."""
+    y = (light(im) @ np.array([0.2126, 0.7152, 0.0722])).astype(np.float32)
+    red = cv2.cvtColor(im.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)[..., 1]
+    o, u, out = np.arange(-2, 2.01, 0.05), np.arange(-1, 1.01, 0.05), []
+    for ids in LOWER:
+        line = np.stack([np.interp(np.linspace(0.6, 5.2, 120), range(7), points[list(ids), c]) for c in (0, 1)], 1)
+        way = np.gradient(line, axis=0)
+        n = np.c_[-way[:, 1], way[:, 0]] / np.linalg.norm(way, axis=1, keepdims=True)
+        n *= np.sign(n[:, 1].sum())  # downward
+        q = (line[:, None] + n[:, None] * o[None, :, None] / mm).astype(np.float32)
+        v, r = (cv2.remap(g, q[..., 0], q[..., 1], cv2.INTER_LINEAR) for g in (y, red))
+        step, mid = np.gradient(ndimage.gaussian_filter(r, (6, 3)), axis=1), np.abs(o) < 1.2
+        at = ndimage.gaussian_filter1d(ndimage.median_filter(o[mid][step[:, mid].argmax(1)], 15), 4)
+        w = np.stack([np.interp(a + u, o, row) for a, row in zip(at, v)])
+        beside = np.maximum(*(np.median(w[:, (u * k > 0.35) & (u * k < 0.8)], 1) for k in (-1, 1)))
+        out.append(np.maximum(w[:, np.abs(u) <= 0.3].max(1) - beside, 0).mean())
+    return float(np.mean(out))
+
+
 def tears(s: dict) -> float:
-    """How bright the thread of tears along the lower lid is in the photograph, against ours: how far the brightest spot across the edge stands out from both sides."""
-    out = []
-    for im in (s["laid"], s["ours"]):
-        y, rise = light(im) @ np.array([0.2126, 0.7152, 0.0722]), []
-        for ids in ((7, 163, 144, 145, 153, 154, 155), (249, 390, 373, 374, 380, 381, 382)):
-            line = np.stack([np.interp(np.linspace(0, 6, 80), range(7), s["points"][list(ids), c]) for c in (0, 1)], 1)
-            way = np.gradient(line, axis=0)
-            n = np.c_[-way[:, 1], way[:, 0]] / np.linalg.norm(way, axis=1, keepdims=True)
-            o = np.arange(-1.6, 1.61, 0.08) / s["mm"]
-            q = line[:, None] + n[:, None] * o[None, :, None]
-            v = cv2.remap(y.astype(np.float32), q[..., 0].astype(np.float32), q[..., 1].astype(np.float32), cv2.INTER_LINEAR)
-            rise.append(np.maximum(ndimage.maximum_filter1d(v, 3, axis=1) - np.maximum(ndimage.minimum_filter1d(v, 9, axis=1, origin=4), ndimage.minimum_filter1d(v, 9, axis=1, origin=-4)), 0).max(1))
-        out.append(np.mean(rise))
-    return float(out[0] / max(out[1], 1e-4))
+    """How bright the thread of tears along the lower lid is in the photograph, against ours."""
+    hers, ours = (threads(im, s["points"], s["mm"]) for im in (s["laid"], s["ours"]))
+    return (hers + 5e-4) / (ours + 5e-4)
+
+
+def over(s: dict, now: list) -> list:
+    """How much light the upper lid and its lashes take from iris and white right under them, beyond what the page's lamps lose there: `now` for the page as it is, and this is what it should be. The shade runs
+    out downward over UNDER mm, the same on every eye, and the lower half of each iris says what is no shade but its colour."""
+    H, W = s["ours"].shape[:2]
+    y = [light(im) @ np.array([0.2126, 0.7152, 0.0722]) for im in (s["laid"], s["ours"])]
+    steps, out = np.r_[0.5:2:0.5, 2:6.1:1], []
+    for part, now_ in zip(("iris", "white"), now):
+        g_, d_ = [], []
+        for ids, (_, x, h, R) in zip(LIDS.values(), s["eyes"]):
+            open_ = filled(ids, s["points"], (H, W)) > 0
+            r = np.hypot(np.arange(W)[None] - x, np.arange(H)[:, None] - h) / R
+            on = open_ & ((r > 0.4) & (r < 0.9) if part == "iris" else (r > 1.15) & (r < 2.6)) & (np.maximum(*y) < 0.75)  # no lamp
+            below = (np.arange(H)[:, None] - np.where(open_.any(0), open_.argmax(0), H)[None]) * s["mm"]
+            for a, b in zip(steps[:-1], steps[1:]):
+                m = on & (below >= a) & (below < b)
+                if m.sum() > 25:
+                    g_.append((a + b) / 2)
+                    d_.append(np.log(np.median(y[0][m]) / np.median(y[1][m])))
+        g, d = np.exp(-np.array(g_) / UNDER), np.array(d_)
+        if len(d) < 6 or g.min() > 0.25:  # an eye that hardly opens: no half of it is out of that shade
+            out.append(now_)
+            continue
+        tried = np.arange(0, 0.61, 0.01)
+        left = [(lambda e: np.abs(e - np.median(e)).mean())(d + np.log(1 - now_ * g) - np.log(1 - a * g)) for a in tried]
+        out.append(float(tried[int(np.argmin(left))]))
+    return out
 
 
 def lashes(s: dict) -> dict:
@@ -405,6 +455,8 @@ def stained(who: str, took: np.ndarray) -> list[float]:
     about = json.loads(file.read_text())
     if not about.get("stain"):
         return []
+    if about.get("brows", {}).get("traced"):  # read stroke by stroke beside the page (face_traced.py): nothing is left to be made up for
+        return about["stain_depth"]
     tint = np.asarray(Image.open(file.parent / "brows.png").convert("RGB")).reshape(-1, 3) / 255
     dense = -np.log(np.maximum(np.median(tint[tint[:, 1] <= np.percentile(tint[tint[:, 1] < 0.97, 1], 40)], 0), 0.02))
     depth = np.array(about.get("stain_depth", STAIN))
@@ -588,6 +640,7 @@ def main() -> int:
         print(f"[settle] {'at the end' if last else 'round ' + str(turn + 1)}: off by " + ", ".join(f"{n} {v:.1f}" for n, v in bad.items()) + " (Lab)", flush=True)
         two = lambda q: " / ".join(str(np.rint(v).astype(int).tolist()) for v in q)
         print(f"         photograph / ours: iris {two(i['seen'][:2])}, white {two(i['seen'][2:4])}, pupil {two(i['seen'][4:6])}, toward the nose {two(c['seen'])}, wet rim {two(r['seen'])}, brow {two(b['seen'])}, lashes {two(l['seen'])}, lid {two(k['seen'])}, under the lower lashes light {k['under'][0]:.3f} / {k['under'][1]:.3f}, thread of tears x{wet:.2f}" + (f", hair {two(h['seen'][:, 1])}" if h else ""), flush=True)
+        print(f"         her pupils are {np.exp(i['pupil']):.2f} times as wide as ours", flush=True)
         print("         light of the iris from the pupil to the rim, photograph over ours: " + " ".join(f"{v:.2f}" for v in np.exp(i["iris"]).mean(1)), flush=True)
         if a.look:
             a.look.mkdir(parents=True, exist_ok=True)
@@ -601,13 +654,16 @@ def main() -> int:
             about[key] = np.clip(np.array(about[key]) * g, 0.002, 0.95).round(4).tolist()
         about["white"] = np.clip(np.array(about["white"]) * np.exp(TAKE * i["white"]), 0.2, 1.6).round(4).tolist()
         about["hole"] = np.clip(np.array(about.get("hole", HOLE)) * np.exp(TAKE * np.clip(i["hole"], -1.5, 1.5)), 2e-4, 0.05).round(5).tolist()
+        about["pupil_mm"] = round(float(np.clip(about["pupil_mm"] * np.exp(TAKE * np.clip(i["pupil"], -0.3, 0.3)), 1.5, 8)), 3)
         about["tear"] = round(float(np.clip(about.get("tear", 1.0) * np.clip(wet, 0.3, 2) ** TAKE, 0.05, 3)), 3)
+        about["over"] = [round(w + TAKE * (v - w), 3) for v, w in zip(over(s, about.get("over", [0.0, 0.0])), about.get("over", [0.0, 0.0]))]
         replaced(ring, json.dumps(about).encode())
         reddened(who, c, i["white"])
         wetted(who, r["log"])
         form = json.loads(lids.read_text())
         fold = creases(s)
-        form["crease"] = round(float(np.clip(form.get("crease", 0.0) + TAKE * fold["off"] / CREASE, 0, 6)), 3)
+        if not seen.get("brows", {}).get("traced"):  # else face_traced.py has read the line itself, as wide and as uneven as it is
+            form["crease"] = round(float(np.clip(form.get("crease", 0.0) + TAKE * fold["off"] / CREASE, 0, 6)), 3)
         replaced(lids, json.dumps(form).encode())
         print(f"         the crease of the upper lids takes {1 - np.exp(-fold['deep'][0]):.0%} of the light in the photograph and {1 - np.exp(-fold['deep'][1]):.0%} on the page: {form['crease']} deep")
         combed = "hairs of the brows as they were read" if seen.get("brows", {}).get("own_strokes") else dyed(who, "brow", lambda now, most: dye("brow", now, b["took"], b["skin"], most, single))

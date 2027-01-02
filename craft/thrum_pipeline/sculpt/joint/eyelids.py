@@ -231,9 +231,10 @@ def marks_in(picture: Path, image: np.ndarray, zoom: float) -> tuple[np.ndarray,
 
 
 class Portrait:
-    """The camera of a picture of the head alone, found by laying the resting head over the face in it."""
+    """The camera of a picture of the head alone, found by laying the resting head over the face in it. `camera`: it is known already, for the head itself was laid onto this picture (onto_cast.py).
+    Then nothing is shifted any more, and what is read in the picture lies on the page where it lies there."""
 
-    def __init__(self, skin: Skin, picture: Path, rest: np.ndarray, log=print):
+    def __init__(self, skin: Skin, picture: Path, rest: np.ndarray, log=print, camera: dict | None = None):
         from ..ray_lock_solver import _build_glr_to_body_index_map
 
         self.image = cv2.cvtColor(cv2.imread(str(picture), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
@@ -254,6 +255,18 @@ class Portrait:
             f = np.exp(p[6])
             return mid + f * wide * q[:, :2] * [1, -1] / (f * wide / np.exp(p[5]) - q[:, 2:])
 
+        g = skin.groups
+        orbit = (g["left_orbital_region"] > 0.5) | (g["right_orbital_region"] > 0.5)
+        o = rest[orbit].mean(0)
+        if camera:
+            from .onto_cast import project as seen
+
+            self.pose, self.project = None, lambda _, y: seen(y, camera, high)[0]
+            self.eye, self.shift = np.asarray(camera["position"], float), np.zeros(2)
+            self.per_mm = float(np.linalg.norm(self(o + [0.005, 0, 0]) - self(o - [0.005, 0, 0]))) / 10
+            self.found = found
+            log(f"[eyelids] {picture.name}: {self.per_mm:.1f} pixels to a millimetre, in the camera the head was laid onto it with, landmarks {np.median(np.linalg.norm(found - self(x), axis=1)) / self.per_mm:.1f} mm from the sculpt")
+            return
         # The face in the picture is a little different from the sculpted one, so single points may be off; the pose is what most of them agree on.
         size = np.linalg.norm(found.std(0)) / np.linalg.norm(x[:, :2].std(0))
         start = np.r_[0, 0, 0, (found.mean(0) - mid) / size * [1, -1], np.log(size), np.log(5.0)]
@@ -262,9 +275,6 @@ class Portrait:
         self.project, self.pose = project, fit.x
         turn, far = Rotation.from_rotvec(fit.x[:3]).as_matrix(), wide * np.exp(fit.x[6] - fit.x[5])
         self.eye = c + turn.T @ (np.array([0, 0, far]) - [fit.x[3], fit.x[4], 0])
-        g = skin.groups
-        orbit = (g["left_orbital_region"] > 0.5) | (g["right_orbital_region"] > 0.5)
-        o = rest[orbit].mean(0)
         self.per_mm = float(np.linalg.norm(self(o + [0.005, 0, 0]) - self(o - [0.005, 0, 0]))) / 10
         near = (np.linalg.norm(x - o, axis=1) < 0.075) & ~orbit[self.marks]
         self.shift = np.median((found - self(x))[near], 0)
@@ -302,6 +312,50 @@ def limbus(grey: np.ndarray, x: float, y: float, r: float) -> tuple[np.ndarray, 
     while h > 0.003 * r:
         steps = [p + s * h * np.eye(3)[k] for k in range(3) for s in (-1, 1)]
         q = max(steps, key=score)
+        if score(q) > best:
+            p, best = q, score(q)
+        else:
+            h /= 2
+    return p, float(best)
+
+
+def both_pupils(grey: np.ndarray, rims: list) -> list[tuple[np.ndarray, float]]:
+    """The pupils of two eyes that look at one light: they are as wide as each other. Alone, one that is half hidden by a lamp was found in the dark strip above the lamp, half as wide, and that eye
+    was seated more than a millimetre too high. rims: of each iris the middle and the radius, in pixels."""
+    share = np.arange(0.18, 0.56, 0.02)
+    found = [[pupil_circle(grey, *rim[:3], size=q) for q in share] for rim in rims]
+    total = np.array([[sure for _, sure in one] for one in found]).sum(0)
+    return [one[int(np.argmax(total))] for one in found]
+
+
+def pupil_circle(grey: np.ndarray, x: float, y: float, R: float, size: float | None = None) -> tuple[np.ndarray, float]:
+    """Middle and radius of the pupil, in pixels, in an iris of radius R around x, y, and how sure that is, from 0 to 1: the circle that is darkest inside beside the iris right round it. A lamp mirrored in
+    the eye hides a part of both, and what it hides is not asked: taken for the middle of what is dark, a pupil with a lamp at its top lies most of a millimetre too low."""
+    w = int(1.6 * R)
+    ox, oy = max(0, int(x) - w), max(0, int(y) - w)
+    g = grey[oy : oy + 2 * w + 1, ox : ox + 2 * w + 1].astype(np.float32)
+    yy, xx = np.mgrid[: g.shape[0], : g.shape[1]]
+    d = np.hypot(xx + ox - x, yy + oy - y) / R
+    if (d < 0.45).sum() < 12 or ((d > 0.5) & (d < 0.8)).sum() < 12:
+        return np.array([x, y, 0.3 * R]), 0.0
+    dark, light = np.percentile(g[d < 0.45], 8), np.median(g[(d > 0.5) & (d < 0.8)])
+    v = (g - dark) / max(light - dark, 1e-6)
+    clear = 1 - cv2.dilate((v > 1.5).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, round(0.05 * R))).astype(np.float64)
+    v = cv2.GaussianBlur(np.clip(v, 0, 1), (0, 0), max(0.5, 0.02 * R)).astype(np.float64)
+    a = np.radians(np.arange(0, 360, 8.0))
+    within, round_ = np.array([0.25, 0.5, 0.72, 0.9]), np.array([1.1, 1.25, 1.4])
+
+    def mean(p, k):
+        at = [p[1] - oy + np.outer(k * p[2], np.sin(a)), p[0] - ox + np.outer(k * p[2], np.cos(a))]
+        much = map_coordinates(clear, at, order=1, mode="nearest") * k[:, None]
+        return (much * map_coordinates(v, at, order=1, mode="nearest")).sum() / max(much.sum(), 1e-3)
+
+    score = lambda p: mean(p, round_) - mean(p, within)
+    tries = [np.array([x + i * R, y + j * R, q * R]) for i in np.arange(-0.24, 0.25, 0.06) for j in np.arange(-0.24, 0.25, 0.06) for q in (np.arange(0.16, 0.62, 0.05) if size is None else [size])]
+    p = max(tries, key=score)
+    best, h = score(p), 0.03 * R
+    while h > 0.002 * R:
+        q = max([p + s * h * np.eye(3)[k] for k in range(2 if size else 3) for s in (-1, 1)], key=score)
         if score(q) > best:
             p, best = q, score(q)
         else:
@@ -502,7 +556,10 @@ def crease(image: np.ndarray, p: np.ndarray, up: np.ndarray, per_mm: float, floo
     return gaussian_filter1d(move, 1.2, mode="nearest"), shows
 
 
-def lid_edge(image: np.ndarray, p: np.ndarray, into: np.ndarray, per_mm: float, iris: np.ndarray, usual: np.ndarray, nose: float, reach=(-0.6, 1.9)) -> tuple[np.ndarray, np.ndarray]:
+PLAIN = 0.6  # of how clearly the edge shows over and under the iris itself: as far toward the nose as it still shows so well it is read
+
+
+def lid_edge(image: np.ndarray, p: np.ndarray, into: np.ndarray, per_mm: float, iris: np.ndarray, usual: np.ndarray, nose: float, upper: bool = False, reach=(-0.6, 1.9)) -> tuple[np.ndarray, np.ndarray]:
     """How far, in mm along `into`, the lid's real edge lies from a line of points, and where that can be believed.
 
     It is where the colours of the eye take over from those of skin and lashes. Lightness counts little: the upper lid's shade makes white as dark as skin. `iris` is its circle in pixels, `usual` what to expect at each
@@ -543,7 +600,13 @@ def lid_edge(image: np.ndarray, p: np.ndarray, into: np.ndarray, per_mm: float, 
         k.append(int(b[k[-1]]))
     found = o[ok][k[::-1]]
     aside = (p[:, 0] - iris[0]) * nose / iris[2]
-    return found, (aside > -1.55) & (aside < 1.0) & (found > reach[0] + 0.04) & (found < reach[1] - 0.04)  # nearer the corners pink tissue looks like skin
+    # Nearer the corners pink tissue looks like skin. Toward the nose the white still meets the upper lid at a line: as long as it plainly does, that is read too. Left to the landmarks the upper lids came out up
+    # to 1.7 mm too high there, and almond eyes round. The lower lid has pink tissue along it there, and where that shows less than it does under the iris nothing is believed.
+    side = lambda a, b: np.array([v[(o > f + a) & (o < f + b)].mean() for v, f in zip(say, found)])
+    plain = gaussian_filter1d(side(0.1, 0.8) - side(-0.8, -0.1), 1.5)
+    plain = plain > PLAIN * np.median(plain[abs(aside) < 1])
+    near = (aside < 1.0) | (plain & (aside < 1.95)) if upper else (aside < 0.6) | (plain & (aside < 1.0))
+    return found, (aside > -1.55) & near & (found > reach[0] + 0.04) & (found < reach[1] - 0.04)
 
 
 # ---------------------------------------------------------------- one eye
@@ -660,7 +723,7 @@ FRONT = [(11, 4), (3, 4), *((3, c) for c in range(6, 36, 2)), (2, 36)]  # the mo
 def look(lens: Portrait, cuts: list[Cut], rest: np.ndarray, log=print) -> list[Socket]:
     """Both eyeballs, sized by the irises and placed on the lines of sight, with the lid lines of the photograph."""
     grey = lens.image.mean(2).astype(np.float32)
-    rims, edges, ends = [], [], []
+    rims, edges, ends, fits = [], [], [], []
     for c in cuts:
         k = [c.find(lens.marks, r, [col])[0] for r, col in FRONT]
         p = lens.found[k]
@@ -668,6 +731,13 @@ def look(lens: Portrait, cuts: list[Cut], rest: np.ndarray, log=print) -> list[S
         fit, step = limbus(grey, *(mid + lens.shift - 0.5), IRIS * lens.per_mm)
         if step < 6:  # no clear rim: trust the average eye
             fit = np.array([*(mid + lens.shift - 0.5), IRIS * lens.per_mm])
+        fits.append((k, p, fit, step))
+    wide = np.mean([fit[2] for _, _, fit, _ in fits])
+    holes = both_pupils(grey, [(*fit[:2], wide) for _, _, fit, _ in fits])
+    lens.pupil = holes[0][0][2] / wide if min(sure for _, sure in holes) > 0.3 else None  # of the iris
+    for (k, p, fit, step), (hole, sure) in zip(fits, holes):
+        if sure > 0.3:  # lids cover an iris above and below, so its sides say little about how high it stands; the pupil in its middle does
+            fit[1] = hole[1]
         rims.append(np.array([*(fit[:2] + 0.5 - lens.shift), fit[2] / lens.per_mm, step]))
         p[9] = _meet(p[[7, 8]], p[[11, 10]], p[9], 1.6 * lens.per_mm)  # as far out as it can be
         q, inward, way = outer_corner(lens.image, p[9] + lens.shift, p[[9, 8, 7, 6, 5]] + lens.shift, p[[9, 10, 11, 12, 13]] + lens.shift, np.r_[fit[:2] + 0.5, fit[2]], lens.per_mm)
@@ -748,7 +818,7 @@ def look(lens: Portrait, cuts: list[Cut], rest: np.ndarray, log=print) -> list[S
                 into = unit(np.stack([-step[:, 1], step[:, 0]], 1))
                 circle = np.r_[rim[:2] + lens.shift, rim[2] * lens.per_mm]
                 into *= np.sign(((circle[:2] - p) * into).sum())
-                found, ok = lid_edge(lens.image, p, into, lens.per_mm, circle, usual[::6], np.sign((lens(tips / 1000 + eye.centre) @ [1, 0]) @ [1, -1]))
+                found, ok = lid_edge(lens.image, p, into, lens.per_mm, circle, usual[::6], np.sign((lens(tips / 1000 + eye.centre) @ [1, 0]) @ [1, -1]), name == "upper")
                 white[name] = (p + into * found[:, None] * lens.per_mm)[ok]
                 sure = ok.sum()
                 firm = np.where(ok, 0.2, 0.04)
@@ -756,8 +826,11 @@ def look(lens: Portrait, cuts: list[Cut], rest: np.ndarray, log=print) -> list[S
                     line_, slide = nook[1 if name == "upper" else 2], np.arange(-2.6, 2.61, 0.02)
                     gap = np.linalg.norm((p[:, None] + into[:, None] * slide[None, :, None] * lens.per_mm)[:, :, None] - line_[None, None, ::2], axis=3).min(2) / lens.per_mm
                     there = (gap.min(1) < 0.08) & ~ok
-                    found, ok, firm = np.where(there, slide[gap.argmin(1)], found), ok | there, np.where(there, 0.5, firm)
-                move = usual + _arc(n[::6], np.where(ok, found - usual[::6], 0), firm, len(n), 10 if nook else 7)
+                    if name == "lower":  # a shade below the pink tissue is easily taken for the lid: further than this from where lids usually lie it was no lid
+                        there &= np.abs(slide[gap.argmin(1)] - usual[::6]) < 1.0
+                    found, ok, firm = np.where(there, slide[gap.argmin(1)], found), ok | there, np.where(there, 0.5 if name == "upper" else 0.2, firm)
+                # A lower lid runs in one sweep from corner to corner. What is read of it near the nose is out by half a millimetre this way or that, and followed closely it had a kink there.
+                move = usual + _arc(n[::6], np.where(ok, found - usual[::6], 0), firm, len(n), (10 if name == "upper" else 5) if nook else 7)
                 line = line + sign * move * np.sqrt(1 + np.gradient(line, (flat[0, 0] - flat[9, 0]) * n) ** 2)
                 log(f"[eyelids] {c.side}: {name} edge {np.round(move[len(n) // 8 :: len(n) // 8][:7], 2).tolist()} mm inside its landmarks, outer to inner, seen at {sure} of {len(n[::6])} places")
                 lam, phi = eye.polar(unit(lay(line)))
@@ -795,7 +868,7 @@ def opened(eyes: list[Socket], seen: list[Socket], log=print, short: dict | None
     """A head that is drawn again, larger, holds its eyes more shut or more open than she did when she was cast: 0.7 mm, and she looks tired. So the sharper picture gives the lines of
     the lids, and the one she was cast from how far they stand apart. What is laid over the lines is one smooth swell from corner to corner, the same for both eyes: single places of an
     edge are read wrong in either picture, and nothing may bend a lid.
-    short: how many mm higher each lid stood in her photograph than on the page when both were read the same way (`whole --lids`). Rims and the roots of lashes cover a little of what is open."""
+    short: how many mm higher each lid stood in her photograph than on the page when both were read the same way (lids_open.py). Rims and the roots of lashes cover a little of what is open."""
     t = np.linspace(0, 1, TABLE)
     swell = np.stack([np.sin(np.pi * t), np.sin(2 * np.pi * t)], 1)
     sure = (t > 0.15) & (t < 0.75)  # beside the corners wet spots and shade pass for the edge
@@ -985,6 +1058,7 @@ class Strip:
     outer: np.ndarray  # 0 on the lid, 1 where the body's own surface takes over
     over: np.ndarray  # 1 on the fold, which goes with the brow, 0 on the lid below it, which goes with its edge
     brow: dict  # vertices of the model on the fold, and by TABLE place how much lid shows below it and how much is tucked away behind it, mm
+    hang: np.ndarray | None = None  # mm, along the crease of the picture: what `grow` has to raise the fold by so that its edge lies there
     under: dict = field(default_factory=dict)  # the fold below the lower lid: how far from its edge, and how much of it shows at rest
     tail: list = field(default_factory=list)  # where the line of the upper lashes runs on past the outer corner, for each of TAIL: three points of the strip and their shares
 
@@ -1172,7 +1246,8 @@ def under(eye: Socket, lens: Portrait, s: Strip, log=print) -> dict:
     return {"at": np.round(np.interp(t, fine, line), 2).tolist(), "shows": np.round(np.interp(t, fine, gaussian_filter1d(shows, 4, mode="nearest")), 2).tolist()}
 
 
-def grow(eye: Socket, c: Cut, lens: Portrait, rest: np.ndarray, chart: Chart, loop_ids: np.ndarray, first: np.ndarray, log=print) -> Strip:
+def grow(eye: Socket, c: Cut, lens: Portrait, rest: np.ndarray, chart: Chart, loop_ids: np.ndarray, first: np.ndarray, log=print, hung: np.ndarray | None = None) -> Strip:
+    """`hung`: how far below the crease of the picture, in mm along its way, the edge of the fold came to lie the last time; it is raised by that."""
     k = columns(eye, chart, loop_ids)
     up, table = k.up, np.linspace(0, 1, TABLE)
     lam = eye.lam(k.t)
@@ -1210,7 +1285,8 @@ def grow(eye: Socket, c: Cut, lens: Portrait, rest: np.ndarray, chart: Chart, lo
     floor[marked:] = np.minimum(floor[marked:], floor[marked - 1] - np.minimum(0.35 * np.linspace(0, PAST[1], beyond), 1.6))  # past the corner no lid is in its way
     move, shows = crease(lens.image, fine + lens.shift, normal, lens.per_mm, floor, (before, marked), low=-3.0)
     move = np.maximum(move, floor)
-    line = fine + normal * move[:, None] * lens.per_mm
+    wanted = fine + normal * move[:, None] * lens.per_mm
+    line = wanted if hung is None else wanted + normal * hung[:, None] * lens.per_mm
     log(f"[eyelids] {c.side}: crease in the picture lies {np.round(move[before:marked:9], 1).tolist()} mm above its landmarks, inner to outer, and shows {np.round(shows[:: max(1, len(shows) // 12)], 1).tolist()} along its whole way")
     all_along = lambda a: CubicSpline(np.arange(len(at)), a)(u)
     flat = longer(all_along(chart.xy[first[ids]]))
@@ -1454,7 +1530,16 @@ def grow(eye: Socket, c: Cut, lens: Portrait, rest: np.ndarray, chart: Chart, lo
     brow = {"ids": [int(first[i]) for i in ids], "show": by(f * show), "tuck": by(tuck)}
     log(f"[eyelids] {c.side}: visible lid {np.round(show[up][10:-10:18], 1).tolist()} mm from outer to inner corner, edge travels {T[up].max():.1f} mm above and {T[~up].max():.1f} mm below, "
         f"tucked skin {tuck.max():.1f} mm")
-    strip = Strip(eye, k, put(d, z), turns, follow, lift, tight, loose, clear, A, drop, front, share, np.maximum(f, mark) * crest, deep, mark, put(d1, z1), outer, over, brow)
+    # A fold is round, and its edge lies lower in the picture than the line it was built along. How much lower, for the next time round.
+    j = np.flatnonzero(up & (f > 0.5))
+    stands_ = put(d, z)
+    uv = lens(stands_[j, EDGE + n_lid + n_back : EDGE + first_out + 2].reshape(-1, 3) / 1000 + eye.centre).reshape(len(j), -1, 2)
+    edge_ = uv[np.arange(len(j)), uv[..., 1].argmax(1)]
+    edge_ = edge_[np.argsort(edge_[:, 0])]
+    below = (np.interp(wanted[:, 0], edge_[:, 0], edge_[:, 1]) - wanted[:, 1]) * -normal[:, 1] / lens.per_mm
+    inside_ = (wanted[:, 0] > edge_[0, 0]) & (wanted[:, 0] < edge_[-1, 0])
+    hang = gaussian_filter1d(np.where(inside_, np.clip(below, -0.5, 1.0), 0.0) + (0 if hung is None else hung), 3, mode="nearest")
+    strip = Strip(eye, k, stands_, turns, follow, lift, tight, loose, clear, A, drop, front, share, np.maximum(f, mark) * crest, deep, mark, put(d1, z1), outer, over, brow, hang)
     strip.tail = tail(eye, lens, strip)
     eye.blush = blush(eye, lens)
     return strip
@@ -1719,9 +1804,9 @@ def sinking(eyes: list[Socket], cuts: list[Cut], rest: np.ndarray, open_: Portra
         log(f"[eyelids] shut, the outer corners lie {[round(float(g[0]), 1) for g in got]} mm lower and the lids {[round(float(g[1]), 1) for g in got]} mm nearer the nose")
 
 
-def build(ws: Path, tag: str, name: str, portrait: Path, log=print, shut: Path | None = None, cast: Portrait | None = None) -> tuple[Portrait, list[tuple[Socket, Strip]]]:
+def build(ws: Path, tag: str, name: str, portrait: Path, log=print, shut: Path | None = None, cast: Portrait | None = None, camera: dict | None = None) -> tuple[Portrait, list[tuple[Socket, Strip]]]:
     """Writes the lids for the page, and returns what lashes and brows are measured with: the portrait with its camera, and each eye with its lids. `cast`: the picture that says how far
-    her eyes are open, where that is another one."""
+    her eyes are open, where that is another one. `camera`: of the portrait, where the head was laid onto it; then corners, lids and folds are all where that picture has them."""
     skin = Skin()
     fine = Fine(skin)
     n0 = len(skin.index)
@@ -1754,11 +1839,11 @@ def build(ws: Path, tag: str, name: str, portrait: Path, log=print, shut: Path |
 
     x1 = op @ skin.v0.numpy().astype(np.float64)
     cuts = [cut(skin, quads1, x1, side) for side in ("left", "right")]
-    lens = Portrait(skin, portrait, rest[:n0], log)
+    lens = Portrait(skin, portrait, rest[:n0], log, camera)
     eyes = look(lens, cuts, rest[:n0], log)
-    if cast:
+    if cast or camera:
         short = ws / tag / "lids_short.json"
-        opened(eyes, look(cast, cuts, rest[:n0], lambda *_: None), log, json.loads(short.read_text()) if short.exists() else None)
+        opened(eyes, look(cast, cuts, rest[:n0], lambda *_: None) if cast else eyes, log, json.loads(short.read_text()) if short.exists() else None)
     if shut and shut.is_file():
         sinking(eyes, cuts, rest[:n0], lens, Portrait(skin, shut, rest[:n0], log), log)
     first = np.full(n1, -1)
@@ -1773,6 +1858,8 @@ def build(ws: Path, tag: str, name: str, portrait: Path, log=print, shut: Path |
         loop_ids = first[c.loop if c.side == "left" else c.loop[::-1]]
         loop = (body["p"][loop_ids].astype(np.float64) - eye.centre) * 1000
         s = grow(eye, c, lens, rest[:n0], chart, loop_ids, first, log)
+        for _ in range(2):
+            s = grow(eye, c, lens, rest[:n0], chart, loop_ids, first, lambda *_: None, s.hang)
         strips.append(s)
         s.under = under(eye, lens, s, log)
         report = check(s)

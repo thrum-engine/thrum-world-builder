@@ -58,7 +58,7 @@ uniform int eyeSide;uniform float eyeMirror; // which eye; -1 turns the picture 
 uniform mat3 eyeSpin,eyeSight;               // the eye's own axes to the head's; the camera's to the head's
 uniform float eyePupil,eyeVeins,eyeDeep,irisOld;uniform vec3 eyeHole;uniform vec2 irisOwn; // radius of the pupil; how much the veins show; relief of the iris; an older file; how far the texture of her own iris reaches, or 0 for a drawn one
 uniform sampler2D irisMap,irisRamp,whiteMap;uniform highp sampler3D lightMap;
-uniform vec3 whiteColour,lidColour;
+uniform vec3 whiteColour,lidColour;uniform vec2 eyeOver; // what the upper lid and its lashes take from iris and white right under them, more than the lamps here lose there: read off this person's portrait
 ${formGlsl(about)}
 ${lampGlsl}
 ${mirrorGlsl}
@@ -86,9 +86,10 @@ void eyeLook(vec3 toEye){
   white*=mix(vec3(1.),mix(vec3(1.06,.88,.84),vec3(1.18,1.10,1.08),eyeNoseSide(eyeSide,normalize(vHead))),exp(-max(gap.y,0.)/.75)); // the red rim of the lower lid shines on it
   // ---- the seam between white and clear is not sharp: the clear part runs out over a millimetre, greyer on the way
   float ragged=textureLod(whiteMap,q/15.+.5,3.).b-.5,edge=rs+.2*ragged;
-  white=mix(white,whiteColour*mix(vec3(.52,.54,.55),vec3(.60,.51,.55),eyeNoseSide(eyeSide,normalize(vHead))),.55*smoothstep(6.9,5.8,edge)*step(0.,d.z));
-  eyeClear=smoothstep(6.22,5.22,edge)*step(0.,d.z);
-  eyeWhite=white;
+  white=mix(white,whiteColour*mix(vec3(.52,.54,.55),vec3(.60,.51,.55),eyeNoseSide(eyeSide,normalize(vHead))),.55*smoothstep(7.1,6.,edge)*step(0.,d.z));
+  eyeClear=smoothstep(6.42,5.42,edge)*step(0.,d.z);
+  float over=exp(-max(gap.x,0.)/2.4);
+  eyeWhite=white*(1.-eyeOver.y*over);
   // ---- through the cornea
   irisAt=vec3(P.xy,9.35);irisN=vec3(0.,0.,1.);eyeIris=vec3(0.);
   if(eyeClear>0.){
@@ -121,6 +122,7 @@ void eyeLook(vec3 toEye){
     eyeIris=mix(iris,eyeHole*(1.-.9*irisOld),hole);
     // Looking in from the side, the line of sight can pass the root of the iris: there is only dark tissue there.
     eyeIris=mix(eyeIris,whiteColour*vec3(.10,.085,.08),smoothstep(1.,1.12,rho));
+    eyeIris*=1.-eyeOver.x*over;
   }
   // ---- the film of tears: glassy over the cornea, faintly uneven over the white
   float up=.07;vec2 g=vec2(texture(whiteMap,(q+vec2(up,0.))/36.+.5).a,texture(whiteMap,(q+vec2(0.,up))/36.+.5).a)-w.a;
@@ -200,7 +202,7 @@ export class Ball{
   constructor(form,side,about,lidUniforms,own){
     Object.assign(this,{form,side})
     const m=this.material=new T.MeshPhysicalMaterial({color:'#fff',roughness:.2,metalness:0,ior:1.376})
-    const u=this.uniforms={eyeSide:{value:side},eyeMirror:{value:side?-1:1},eyeSpin:{value:new T.Matrix3()},eyeSight:{value:new T.Matrix3()},eyePupil:{value:2},eyeVeins:{value:.75},eyeDeep:{value:.26},...own}
+    const u=this.uniforms={eyeSide:{value:side},eyeMirror:{value:side?-1:1},eyeSpin:{value:new T.Matrix3()},eyeSight:{value:new T.Matrix3()},eyePupil:{value:2},eyeVeins:{value:.75},eyeOver:{value:new T.Vector2()},eyeDeep:{value:.26},...own}
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,lidUniforms,u)
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vEye,vHead;uniform mat3 eyeSpin;uniform float eyeSize;')
@@ -210,7 +212,7 @@ export class Ball{
         .replace('#include <normal_fragment_maps>','eyeLook(normalize(vViewPosition));\nnormal=normalize(mix(normal,eyeWetN,.5));')
         .replace('#include <aomap_fragment>',around).replace('#include <lights_fragment_begin>',farShadow(T))
     }
-    m.customProgramCacheKey=()=>'eyeball-69'
+    m.customProgramCacheKey=()=>'eyeball-70'
     const {g,levels}=shell(about.eye),mesh=this.mesh=new T.Mesh(g,m)
     this.levels=levels
     mesh.name=side?'Eyeball right':'Eyeball left'

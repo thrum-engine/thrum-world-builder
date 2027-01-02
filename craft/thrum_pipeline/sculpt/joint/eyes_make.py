@@ -42,6 +42,12 @@ def person(name: str) -> str:
     return re.sub(r"-v\d+$", "", name)
 
 
+def locked(build: Path) -> dict | None:
+    """The camera in which the face of this build lies on the picture she was cast with (onto_cast.py), if it was laid there."""
+    note = build / "onto_cast.json"
+    return json.loads(note.read_text()).get("camera") if note.is_file() else None
+
+
 def fitted_origin(joint: Path, actor: Path, sha: str) -> tuple[Path, str] | None:
     """Find an export by its exact bytes. A refit changes points at rest."""
     meta = actor / "actor.json"
@@ -161,13 +167,19 @@ def make(name: str, pictures: Path | None = None, photos: bool = False, log=prin
     if own and own.per_mm < SHARP:
         log(f"[eyes] {cast.name} has {own.per_mm:.1f} pixels to a millimetre, too few for single hairs: lids, brows and lashes are read off {portrait.name}")
         own = None
-    lens, eyes = build_lids(ws, tag, name, portrait, log, pictures / f"{who}_eyes_closed.png", own)
+    camera = locked(ws / tag) if own else None
+    if camera:  # the face itself lies on that picture: then so do the corners of her eyes, her lids and their folds
+        own = None
+        log(f"[eyes] the face was laid onto {cast.name}, so everything is read there")
+        lens, eyes = build_lids(ws, tag, name, cast, log, pictures / f"{who}_eyes_closed.png", camera=camera)
+    else:
+        lens, eyes = build_lids(ws, tag, name, portrait, log, pictures / f"{who}_eyes_closed.png", own)
     if close.is_file():
         build_iris(name, close, lens, [eye for eye, _ in eyes], log=log)
     elif not (HOME / name / "iris.json").is_file():
         raise SystemExit(f"the irises need a close-up of one open eye: {close}")
     if cast.is_file():
-        as_cast(name, cast, log)
+        as_cast(name, cast, log, getattr(own or lens, "pupil", None) if own or camera else None)
     hairs(name, own or lens, eyes, close, log)
     if photos or not (HOME / name / "photo-both.jpg").is_file():
         photographs(name, np.load(shown(ws / tag)).astype(np.float64), pictures, log)

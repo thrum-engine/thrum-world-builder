@@ -33,7 +33,7 @@ export async function attach(stage){
   // Beneath a brow the skin's own maps are led across from round about, browner than hers; the skin above it is paler. Between the two lies what three photographs show.
   // How deep it is in each colour settle_face.py has read from the portrait.
   // Older data belong to maps that still have the photographed brow in them: there the skin above stands in for all of it.
-  if(own_?.version===LASHES&&own_.stain)new T.TextureLoader().loadAsync(`/lab/eyes/${stage.id}/brows.png?${own_.picture??own_.stain.join()}`).then(t=>{t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.needsUpdate=true;lids.uniforms.browStain.value=t;lids.uniforms.browBox.value.set(...own_.stain);lids.uniforms.browBare.value=own_.picture?.7:1;if(own_.stain_depth)lids.uniforms.browDepth.value.set(...own_.stain_depth)}).catch(()=>console.warn(`${stage.name}: the stain of the brows is missing`))
+  if(own_?.version===LASHES&&own_.stain)new T.TextureLoader().loadAsync(`/lab/eyes/${stage.id}/brows.png?${own_.picture??own_.stain.join()}`).then(t=>{t.flipY=false;t.generateMipmaps=!!own_.stain_top;t.minFilter=own_.stain_top?T.LinearMipmapLinearFilter:T.LinearFilter;t.anisotropy=own_.stain_top?8:1;t.needsUpdate=true;lids.uniforms.browTop.value=own_.stain_top??1;lids.uniforms.browStain.value=t;lids.uniforms.browBox.value.set(...own_.stain);lids.uniforms.browBare.value=own_.picture?.7:1;if(own_.stain_depth)lids.uniforms.browDepth.value.set(...own_.stain_depth)}).catch(()=>console.warn(`${stage.name}: the stain of the brows is missing`))
 
   // Everything that stands still in the skull hangs here: inside, coordinates are those of the resting body.
   const rest=new T.Group(),sight={value:new T.Matrix3()},M=new T.Matrix4()
@@ -48,7 +48,7 @@ export async function attach(stage){
     lids.uniforms.lampShape.value.set(...(LAMPS[stage.light?.name]??LAMPS.Studio))
   }
   const white={value:new T.Vector3(...looks.about.white)},room=mirrorUniforms(),mirror=new Mirror(room)
-  const balls=forms.map((f,i)=>new Ball(f,i,about,lids.uniforms,{...textures,...room,eyeSight:sight,whiteColour:white,lidColour:{value:new T.Vector3(...f.skin)},eyeHole:{value:new T.Vector3(...(looks.about.hole??[.030,.021,.029]))},irisOld:{value:looks.about.amounts?0:1},irisOwn:{value:new T.Vector2(...(looks.about.own??[0,0]))},eyeDeep:{value:looks.about.own?.14:.26}})) // colours of an iris read before film.py came are used the way they were then
+  const balls=forms.map((f,i)=>new Ball(f,i,about,lids.uniforms,{...textures,...room,eyeSight:sight,whiteColour:white,lidColour:{value:new T.Vector3(...f.skin)},eyeHole:{value:new T.Vector3(...(looks.about.hole??[.030,.021,.029]))},irisOld:{value:looks.about.amounts?0:1},irisOwn:{value:new T.Vector2(...(looks.about.own??[0,0]))},eyeDeep:{value:looks.about.own?.14:.26},eyeOver:{value:new T.Vector2(...(looks.about.over??[0,0]))}})) // colours of an iris read before film.py came are used the way they were then
   lids.uniforms.lidTear.value=Math.max(.15,Math.min(1,looks.about.tear??1)) // who has hardly a bright line of tears has no bright drops on the rim either
   const wet=new Wet(forms,data,{...lids.uniforms,...room,eyeSight:sight,whiteColour:white,tearOwn:{value:looks.about.tear??1},whiteMap:textures.whiteMap})
   rest.add(...balls.map(b=>b.mesh),...wet.meshes)

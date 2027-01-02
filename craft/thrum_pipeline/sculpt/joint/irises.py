@@ -21,7 +21,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
 
 from . import film
-from .eyelids import BALL, IRIS, LIMBUS, ROOT
+from .eyelids import BALL, IRIS, LIMBUS, ROOT, pupil_circle
 
 HOME = ROOT / "web/public/lab/eyes"
 VERSION = 2  # of the files written here. Raise it when their meaning changes, here and in web/lab/eyes/ball.js, which refuses any other
@@ -568,9 +568,10 @@ def save(path: Path, a: np.ndarray, quality: int):
     Image.fromarray(np.round(np.clip(np.concatenate(list(np.moveaxis(a, -1, 0))), 0, 1) * 255).astype(np.uint8)).save(path, quality=quality, method=6)
 
 
-def as_cast(name: str, cast: Path, log=print) -> bool:
+def as_cast(name: str, cast: Path, log=print, pupil: float | None = None) -> bool:
     """The pattern of her irises, and how wide the pupils stand, as in the picture she was cast by, laid into the files that are there. Whenever an eye is drawn again it gets other fibres, and the larger
-    picture is often the softer one: with the close-up's pattern her irises were flat, and a pupil too small was made up for by a dark ring around it. settle_face.py then sets the colours ring by ring."""
+    picture is often the softer one: with the close-up's pattern her irises were flat, and a pupil too small was made up for by a dark ring around it. settle_face.py then sets the colours ring by ring.
+    pupil: how wide it is beside the iris, where both eyes of the picture have been read together."""
     eye = eye_of(cast)
     a = own_pattern(eye, None, (), log) if eye is not None else None
     if a is None:
@@ -578,7 +579,8 @@ def as_cast(name: str, cast: Path, log=print) -> bool:
         return False
     _, iris = circles(eye)
     about = json.loads((HOME / name / "iris.json").read_text())
-    wide = 2 * IRIS * pupil_of(film.scene(linear(eye.astype(np.float32) / 255)) @ LUM, *iris)
+    hole, sure = pupil_circle(cv2.cvtColor(eye, cv2.COLOR_RGB2GRAY), *iris)
+    wide = 2 * IRIS * (pupil if pupil else hole[2] / iris[2] if sure > 0.3 else pupil_of(film.scene(linear(eye.astype(np.float32) / 255)) @ LUM, *iris))
     log(f"[irises] pattern and pupils as in {cast.name}: the pupils stand {wide:.2f} mm wide, {about['pupil_mm']:.2f} until now")
     mean = np.round(np.sqrt(np.array(about["fibre"]) * about["gap"]), 4).tolist()
     about |= {"pupil_mm": round(wide, 2), "own": list(SPREAD), "fibre": mean, "gap": mean, "pattern": cast.name, "size": [a.shape[1], a.shape[0]]}

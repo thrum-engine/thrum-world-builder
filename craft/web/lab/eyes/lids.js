@@ -144,7 +144,7 @@ vec4 skinRead(){
   // Under a brow too the maps are darker and browner than skin is: what the hair of the photograph left in them. The skin a centimetre higher stands in for it, but not in maps made without
   // brows: there it only left a pale rim along the lower edge of the brow.
   if(all(lessThan(abs(vBrow-.5),vec2(.5)))){
-    float hair=smoothstep(.985,.93,textureLod(browStain,vBrow,0.).g)*browBare*(1.-LID_CLEAN);
+    float hair=smoothstep(.985,.93,texture(browStain,vBrow).g*sqrt(browTop))*browBare*(1.-LID_CLEAN);
     if(hair>0.){vec3 q=textureLod(skinPigment,vec3(vSkinUv-vec2(0.,.0146),0.),3.).rgb;p.rg=mix(p.rg,q.rg,hair);if(skinFairRange>0.)skinFair=mix(skinFair,(q.b-128./255.)*skinFairRange,hair);}
   }
   if(vLid.w>.5&&vLid.z>0.){
@@ -208,7 +208,7 @@ if(lidStrip>=0){
     if(!lit)return
     let f=s.fragmentShader
     const theirs=/skinPigment/.test(f),own=/float skinByLight=/.test(f)&&/skinHas=0\./.test(f),grown=READS.test(f)&&/sampler2DArray skinPigment;/.test(f),clay=/uniform float clay/.test(f)?'clay':'0.'
-    f=f.replace('#include <common>','#include <common>\nuniform float browBare;uniform vec3 browDepth;uniform sampler2D browStain;\n'+varyings)
+    f=f.replace('#include <common>','#include <common>\nuniform float browBare,browTop;uniform vec3 browDepth;uniform sampler2D browStain;\n'+varyings)
     if(grown)f=f.replace(READS,m=>m.replace('skinRead(','skinReadThere(')+'\n'+reading.replace('LID_ROSY',/float skinRosyRange;|,skinRosyRange;/.test(f)?'skinRosy*=1.-led;':'').replaceAll('LID_CLEAN',/uniform float skinClean;/.test(f)?'skinClean':'0.').replace('LID_FINE',/uniform vec4 skinFace;/.test(f)?'&&skinFace.w<1.5':''))
     else if(theirs)console.warn('The skin reads its maps in a new way, so the lids show what the photograph painted on them. See READS in web/lab/eyes/lids.js')
     f=f.replace('void main() {',paint+'\nvoid main() {')
@@ -234,9 +234,9 @@ ${grown?'':`  #ifdef USE_MAP
   ${grown?'skinFuzz*=smoothstep(0.,.6,vLid.x);':''}
   lidWet=max(smoothstep(.22,-.05,vLid.x),across*smoothstep(.85,.40,vLid.x)*smoothstep(.50,.72,lidNoise(vec2(vLidFront.z*1.7,vLid.x*2.2+3.))))*smoothstep(0.,.35,abs(vLidMore.w-.5))*smoothstep(.6,2.2,vLidFront.z-40.*floor(vLidFront.z/40.)); // tears run out between the roots of the lower lashes in drops; nobody's skin is wet beyond the corners
 }
-if(${clay}<.5&&all(lessThan(abs(vBrow-.5),vec2(.5))))diffuseColor.rgb*=pow(textureLod(browStain,vBrow,0.).rgb,browDepth);
+if(${clay}<.5&&all(lessThan(abs(vBrow-.5),vec2(.5))))diffuseColor.rgb*=pow(texture(browStain,vBrow).rgb,browDepth)*browTop; // brows, and where face_traced.py has read them the lids too
 // Where the lid goes in under its fold a photograph has a thin dark line. Shade alone leaves it pale, since light comes through the skin on both sides. How dark it is, settle_face.py reads from her own.
-if(${clay}<.5&&lidCrease>0.&&vLidMore.w>.5&&vLid.w>1.){float over=step(39.,vLid.y),far=mix(max(vLid.y,0.)/.34,(vLid.y-40.)/.20,over);diffuseColor.rgb*=pow(vec3(.41,.42,.50),vec3(lidCrease*exp(-far*far)*smoothstep(0.,.6,vLid.w-1.)));}`)
+if(${clay}<.5&&lidCrease>0.&&vLidMore.w>.5&&vLid.w>1.){float over=step(39.,vLid.y),far=mix(max(vLid.y,0.)/.21,(vLid.y-40.)/.14,over);diffuseColor.rgb*=pow(vec3(.53,.41,.33),vec3(lidCrease*exp(-far*far)*smoothstep(0.,.6,vLid.w-1.)));}`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
 if(vLid.w>.5)roughnessFactor*=mix(1.,.86,max(2.*vLidMore.w-1.,0.)*smoothstep(-.2,.8,vLid.y)*smoothstep(10.,6.,vLid.x)*smoothstep(26.,17.,vLidFront.z-40.*floor(vLidFront.z/40.))); // lids are the smoothest and oiliest skin of the face
 roughnessFactor=mix(roughnessFactor,mix(.30,.20,max(1.-2.*vLidMore.w,0.)),lidWet);`)
@@ -300,7 +300,7 @@ export class Lids{
     }
     this.carry=new Float32Array(4*64*64)
     this.lidCarry=picture(this.carry,64,64)
-    this.uniforms={...eyeUniforms(T),browStain:{value:null},browBox:{value:new T.Vector4(9,9,1,1)},lashLine:{value:.38},lidTear:{value:1},lidRimRead:{value:new T.Vector3(...(about.rim??[1,1,1]))},lidCrease:{value:about.crease??0},browBare:{value:1},browDepth:{value:new T.Vector3(2,2,2)},lidData:{value:this.lidData},lidCarry:{value:this.lidCarry}}
+    this.uniforms={...eyeUniforms(T),browStain:{value:null},browBox:{value:new T.Vector4(9,9,1,1)},lashLine:{value:.38},lidTear:{value:1},lidRimRead:{value:new T.Vector3(...(about.rim??[1,1,1]))},lidCrease:{value:about.crease??0},browBare:{value:1},browTop:{value:1},browDepth:{value:new T.Vector3(2,2,2)},lidData:{value:this.lidData},lidCarry:{value:this.lidCarry}}
     this.uniforms.lidNow.value=this.lidNow
     this.own(false)
 

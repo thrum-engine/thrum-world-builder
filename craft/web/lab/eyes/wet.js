@@ -96,6 +96,11 @@ void tissueDirect(const in IncidentLight L,const in vec3 P,const in vec3 N,const
   float past=lidLight(eyeSide,vHead,normalize(eyeSight*r),.2);
   if(eyeRoomIs.x>.5)reflectedLight.indirectSpecular=eyeFresnel(dot(normal,geometryViewDir))*eyeRoomAt(r,.02+wetSpread)*mix(1.,past,mix(.8,.35,corner))*mix(1.,1.2,corner)*wetCalm; // the film of tears lies thick in the folds
   else reflectedLight.indirectSpecular=reflectedLight.indirectSpecular*.5*past*wetCalm+eyeFresnel(dot(normal,geometryViewDir))*eyeWall.rgb*eyeBehind(r)*past*wetCalm;
+  // Each of these glints is narrower than a hair: a camera blurs it over the pink round it, and what would be a white dot comes out as a light spot.
+  #ifdef ENVMAP_TYPE_CUBE_UV
+  {vec3 shine=reflectedLight.directSpecular+reflectedLight.indirectSpecular;float most=.4*RECIPROCAL_PI*dot(getIBLIrradiance(normalize(transpose(eyeSight)*normalize(vHead))),vec3(.3,.5,.2));
+  float calm=mix(1.,1./(1.+dot(shine,vec3(.3,.5,.2))/max(most,1e-4)),corner);reflectedLight.directSpecular*=calm;reflectedLight.indirectSpecular*=calm;}
+  #endif
 }`)
 }
 
@@ -166,7 +171,7 @@ export class Wet{
       const m=new T.MeshPhysicalMaterial({roughness:.22,metalness:0,ior:1.376,side:T.DoubleSide,transparent:true})
       m.defines={...m.defines,USE_UV:''}
       m.onBeforeCompile=underLids(about,side,own,tissue)
-      m.customProgramCacheKey=()=>'eye-tissue-57'
+      m.customProgramCacheKey=()=>'eye-tissue-58'
       const mesh=new T.Mesh(g,m)
       mesh.name=side?'Eye corners right':'Eye corners left'
       mesh.renderOrder=1 // thins out onto the eyeball, which is drawn before it
