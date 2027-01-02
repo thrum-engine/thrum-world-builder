@@ -54,8 +54,9 @@ code is in `craft/web/lab/`.
 | What you see | Where it comes from | Where to mend it |
 |---|---|---|
 | Every part passes and it is somebody else | The pictures were bent onto the sculpt before they were compared | `onto_cast.py` lays the sculpt onto the casting picture |
+| Lumpy cheeks, eyes too wide, a face that gets worse with every run | A step matched skin with skin, though freckles differ on every sheet, or went on from its own last result | `onto_cast.py` uses a few sure places (nose, lips, eye corners, outline) and solves the whole way from the sculpt every time. Keep both |
 | Nose, lips, chin or jaw wrong from the side while the front agrees | The depth came from something other than the sculpt and the profile, such as shading | `onto_side.py`. `onto_cast <id> --check` says how far the outline is off |
-| Cheeks too round, no hollow below the bone | Shaved heads are drawn rounder than the same person with hair | `form.py`. Compare shaved heads with `head=shaved` |
+| Cheeks too round, no hollow below the bone | Shaved heads are drawn rounder than the same person with hair | `onto_cast.py` reads the outline of the casting picture. Without one, `form.py`. Compare shaved heads with `head=shaved` |
 | Eyes open too little | The opening was read from a shaved head | `lids_open.py`, `opened()` in `eyelids.py` |
 | Irises, lashes or brows that are somebody else's | They were matched to a redrawn head | `cast()` in `from_studio.py`, `settle_face.py --cast` |
 | A lid without its crease, or with a coloured line | The fold is flat where the picture has a line | `creases()` in `settle_face.py`, `lidCrease` in `web/lab/eyes/lids.js` |

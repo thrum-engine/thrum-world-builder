@@ -32,6 +32,7 @@ export class Sitting{
     const eyes=this.stage.others.eyes,{shot}=this,q=shot.camera
     if(!eyes?.gaze)return
     eyes.gaze.on=false
+    if(shot.view==='side'){Object.assign(eyes.gaze,{on:true,yaw:0,pitch:0});return} // in profile she looks past the camera
     if(!shot.pupils||!eyes.forms)return
     const high=Math.tan(q.fov_y_deg*Math.PI/360),sum=[0,0,0]
     for(const e of eyes.forms){

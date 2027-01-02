@@ -71,6 +71,7 @@ function sight(){
   const eyes=stage.others.eyes,q=shot.camera
   if(!eyes?.gaze)return
   eyes.gaze.on=false
+  if(shot.view==='side'){Object.assign(eyes.gaze,{on:true,yaw:0,pitch:0});return} // in profile she looks past the camera
   if(!shot.pupils||shot.face)return
   const high=Math.tan(q.fov_y_deg*Math.PI/360),w=q.window??[0,0,q.aspect,1],sum=[0,0,0]
   for(const e of eyes.forms){

@@ -1,6 +1,7 @@
 """The face laid onto the picture somebody was cast with: no page, no picture, only the sums."""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,8 +9,21 @@ from pathlib import Path
 import numpy as np
 
 from thrum_pipeline.sculpt.joint import onto_cast as o
+from thrum_pipeline.sculpt.joint.onto_side import silhouette
+from thrum_pipeline.sculpt.joint.smoothly import smoothest
+from thrum_pipeline.sculpt.sparse_multires import compute_vertex_normals
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_joint_onto_side import Egg  # noqa: E402
 
 CAM = {"position": [0, 1.6, 1.5], "right": [1, 0, 0], "up": [0, 1, 0], "back": [0, 0, 1], "fov_y_deg": 12.0, "metres_away": 1.4, "aspect": 1.0}
+
+
+def camera_in_front(turned: float = 0.0) -> dict:
+    """What looks at the head of the tests from 1.4 m away, `turned` degrees to her left."""
+    a = np.radians(turned)
+    back, right = np.array([np.sin(a), 0, np.cos(a)]), np.array([np.cos(a), 0, -np.sin(a)])
+    return {"position": (np.array([0, 1.58, 0.05]) + 1.4 * back).tolist(), "right": right.tolist(), "up": [0, 1, 0], "back": back.tolist(), "fov_y_deg": 12.0, "aspect": 1.0, "metres_away": 1.35}
 
 
 def sheet(n: int = 21, wide: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
@@ -35,18 +49,6 @@ class Onto(unittest.TestCase):
         off = np.linalg.norm(o.project(x, {**CAM, **got}, 2431)[0] - o.project(x, there, 2431)[0], axis=1)
         self.assertLess(off.max(), 0.3, "pixels")
 
-    def test_the_face_goes_where_the_picture_has_it_smoothly_and_what_nobody_sees_stays(self):
-        x, quads = sheet()
-        seen = abs(x[:, 0]) < 0.05
-        off = np.zeros_like(x)
-        off[seen, 0] = 0.001
-        still = np.where(abs(x[:, 0]) > 0.09, 1.0, o.STILL)
-        d = o.changed(x, quads, off[:, :2], seen.astype(float), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), still)
-        middle, far = d[abs(x[:, 0]) < 0.02, 0], d[abs(x[:, 0]) > 0.095, 0]
-        np.testing.assert_allclose(middle, 0.001, atol=2e-4)
-        self.assertLess(abs(far).max(), 4e-4)
-        self.assertLess(abs(d[:, 2]).max(), 1e-9, "depth stays as the sheets have it")
-
     def test_hair_that_still_sits_is_told_which_body_it_is_now_and_other_hair_is_not(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
@@ -56,104 +58,93 @@ class Onto(unittest.TestCase):
             self.assertEqual(json.loads((home / "hair.json").read_text()), {"glb_sha256": "new", "own": 3})
 
 
-def woven(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """A surface of rows and columns, mm in and metres out, facing +z, and its triangles."""
-    h, w = x.shape
-    k = np.arange(h * w).reshape(h, w)
-    a, b, c, d = (q.ravel() for q in (k[:-1, :-1], k[:-1, 1:], k[1:, 1:], k[1:, :-1]))
-    return np.stack([x, y, z], -1).reshape(-1, 3) / 1000, np.vstack([np.column_stack([a, b, c]), np.column_stack([a, c, d])])
+class Smoothly(unittest.TestCase):
+    def setUp(self):
+        x, quads = sheet()
+        self.x, self.T = 1000 * x, np.vstack([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+
+    def test_what_lies_between_goes_along_and_what_is_held_stays(self):
+        at = np.flatnonzero(abs(self.x[:, 0]) < 25)[::7]
+        still = np.where(abs(self.x[:, 0]) > 90, 50.0, 0.0)
+        one = np.ones((len(at), 1))
+        got = smoothest(self.x, self.T, [(at[:, None], np.dstack([one, 0 * one]), np.full(len(at), 1.5), np.ones(len(at)))], still, 22.0, ways=2)
+        np.testing.assert_allclose(got[abs(self.x[:, 0]) < 15, 0], 1.5, atol=0.16)
+        self.assertLess(abs(got[still > 0]).max(), 0.2)
+        self.assertLess(abs(got[:, 1]).max(), 1e-9, "nothing was asked that way")
+
+    def test_one_place_that_asks_for_something_else_is_not_believed(self):
+        at = np.flatnonzero((abs(self.x[:, 0]) < 40) & (abs(self.x[:, 1] - 1600) < 40))
+        much = np.zeros(len(at))
+        much[len(at) // 2] = 12.0
+        got = smoothest(self.x, self.T, [(at[:, None], np.ones((len(at), 1)), much, np.ones(len(at)))], np.zeros(len(self.x)), 22.0)
+        self.assertLess(abs(got).max(), 1.0)
 
 
-FRONT = {"position": [0, 0, 1.0], "right": [1, 0, 0], "up": [0, 1, 0], "back": [0, 0, 1], "fov_y_deg": float(np.degrees(2 * np.arctan(0.03))), "aspect": 1.0}  # 60 mm high a metre away
+class Outline(unittest.TestCase):
+    def test_only_the_outline_one_sees(self):
+        # a chin before a throat: two balls, the second behind the first and a little higher, its lower edge hidden
+        t, p = np.meshgrid(np.linspace(0.02, np.pi - 0.02, 50), np.linspace(0, 2 * np.pi, 81)[:-1], indexing="ij")
+        unit = np.stack([np.sin(t) * np.cos(p), np.cos(t), np.sin(t) * np.sin(p)], -1).reshape(-1, 3)
+        i = np.arange(50 * 80).reshape(50, 80)
+        q = np.stack([i[:-1], np.roll(i, -1, 1)[:-1], np.roll(i, -1, 1)[1:], i[1:]], -1).reshape(-1, 4)
+        x = np.vstack([0.05 * unit, 0.05 * unit + [0, 0.002, -0.09]])
+        n, quads = np.vstack([unit, unit]), np.vstack([q, q + len(unit)])
+        cam = {"position": [0, 0, 1.0], "right": [1, 0, 0], "up": [0, 1, 0], "back": [0, 0, 1], "fov_y_deg": 15, "aspect": 1.0, "metres_away": 1.0}
+        high = 800
+        a = np.radians(np.linspace(20, 160, 30))
+        r = 0.5 * high / np.tan(np.radians(7.5)) * 0.05 / np.sqrt(1 - 0.05**2)
+        oval = np.stack([400 + r * np.cos(a), 400 + r * np.sin(a)], 1)
+        e, uv, out = o.rim(x, n, quads, cam, high, oval, 0.33)
+        self.assertGreater(len(e), 20)
+        self.assertTrue((e < len(unit)).all())
+        np.testing.assert_allclose(np.linalg.norm(uv - 400, axis=1), r, atol=1.5)
 
 
-class Wings(unittest.TestCase):
-    def test_the_sides_of_a_nose_are_found_where_it_meets_the_cheek(self):
-        y, x = np.meshgrid(np.arange(-25, 25.1, 0.35), np.arange(-25, 25.1, 0.35), indexing="ij")
-        z = 12 * np.sqrt(np.maximum(1 - (x**2 + y**2) / 144, 0))
-        v, T = woven(x, y, z)
-        high = 480
-        py, px = np.mgrid[:high, :high]
-        nose = np.hypot(px - 240, py - 240) < 12 * 8
-        got = o.wings(v, T, np.zeros(len(v)), FRONT, high, nose, 0.125)
-        self.assertEqual(len(got), 2)
-        for (line, way), side in zip(got, (-1, 1)):
-            self.assertGreater(np.ptp(line[:, 1]), 60)
-            self.assertLess(np.abs(np.hypot(*(line - 240).T) / 8 - 12).max(), 0.8)
-            self.assertGreater((way[:, 0] * side).min(), 0.5)
+class Face(unittest.TestCase):
+    """A head with a nose, lips and a chin, and a picture of somebody a little different."""
 
-    def test_an_edge_that_lies_further_out_in_the_picture_is_found_there(self):
-        im = np.full((200, 200, 3), (205, 165, 145), np.uint8)
-        im[:, 104:] = (225, 190, 170)  # the cheek
-        line = np.column_stack([np.full(60, 100.0), np.linspace(60, 140, 60)])
-        way = np.tile([1.0, 0.0], (60, 1))
-        off, clear = o.crossing(im, line, way, 0.125)
-        self.assertLess(np.abs(off - 0.5).max(), 0.11)
-        self.assertGreater(clear.min(), 0.3)
-        im[:, 96:99] = (120, 80, 60)  # a dark line says more than a step
-        self.assertLess(np.abs(o.crossing(im, line, way, 0.125)[0] + 0.3).max(), 0.15)
+    def picture(self, head: Egg, cam: dict) -> np.ndarray:
+        on = silhouette(head.x, head.tris, cam, o.HIGH)
+        on[: int(0.3 * o.HIGH)] = False
+        return np.where(on[..., None], np.uint8([196, 150, 128]), np.uint8([250, 250, 250]))
 
+    def front(self, sculpt: Egg, now: np.ndarray, hers: Egg, there: dict) -> o.Front:
+        cam = camera_in_front()
+        n = compute_vertex_normals(sculpt.x, sculpt.tris)
+        face = np.flatnonzero((n[:, 2] > 0.6) & (abs(sculpt.x[:, 1] - 1.57) < 0.05) & (sculpt.x[:, 2] > 0.08))
+        picked = np.random.default_rng(1).choice(face, 478)
+        here, hers_ = o.project(now[picked], cam, o.HIGH)[0], o.project(hers.x[picked], there, o.HIGH)[0]
+        a = np.radians(np.linspace(-5, 185, len(o.JAW)))
+        z = o.project(np.array([[0, 1.6, 0.05]]), cam, o.HIGH)[1][0]
+        mm = 2000 * np.tan(np.radians(cam["fov_y_deg"]) / 2) * z / o.HIGH
+        middle = o.project(np.array([[0, 1.6, 0.05]]), cam, o.HIGH)[0][0]
+        here[list(o.JAW)] = hers_[list(o.JAW)] = middle + np.column_stack([np.cos(a) * 78, np.sin(a) * 118]) / mm
+        seen = {"photo": self.picture(hers, there), "mm": mm, "hers": hers_, "here": here}
+        corner = lambda s, out: int(np.argmin(np.linalg.norm(sculpt.x - [s * (0.045 if out else 0.016), 1.6, 0.12], axis=1)))
+        o.CORNERS, kept = tuple(corner(s, out) for s, out in ((-1, 0), (-1, 1), (1, 0), (1, 1))), o.CORNERS
+        try:
+            return o.Front(now, sculpt.x, sculpt, cam, seen, o.project(hers.x[list(o.CORNERS)], there, o.HIGH)[0])
+        finally:
+            o.CORNERS = kept
 
-class Eased(unittest.TestCase):
-    def step(self):
-        """A cheek, a wall four millimetres high within half a millimetre, and the nose behind it: one profile, drawn out upward."""
-        x = np.r_[np.arange(-20, -0.25, 0.4), np.linspace(-0.25, 0.25, 9), np.arange(0.5, 20, 0.4)]
-        z = np.interp(x, [-0.25, 0.25], [0.0, 4.0])
-        y = np.arange(-12, 12.1, 0.4)
-        v, T = woven(np.tile(x, (len(y), 1)), np.tile(y[:, None], (1, len(x))), np.tile(z, (len(y), 1)))
-        mm = 1000 * 1.1 / FRONT["f"] * FRONT.get("size", [1080, 1920])[1] / 480 if "f" in FRONT else None
-        return v, T, mm
+    def test_it_goes_where_the_picture_has_it_and_the_same_way_from_wherever_it_was(self):
+        sculpt, hers = Egg(), Egg()
+        hers.x = hers.x + np.column_stack([0.002 * np.exp(-(((hers.x[:, 1] - 1.55) / 0.04) ** 2)) * np.tanh(hers.x[:, 0] / 0.03), 0.001 * np.exp(-(((hers.x[:, 1] - 1.58) / 0.04) ** 2)), np.zeros(len(hers.x))])
+        none = np.zeros((len(sculpt.x), 2))
+        f = self.front(sculpt, sculpt.x, hers, camera_in_front())
+        d = f.sideways(sculpt.x, none)
+        self.assertGreater(np.percentile(f.misses(sculpt.x), 50), 0.3)
+        self.assertLess(np.percentile(f.misses(sculpt.x + f.moved(d)), 90), 0.35)
+        self.assertLess(abs(f.moved(d)[:, 2]).max(), 2e-4, "how deep it is stays as it was sculpted")
+        again = self.front(sculpt, sculpt.x + f.moved(d), hers, camera_in_front())
+        np.testing.assert_allclose(again.sideways(sculpt.x, none), d, atol=0.25)
 
-    def test_a_wall_that_the_picture_does_not_show_becomes_a_slope_and_keeps_its_places_in_the_picture(self):
-        from thrum_pipeline.sculpt.joint import shaded
-        from thrum_pipeline.sculpt.joint.onto_cast import project
-
-        v, T, _ = self.step()
-        uv, z = project(v, FRONT, 480)
-        mm = 20.0 / abs(uv[np.argmax(v[:, 0]), 0] - uv[np.argmin(np.abs(v[:, 0])), 0])  # a pixel
-        row = np.abs(v[:, 1]) < 0.011
-        line = np.column_stack([np.full(40, uv[np.abs(v[:, 0]) < 1e-4, 0].mean()), np.linspace(uv[row, 1].min(), uv[row, 1].max(), 40)])
-        out, many = shaded.eased(v, T, FRONT, 480, [line], np.ones((480, 480), bool), np.zeros(len(v)), mm, say=lambda _: None)
-        self.assertGreater(many, 10)
-        np.testing.assert_allclose(project(out, FRONT, 480)[0], uv, atol=1e-6)
-        mid = np.abs(v[:, 1]) < 1e-4
-        steep = lambda q: np.abs(np.diff(q[mid, 2]) / np.diff(q[mid, 0])).max()
-        self.assertGreater(steep(v), 7)
-        self.assertLess(steep(out), 2.3)
-        far = np.abs(v[:, 0]) > 0.0065
-        np.testing.assert_allclose(out[far], v[far], atol=2e-5)
-
-    def test_what_the_camera_cannot_see_only_follows(self):
-        """A flap in front of the cheek, as the wing of a nose is before the inside of a nostril."""
-        from thrum_pipeline.sculpt.joint import shaded
-        from thrum_pipeline.sculpt.joint.onto_cast import project
-
-        u = np.r_[np.arange(0, 20, 0.4), np.arange(20, 4, -0.4), np.arange(4, 24, 0.4)]  # from the left to x = 10, back behind itself to -6, and on to the right, 9 mm deeper each way
-        x = np.r_[np.arange(-10, 10, 0.4), np.arange(10, -6, -0.4), np.arange(-6, 14, 0.4)]
-        z = np.interp(np.arange(len(u)), [0, 49, 52, 88, 91, len(u) - 1], [0, 0, -9, -9, -18, -18])
-        y = np.arange(-8, 8.1, 0.4)
-        v, T = woven(np.tile(x, (len(y), 1)), np.tile(y[:, None], (1, len(x))), np.tile(z, (len(y), 1)))
-        uv, _ = project(v, FRONT, 480)
-        row = np.abs(v[:, 1]) < 1e-4
-        mm = 20.0 / np.ptp(uv[row & (v[:, 2] > -1e-4), 0])
-        line = np.column_stack([np.full(40, uv[row & (v[:, 2] > -1e-4), 0].max()), np.linspace(uv[:, 1].min(), uv[:, 1].max(), 40)])
-        out, many = shaded.eased(v, T, FRONT, 480, [line], np.ones((480, 480), bool), np.zeros(len(v)), mm, say=lambda _: None)
-        moved = np.linalg.norm(out - v, axis=1)
-        self.assertGreater(many, 10)
-        self.assertLess(moved.max(), 0.0021)
-        e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
-        e = e[(np.abs(v[e][..., 1]) < 0.005).all(1)]  # a face has no such rim above and below
-        self.assertLess(np.abs(moved[e[:, 0]] - moved[e[:, 1]]).max(), 0.0014, "nothing tears")
-
-    def test_where_the_picture_shows_the_line_and_where_lips_and_lids_are_held_nothing_moves(self):
-        from thrum_pipeline.sculpt.joint import shaded
-
-        v, T, _ = self.step()
-        line = np.column_stack([np.full(40, 240.0), np.linspace(200, 280, 40)])
-        for plain, hold in ((np.zeros((480, 480), bool), np.zeros(len(v))), (np.ones((480, 480), bool), np.ones(len(v)))):
-            out, many = shaded.eased(v, T, FRONT, 480, [line], plain, hold, 0.2, say=lambda _: None)
-            self.assertEqual(many, 0)
-            np.testing.assert_allclose(out, v, atol=1e-12)
+    def test_a_head_that_is_turned_a_little_has_no_crooked_chin(self):
+        sculpt = Egg()
+        f = self.front(sculpt, sculpt.x, Egg(), camera_in_front(1.5))
+        self.assertAlmostEqual(np.degrees(np.arctan2(f.cam["back"][0], f.cam["back"][2])), 1.5, delta=0.3)
+        d = f.sideways(sculpt.x, np.zeros((len(sculpt.x), 2)))
+        self.assertLess(np.percentile(np.linalg.norm(d, axis=1), 95), 0.4)
 
 
 if __name__ == "__main__":

@@ -150,9 +150,11 @@ def lay_out(p: Person) -> None:
 
 def measured_in(p: Person) -> None:
     """The pictures that her eyes, face and hair are measured in."""
+    import cv2
     from PIL import Image
 
     from .from_sheets import VIEWS
+    from .onto_side import head_and_neck
     from .sheet_colour import measure, picture
 
     body = p.sheets["body"]
@@ -166,6 +168,8 @@ def measured_in(p: Person) -> None:
     im.resize((round(im.width * high / im.height), high), Image.LANCZOS).save(p.pictures / f"{p.new}_neutral.png")
     eye(large, p.pictures / f"{p.new}_eye_macro_open.png")
     cast(p.sheets["hair"] / "her_head.png", p.pictures / f"{p.new}_cast.png")
+    if (side := p.sheets["hair"] / "her_profile.png").is_file():
+        cv2.imwrite(str(p.pictures / f"{p.new}_side.png"), head_and_neck(cv2.imread(str(side))))
     for f in json.loads((p.sheets["hair"] / "order_hair.json").read_text())["fields"]:
         cut(p.sheets["hair"], "hair", f["id"], p.pictures / "head" / f"hair_{VIEWS[f['id'].removeprefix('hair_')]}.png")
     cut(p.sheets["hair"], "hair", "hair_front", p.pictures / f"{p.new}_hair_front.png")
@@ -239,6 +243,7 @@ def steps(p: Person) -> list[tuple]:
     haired = [p.pictures / f"{p.new}_hair_front.png", p.pictures / "head/hair_front_west.png", p.pictures / "head/hair_front_east.png"]
     # The picture somebody was cast with is what the face is measured by, and the colours of skin, eyes and hair: each time a head was drawn again from it, it came out a little different.
     hers = [p.pictures / f"{p.new}_cast.png"] if (s.get("hair", body) / "her_head.png").is_file() or (p.pictures / f"{p.new}_cast.png").is_file() else []
+    beside = [p.pictures / f"{p.new}_side.png"] if (s.get("hair", body) / "her_profile.png").is_file() else []
     photos = [p.pictures / f"{p.new}_neutral.png", *hers, *haired]
     light = m("portrait", p.ws, "--tag", p.tag, "--id", p.id, "--light", "Photograph", "--bald", photos[0].stem, *photos)
     made = [
@@ -246,7 +251,7 @@ def steps(p: Person) -> list[tuple]:
         ("sculpt", "her shape, about 15 minutes", [p.ws / "cameras.json", p.ws / "maps", p.ws / "views"], [v / "detail_rest.npy", v / "surface.npz"], m("run", p.ws, "--tag", p.tag), 8),
         ("pictures", "cuts out the pictures that her face and hair are measured in", [s.get("skin", body) / "head_front.png", s.get("hair", body) / "hair.png", s.get("hair", body) / "her_head.png"], [p.pictures / "who.json"], measured_in, 4),
         ("form", "the form of her face as the portraits with hair show it", [v / "detail_rest.npy", *haired], [v / "form.json"], m("form", p.ws, "--tag", p.tag, "--sheet", body, *haired), 8),
-        ("actor", "the sculpt with bones, eyes and teeth", [v / "detail_rest.npy", v / "form.json", v / "surface.npz"], [glb], m("actor", p.ws, "--tag", p.tag, "--publish", " ".join(w.capitalize() if i == 0 else w for i, w in enumerate(p.id.split("-")))), 5),
+        ("actor", "the sculpt with bones, eyes and teeth", [v / "detail_rest.npy", *([] if hers else [v / "form.json"]), v / "surface.npz"], [glb], m("actor", p.ws, "--tag", p.tag, "--publish", " ".join(w.capitalize() if i == 0 else w for i, w in enumerate(p.id.split("-")))), 5),
         ("skin", "her skin from the pictures, about 10 minutes", [v / "detail_rest.npy", body / "body.png", body / "colour.json", s.get("skin", body) / "colour.json", *sorted(s.get("skin", body).glob("*.png"))], [skin / "skin.json"],
          m("skin_sheets", p.ws, "--tag", p.tag, "--run", body, "--grown", s.get("skin", body), "--as", p.id), 14),
         ("eyes", "lids, irises, lashes and brows", [glb, p.pictures / f"{p.new}_neutral.png", p.pictures / f"{p.new}_cast.png", colour], [PAGE / "lab/eyes" / p.id / "lids.json", PAGE / "lab/hair" / p.id / "face.json"], m("eyes_make", p.id), 6),
@@ -254,7 +259,7 @@ def steps(p: Person) -> list[tuple]:
         ("locks", "every lock laid as in the pictures", [groom / "hair.bin"], [groom / "hair.bin"], m("hair_lay", p.id), 5),
         ("loose", "single hairs that fly round the outline", [groom / "hair.bin", p.pictures / "head"], [groom.with_name(f"{p.id}-stray") / "stray.json"], m("hair_stray", p.id), 5),
         ("light", "camera and light of her pictures", [glb, colour, *photos], [targets], light, 6),
-        ("onto", "her face laid onto the picture she was cast with", [v / "form.json", *hers], [v / "onto_cast.json", v / "form_rest.npy", glb, PAGE / "lab/eyes" / p.id / "lids.json", PAGE / "lab/hair" / p.id / "face.json"], m("onto_cast", p.id, "--settle"), 8),
+        ("onto", "her face laid onto the sheet she was cast with, from the front and from the side", [v / "detail_rest.npy", *hers, *beside], [v / "onto_cast.json", v / "form_rest.npy", glb, PAGE / "lab/eyes" / p.id / "lids.json", PAGE / "lab/hair" / p.id / "face.json"], m("onto_cast", p.id, "--settle"), 8),
         ("again", "camera and light of her pictures, now that her face lies where it belongs", [glb, colour, *photos], [targets], light, 6),
         ("waves", "the waves and folds of her hair, as the portraits show them", [glb, laid / "rest.bin", *haired], [groom / "hair.bin"], m("hair_form", p.id, *haired), 7),
         ("strands", "her own hair, grown from the roots, cut, curled and combed", [glb, groom / "hair.bin", laid / "rest.bin", *hers, *sorted((p.pictures / "head").glob("hair_*.png"))], [groom / "own.bin"], m("hair_groom", p.id), 9),
@@ -276,8 +281,9 @@ def steps(p: Person) -> list[tuple]:
         ("traced", "freckles, fine lines and brows where that picture has them", [glb, colour, *hers], [skin / "face.webp", PAGE / "lab/eyes" / p.id / "brows.png"], m("face_traced", p.id), 5),
         ("dyed", "the colour of every strand, in the light as it is now", [glb, groom / "hair.bin", laid / "rest.bin", *hers], [groom / "own.bin"], m("hair_groom", p.id, "--colour"), 9),
     ]
-    # Hair that is her own needs no loose hairs made up for it, and no shine: both are in the picture. Without that picture there is nothing to lay a face onto.
-    return [s for s in made if s[0] not in (("loose", "lustre", "count") if hers else ("onto", "again", "strands", "edge", "traced", "dyed"))]
+    # Hair that is her own needs no loose hairs made up for it, and no shine: both are in the picture. And the form of a face is the sculpt's and that of the sheet it was cast with, not of portraits that were
+    # drawn again. Without that sheet there is nothing to lay a face onto.
+    return [s for s in made if s[0] not in (("form", "loose", "lustre", "count") if hers else ("onto", "again", "strands", "edge", "traced", "dyed"))]
 
 
 ON_THE_PAGE = ("locks", "light", "onto", "again", "waves", "strands", "lamps", "open", "heads", "tents", "white", "shine", "down", "edge", "tone", "mirror", "colours", "lustre", "count", "traced", "dyed")

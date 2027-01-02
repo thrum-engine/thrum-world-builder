@@ -227,6 +227,8 @@ def main() -> None:
             x = x + fine.P @ meet_lids(skin, st, x[: len(skin.index)], lm["front"], v[0])
         x = x + fine.P @ close_lips(skin, x[: len(skin.index)])
         np.save(out / "detail_rest.npy", x)
+        if (out / "form_rest.npy").is_file():  # made from the sculpt before this one (form.py, onto_cast.py)
+            (out / "form_rest.npy").replace(out / "form_rest_before.npy")
         rep = score_all(skin, calibrated(skin, ws, 1248, st), st, x, fine)
         (out / "scores.json").write_text(json.dumps(rep, indent=1))
         show(rep, "detail")
