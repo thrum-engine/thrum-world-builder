@@ -100,3 +100,61 @@ class Film(unittest.TestCase):
         for i, a, _ in rows:
             self.assertAlmostEqual(np.sum(a[i%len(edges.NAMES)==1]), 0., places=6)
         self.assertFalse(list(edges.Evidence(pivot, [data[:2]]).terms(Teeth(), p, J)))
+
+    def test_upper_reverses_sampling_and_excludes_lip_contact(self):
+        m = np.zeros((48, 48), np.uint8)
+        m[12:20, 6:42] = UPPER_TEETH
+        m[20:32, 6:16] = LOWER_TEETH
+        m[20:25, 32:42] = LOWER_LIP
+        m[18, 19:25] = 0  # isolated label in front of a broken band
+        x, y = edges.visible(m, np.array([0, 0, 48]), np.array([24, 24]), 2, upper=True)
+        self.assertEqual(len(x), 10)
+        self.assertTrue(np.all((x >= -4) & (x < 4)))
+        np.testing.assert_allclose(y, (19.5-24)/2)
+
+    def test_signal_refines_either_edge_on_original_pixels(self):
+        for upper in (True, False):
+            image = np.zeros((45, 28, 3), np.uint8)
+            image[:20, :15] = [150, 182, 191]
+            if not upper:
+                image = image[::-1].copy()
+            x = np.arange(28)/4
+            # The label extends a full pixel into the occluded side.
+            height = -1.5 if upper else 1.5
+            u, y = edges.refine(image, np.array([0, 22]), 4., (x, np.full_like(x, height/4)), upper=upper)
+            self.assertEqual(len(u), 15)
+            np.testing.assert_allclose(y*4, -2.5 if upper else 2.5, atol=.21)
+
+    def test_upper_is_independent_of_lower_visibility_and_jaw_rotation(self):
+        class Teeth:
+            def slice(self, k):
+                i = edges.ALL.index(k)
+                return slice(i, i+1)
+        p = np.zeros((len(edges.ALL), 3))
+        J = np.zeros((len(edges.ALL), 3, len(edges.NAMES)))
+        J[:, :, :3] = np.eye(3)[None]
+        for k, x in zip(edges.UPPER, [-25, -21, -17, -11, -4, 4, 11, 17, 21, 25], strict=True):
+            p[edges.ALL.index(k), 0] = x
+        pivot = np.array([0., 0., -80.])
+        x = np.arange(-14., 14.1, .25)
+
+        def take(height):
+            upper = x, (abs(x) > 8)*height
+            return [edges.Edge(i, x[:0], x[:0], 4., gap,
+                               np.array([1., 0., 0.]), np.array([0., -1., 0.]), upper)
+                    for i, gap in enumerate([0., 6., 12., 200.])]
+
+        fit = edges.Evidence(pivot, [take(-1.)])
+        terms = list(fit.terms(Teeth(), p, J))
+        self.assertEqual([s["number"] for s in fit.summary], [12, 11, 22])
+        self.assertEqual([s["frames"] for s in fit.summary], [4, 4, 4])
+        self.assertEqual([s["mm"] for s in fit.summary], [-1., 0., -1.])
+        for indices, weights, _ in terms:
+            self.assertTrue(all(edges.ALL[i//len(edges.NAMES)] < 30 for i in indices))
+            self.assertAlmostEqual(weights[indices%len(edges.NAMES) == 1].sum(), 0.)
+        # A long run of the same error must not overrule a conflicting take.
+        mixed = edges.Evidence(pivot, [take(-1.)*10, take(1.)])
+        list(mixed.terms(Teeth(), p))
+        for s in mixed.summary:
+            if s["number"] == 12:
+                self.assertGreater(s["uncertainty"], 1.)

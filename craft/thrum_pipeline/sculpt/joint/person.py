@@ -572,7 +572,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         )) if originals else ()
         steps[idx+1] = replace(old, after=(*old.after, "captured speech"),
                               reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py",
-                                     *originals, *lip_fit),
+                                     source+"mouth_calibration.py", *originals, *lip_fit),
                               makes=(*old.makes, *portrait), run=tuple(commands))
     elif voice:
         steps.append(replace(original["voice"], after=("rig",),

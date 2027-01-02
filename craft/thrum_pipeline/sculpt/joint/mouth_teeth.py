@@ -726,7 +726,7 @@ def main(args=None) -> int:
     a.add_argument("--out", type=Path)
     a.add_argument("--edge-library", help="Validated speech page from the same performer")
     a.add_argument("--edge-track", type=Path, action="append", default=[],
-                   help="Fitted multiview performance for exposed lower incisor edges. Repeat for more takes.")
+                   help="Fitted multiview performance for exposed upper and lower incisor edges. Repeat for more takes.")
     a.add_argument("--without", default="", help="pictures to leave out, by the beginning of their names")
     o = a.parse_args(args)
     t0 = time.monotonic()
@@ -749,10 +749,14 @@ def main(args=None) -> int:
     calibration = []
     if o.edge_track:
         from .mouth_calibration import read as colours
-        from .mouth_edges import Evidence, read as read_edges
-        films = list(dict.fromkeys(o.edge_track))
-        calibration = [q for path in films if (q := colours(path, basis=projections.get(path))) is not None]
-        edges = [read_edges(path, basis=projections.get(path)) for path in films]
+        from .mouth_edges import Evidence
+        edges = []
+        for path in dict.fromkeys(o.edge_track):
+            take = []
+            seen_colour = colours(path, basis=projections.get(path), edges=take)
+            if seen_colour is not None:
+                calibration.append(seen_colour)
+            edges.append(take)
         evidence = Evidence(z["jaw_pivot"] * 1000, edges)
     base = start(teeth, z["teeth"] * 1e3, z["quads"], z["number"])
     if evidence is not None:

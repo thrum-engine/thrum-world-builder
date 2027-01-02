@@ -80,14 +80,16 @@ def sample(image, where, facing):
     return tooth/skin
 
 
-def read(path: Path, *, basis=None):
+def read(path: Path, *, basis=None, edges=None):
+    """Read both arches from the verified panel, decoding each exposure once."""
+    from . import mouth_edges
     from .speech import aperture
 
     stem = path.name.removesuffix("_clean.npz")
     with np.load(path) as a:
         if "capture" not in a or len(a["cameras"]) < 2 or stem != "paired_"+str(a["capture"])[:24]:
             raise ValueError(f"Unregistered dental references in {path}")
-        points, factors, _, _ = aperture.registered_projection(a, basis)
+        points, factors, down, right = aperture.registered_projection(a, basis)
         facing = projected(a)
         h, w = a["size"]
     with np.load(path.with_name(stem+"_seen.npz")) as s:
@@ -106,6 +108,10 @@ def read(path: Path, *, basis=None):
             ok, image = video.read()
             if not ok or image.shape[:2] != (h,w):
                 raise ValueError(f"Missing dental exposure {i} of {front}")
+            if edges is not None:
+                edge = mouth_edges.frame(i, m, b, q, k, right[i], down[i], image)
+                if edge is not None:
+                    edges.append(edge)
             centre = q[:, aperture.CENTRE].mean(0)
             for is_lower, samples in ((False, upper), (True, lower)):
                 where = core(m, b, centre, k, (h,w), lower=is_lower)
@@ -157,4 +163,3 @@ def arch_colours(observations, cheek):
         if relative is not None:
             result[key] = rgb(natural(relative * cheek, ENAMEL)).round(5).tolist()
     return result
-
