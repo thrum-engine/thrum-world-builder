@@ -294,6 +294,43 @@ class Repaint(unittest.TestCase):
             self.assertTrue((w == np.asarray(Image.open(self.home / f))).all())
 
 
+class Start(unittest.TestCase):
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.folder = Path(held.name) / "lab/skin/somebody"
+        (self.folder / "baked").mkdir(parents=True)
+        (self.folder / "skin.json").write_text(json.dumps({"face": "face.webp", "pigment": "pigment.webp"}))
+        rng = np.random.default_rng(0)
+        self.was = {(f, k): rng.integers(0, 256, (16, 16, 4), np.uint8) for f in (".", "baked") for k in ("face", "pigment")}
+        for (f, k), im in self.was.items():
+            self.save(self.folder / f / f"{k}.webp", im)
+        np.save(self.folder / "toned.npy", np.zeros(3))
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(close_ups, "WEB", Path(held.name)).start()
+
+    def save(self, to: Path, im: np.ndarray) -> None:
+        Image.fromarray(im).save(to, "WEBP", lossless=True, exact=True)
+
+    def now(self, k: str) -> np.ndarray:
+        return np.asarray(Image.open(self.folder / f"{k}.webp"))
+
+    def test_every_run_begins_with_what_the_sheets_gave_and_keeps_how_skin_shines(self):
+        for _ in range(2):
+            skin_meter.from_the_sheets("somebody")
+            np.testing.assert_array_equal(self.now("pigment"), self.was["baked", "pigment"])
+            np.testing.assert_array_equal(self.now("face")[..., :2], self.was["baked", "face"][..., :2])
+            np.testing.assert_array_equal(self.now("face")[..., 2:], self.was[".", "face"][..., 2:])
+            self.assertFalse((self.folder / "toned.npy").exists())
+            self.save(self.folder / "pigment.webp", 255 - self.now("pigment"))  # what a run does to it
+
+    def test_with_half_of_it_kept_nothing_is_touched(self):
+        (self.folder / "baked/pigment.webp").unlink()
+        skin_meter.from_the_sheets("somebody")
+        np.testing.assert_array_equal(self.now("face"), self.was[".", "face"])
+        self.assertTrue((self.folder / "toned.npy").exists())
+
+
 class LightTruth(unittest.TestCase):
     def test_skin_keeps_more_of_its_light_the_flatter_it_is_seen(self):
         left = light_truth.loses(np.array([1.0, 0.7, 0.5, 0.35, 0.2]))

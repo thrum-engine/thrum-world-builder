@@ -417,10 +417,10 @@ def from_the_sheets(who: str) -> None:
     by itself, and stays."""
     folder = C.WEB / "lab/skin" / who
     about = json.loads((folder / "skin.json").read_text())
+    if not all((folder / "baked" / about[k]).is_file() for k in ("face", "pigment")):
+        return
     for k, own in (("face", 2), ("pigment", 4)):  # of its channels so many are pigment
         old, new = folder / "baked" / about[k], folder / f"{about[k]}.new.webp"
-        if not old.is_file():
-            return
         im, live = (np.asarray(Image.open(f)).copy() for f in (old, folder / about[k]))
         im[..., own:] = live[..., own:]
         Image.fromarray(im).save(new, "WEBP", lossless=True, quality=60, method=2, exact=True)
