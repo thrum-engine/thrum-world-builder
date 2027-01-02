@@ -13,20 +13,28 @@ export function outline(renderer,uniforms,{map,ring},uv,normal){
   ring.forEach((faces,l)=>{for(const f of faces)for(const v of f){const w=map[4*v+3];pos.push((map[4*v]/w+.5)/N+l-1,2*map[4*v+2]/w/DEEP-1,0);at.push(uv.getX(v),uv.getY(v));up.push(normal.getY(v))}})
   flat.setAttribute('position',new T.Float32BufferAttribute(pos,3));flat.setAttribute('uv',new T.Float32BufferAttribute(at,2));flat.setAttribute('up',new T.Float32BufferAttribute(up,1))
   const paint=new T.ShaderMaterial({side:T.DoubleSide,depthTest:false,depthWrite:false,toneMapped:false,
-    uniforms:{skinPigment:uniforms.skinPigment,skinShared:uniforms.skinShared,skinFace:uniforms.skinFace},
+    uniforms:{colour:{value:false},skinPigment:uniforms.skinPigment,skinShared:uniforms.skinShared,skinFace:uniforms.skinFace},
     vertexShader:'attribute float up;varying vec2 at;varying float rise;void main(){at=uv;rise=up;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:`precision mediump sampler2DArray;uniform sampler2DArray skinPigment,skinShared;uniform vec4 skinFace;varying vec2 at;varying float rise;
-void main(){vec2 s=dFdx(at),sum=vec2(0.);float lip=0.;
-  for(int i=0;i<9;i++){vec2 p=at+s*(float(i)-4.)/8.,q=(p-skinFace.xy)/skinFace.z;sum+=skinFace.w>0.?textureLod(skinPigment,vec3(q,1.),1.5).xy:textureLod(skinPigment,vec3(p,0.),0.).xy;lip+=texture(skinShared,vec3(p,1.)).g;}
-  gl_FragColor=vec4(sum/9.,lip/9.,.55+.4*rise);}`})
+    fragmentShader:`precision mediump sampler2DArray;uniform bool colour;uniform sampler2DArray skinPigment,skinShared;uniform vec4 skinFace;varying vec2 at;varying float rise;
+void main(){vec2 s=dFdx(at),sum=vec2(0.);float lip=0.;vec2 extra=vec2(0.);
+  for(int i=0;i<9;i++){vec2 p=at+s*(float(i)-4.)/8.,q=(p-skinFace.xy)/skinFace.z;
+    vec4 far_=textureLod(skinPigment,vec3(p,0.),0.);
+    sum+=skinFace.w>0.?textureLod(skinPigment,vec3(q,1.),1.5).xy:far_.xy;
+    extra+=far_.ba;lip+=texture(skinShared,vec3(p,1.)).g;}
+  gl_FragColor=colour?vec4(extra/9.,0.,1.):vec4(sum/9.,lip/9.,.55+.4*rise);}`})
   const scene=new T.Scene(),mesh=new T.Mesh(flat,paint),camera=new T.Camera(),target=new T.WebGLRenderTarget(2*N,H,{type:T.UnsignedByteType,depthBuffer:false}),raw=new Uint8Array(4*2*N*H)
   mesh.frustumCulled=false;scene.add(mesh)
   const keep=renderer.getRenderTarget(),auto=renderer.autoClear,colour=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha()
   renderer.autoClear=true;renderer.setClearColor(0,0);renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,2*N,H,raw)
+  // Lightness and blue-channel residuals are in the full atlas even
+  // when the pigment texture comes from the high-resolution face.
+  const more=new Uint8Array(raw.length)
+  paint.uniforms.colour.value=true
+  renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,2*N,H,more)
   renderer.setRenderTarget(keep);renderer.autoClear=auto;renderer.setClearColor(colour,alpha)
   target.dispose();flat.dispose();paint.dispose()
 
-  const mm=1e3*DEEP/H,step=d=>Math.round(d/mm-.5),edge=new Float32Array(2*N),inside=new Float32Array(4*N),beside=new Float32Array(4*N),seen=[]
+  const mm=1e3*DEEP/H,step=d=>Math.round(d/mm-.5),edge=new Float32Array(2*N),inside=new Float32Array(4*N),residual=new Float32Array(4*N),beside=new Float32Array(4*N),seen=[]
   for(let l=0;l<2;l++){
     const get=(i,j,k)=>raw[4*((l*N+i)+2*N*j)+k]/255,there=(i,j)=>raw[4*((l*N+i)+2*N*j)+3]>0
     // The shared outline, one for everybody, in the same columns.
@@ -61,12 +69,26 @@ void main(){vec2 s=dFdx(at),sum=vec2(0.);float lip=0.;
     for(let i=0;i<N;i++){const end=Math.min(1,Math.min(i,N-1-i)/3.5);line[i]*=.12+.88*Math.sin(end*Math.PI/2)} // at the corners lips run out to a point
     edge.set(line.map(x=>x/1e3),l*N)
     // The lip's own colour in each column, clear of the shadow on the line where the lips met in the photograph. Where a lip is too thin for that, its neighbours'.
-    const own=[0,1].map(k=>Array.from({length:N},(_,i)=>{const q=[];for(let j=step(Math.max(2.4,.35*line[i]));j<step(.75*line[i]);j++)if(there(i,j))q.push(get(i,j,k));return q.length>5?q.reduce((s,v)=>s+v,0)/q.length:NaN}))
-    for(const [k,f] of own.entries()){const known=f.map((v,i)=>i).filter(i=>f[i]===f[i]);for(let i=0;i<N;i++)if(f[i]!==f[i])f[i]=known.length?f[known.reduce((m,j)=>Math.abs(j-i)<Math.abs(m-i)?j:m)]:a[k];calm(f,4).forEach((v,i)=>{inside[2*(l*N+i)+k]=v})}
+    const own=[0,1,2,3].map(k=>Array.from({length:N},(_,i)=>{
+      const q=[]
+      for(let j=step(Math.max(2.4,.35*line[i]));j<step(.75*line[i]);j++){
+        if(there(i,j))q.push(k<2?get(i,j,k):more[4*(l*N+i+2*N*j)+k-2]/255)
+      }
+      return q.length>5?q.reduce((s,v)=>s+v,0)/q.length:NaN
+    }))
+    for(const [k,f] of own.entries()){
+      const known=f.map((v,i)=>i).filter(i=>Number.isFinite(f[i]))
+      const fallback=k<2?a[k]:128/255
+      for(let i=0;i<N;i++)if(!Number.isFinite(f[i])){
+        f[i]=known.length?f[known.reduce((m,j)=>Math.abs(j-i)<Math.abs(m-i)?j:m)]:fallback
+      }
+      const dst=k<2?inside:residual
+      calm(f,4).forEach((v,i)=>{dst[2*(l*N+i)+k%2]=v})
+    }
     // And the skin's, a little way off: all along the lip the same few millimetres, evened out so that no freckle counts.
     const off=[0,1].map(k=>Array.from({length:N},(_,i)=>{const q=[];for(let j=step(line[i]+3.5);j<Math.min(H,step(line[i]+7));j++)if(there(i,j))q.push(get(i,j,k));q.sort((x,y)=>x-y);return q.length>5?q[q.length>>1]:NaN}))
     for(const [k,f] of off.entries()){const known=f.map((v,i)=>i).filter(i=>f[i]===f[i]);for(let i=0;i<N;i++)if(f[i]!==f[i])f[i]=known.length?f[known.reduce((m,j)=>Math.abs(j-i)<Math.abs(m-i)?j:m)]:b[k];calm(f,6).forEach((v,i)=>{beside[2*(l*N+i)+k]=v})}
     seen.push({lip:a,skin:b,apart:Math.sqrt(Math.max(0,size)),plan:plan.map(j=>j*mm),line})
   }
-  return {edge,inside,beside,seen,raw,width:2*N,height:H,mm}
+  return {edge,inside,beside,residual,seen,raw,width:2*N,height:H,mm}
 }
