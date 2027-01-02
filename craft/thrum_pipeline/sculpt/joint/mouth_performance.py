@@ -10,7 +10,7 @@ from scipy.ndimage import map_coordinates
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
-from . import filmed, mouth_folds, mouth_motion
+from . import filmed, mouth_folds, mouth_motion, mouth_roll
 from .mouth_membrane import largest_slope
 from .mouth_patch import Patch
 from .speech import lip_capture
@@ -144,8 +144,14 @@ def fit(data, position, patch, contact, source, pigment, *, meter=None):
         return np.stack([contact.settle(pose, row)
                          for pose, row in zip(poses, source.samples, strict=True)])
 
+    settled = settle(motion)
+    if meter is not None:
+        depth = mouth_roll.fit(patch, pigment, meter.room, measured, panels[0],
+                               poses[:, 0], source.samples, settled)
+        motion = np.stack([patch.constrain(row) for row in motion+depth])
+        settled = settle(motion)
     motion, shade = mouth_folds.recover(
-        patch, pigment, data["left"], measured, panels, poses, motion, settle(motion), settle
+        patch, pigment, data["left"], measured, panels, poses, motion, settled, settle
     )
     if meter is not None:
         meter.add(patch, motion, contact, source.samples, measured.enamel)

@@ -67,11 +67,11 @@ def support(patch, pigment):
     return ids, weight[ids]
 
 
-def samples(images, xy, scales):
+def samples(images, xy, scales, *, sigma=.60):
     """Resolve the same area per sample even on different-sized masters."""
     values = np.empty((*xy.shape[:2], 3))
     for k, (frame, at, scale) in enumerate(zip(images, xy, scales, strict=True)):
-        image = cv2.GaussianBlur(frame.astype(np.float32), (0, 0), .60*scale)
+        image = cv2.GaussianBlur(frame.astype(np.float32), (0, 0), sigma*scale)
         values[k] = cv2.remap(image, np.float32(at[None]), None, cv2.INTER_LINEAR,
                               borderMode=cv2.BORDER_REPLICATE)[0]
     return values
