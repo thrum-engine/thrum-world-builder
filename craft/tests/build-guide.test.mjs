@@ -31,7 +31,7 @@ test('Build order follows the actual plan, with study fallback for missing camer
   assert.match(steps.find(s=>s.task.id==='hair').task.script,/61,994/)
   assert.match(steps.find(s=>s.task.id==='hair-views').task.provider,/Nano Banana/)
   assert.match(steps.find(s=>s.task.id==='hair-volume').task.provider,/Tripo Studio/)
-  assert.equal(steps.find(s=>s.task.id==='hair').task.skill,'thrum-hair-review')
+  assert.equal(steps.find(s=>s.task.id==='hair').task.skill,'review-hair')
   assert.deepEqual(buildSteps({id:'old'},info,chapters),[])
 })
 

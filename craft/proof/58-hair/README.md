@@ -16,7 +16,7 @@ Each row links to the current in-character views, the isolated source comparison
 | [Mara](review/mara/actor.jpg) | 3,300 | 64,547 | 85.3% | 17.5° | The [reverse profile](review/mara/turnaround.jpg) has the largest contour and direction errors. The ends lose some curl definition. [Report](review/mara/review.json) |
 | [Ivar](review/ivar/actor.jpg) | 3,400 | 78,909 | 87.2% | 10.5° | Compare the [lift and flow](review/ivar/turnaround.jpg) above the forehead and the colour at the temples. [Report](review/ivar/review.json) |
 
-[Blender portraits](portraits.jpg) · [Actual measured ends](viewer/ren-traces.png) · [Blender guide edit and trim](replay.json) · [Review skill](../../../skills/thrum-hair-review/SKILL.md)
+[Blender portraits](portraits.jpg) · [Actual measured ends](viewer/ren-traces.png) · [Blender guide edit and trim](replay.json) · [Review skill](../../docs/review-hair.md)
 
 ## Roots, contact and motion
 

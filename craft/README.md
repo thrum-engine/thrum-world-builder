@@ -188,7 +188,7 @@ Measure reference meshes and compare silhouettes, then export articulated parts,
 | `web/public/characters/<id>/` | Three character GLBs, viewing manifest, reference stills, alternate colour bakes and animated skin textures |
 | `sources/<id>/` | Concept, capture receipts, original generated views, Tripo sculpts, landmark data and recipe. Private build inputs stay out of the web distribution |
 | `exports/<id>/review/` | Reference comparisons, coverage and checks linked to specific input and asset hashes |
-| `../skills/thrum-face-review/` | A repeatable visual review for uncertain or contradictory evidence |
+| `docs/review-face.md`, `docs/review-hair.md` | A repeatable visual review for uncertain or contradictory evidence |
 | `thrum_pipeline/playground/` and `web/playground.*` | Character Creation Playground server, pluggable image providers, RunPod + MiniMax H3 GPU lifecycle/spend controller, 10-point turnaround prompt compiler, and 5-stage studio UI |
 | `pipeline/`, `web/`, `scripts/` and `tests/` | MIT implementation, real-time shaders, verification tools and regression tests |
 | `proof/` and `exports/checks/` | Development comparisons, acceptance images and machine-readable checks |

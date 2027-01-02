@@ -1,29 +1,7 @@
----
-name: thrum-face-review
-description: Review ambiguous Thrum face captures, generated camera views, oral mechanics, dental masks, skin transfers, lost wrinkles and multi-angle expression renders. Use when a new subject needs a likeness check, a review report flags unreliable evidence, or a decision is needed about retaining or replacing a generated observation.
----
+# Reviewing a portrait head's face
 
-# Thrum face review
-
-Let the pipeline measure, solve, bake and validate. Use visual judgement to decide whether an ambiguous image still represents the subject, and which observation deserves a repeat capture. Keep that decision separate from the fit.
-
-## Trace a performance before signing it off
-
-When two angles seem incompatible, first trace the observation. Inspect the same pixels through raw capture, registration, material classification, identity assignment, camera, occlusion and final projection. [Test rigid sites across expressions](../../craft/proof/101-alignment/SKULL.md) separately from [one expression across angles](../../craft/proof/101-alignment/GEOMETRY.md). Give each corresponding feature its own free 3D point before blaming topology. Hold it out of camera selection. Compare the minimum conditional projection error with variation in locating the feature and calibrating off-mouth anchors. Track whether the conflict moves with an entire image, an anatomical part or one landmark. A shared error estimate is a diagnostic. Never use it to silently realign the grading evidence. Name the earliest verified failure and the uncertainty that remains.
-
-For a disputed fit, use the [source review](../../craft/proof/101-alignment/DIAGNOSIS.md). Report how many observations were scored, which entered the solver and what changing one input actually changes on replay. A stable tooth number can lose the second view that qualified it. A seam between visible teeth can slide even on a rigid arch. Check a corresponding marker and a visible edge on a known rigid object using the same bearings. An excluded capture cannot explain a fit it never entered. A flag calls for a diagnosis before changing geometry or generating replacements. Do not waive it by dropping evidence.
-
-Read the [surface review](../thrum-surface-review/SKILL.md) when facial detail or motion is in scope. Compare the original with its direct edit at 1:1, including both temples, cheeks and lips. Then inspect both eye corners in a smile and a squint, lids during a blink over the fading smile, glabella and forehead during brow motion, nose creases, chin compression and fine lip folds during sealing and opening. Match the camera on untextured clay with the detail layer disabled, enabled and lit from the opposite side. Confirm the change on the reopened mesh. A bump, an image crease and a displaced edge are different results. Qualify each separately.
-
-Before admitting new profile tooth labels, use the [shared camera experiment](../../craft/proof/101-alignment/SHARED.md) or an equivalent test with matching observations. Predict each angle without any dental pixels from that angle. Separately test a change of expression at the same angle. Deliberately shift the assignment on a rigid labelled control. A lower error on a wrong label or a reversed ranking after recalibration is a hold. The study's `arch_control.py --gate` returns 2 with the evidence on disk. Keep diagnostic cameras and labels separate from the master.
-
-For a camera dispute, compare the [visible pupils](../../craft/proof/101-alignment/PUPILS.md), nasal and head outlines as independent checks outside the mouth. A hidden pupil lacks a centre score and still fails visibility when the reference shows one. Keep the unadjusted error alongside any offset diagnostic. A rigid object can produce a sliding seam. A shared shift that helps the teeth alone cannot verify the camera. See the [competing explanations](../../craft/proof/101-alignment/REVIEW.md).
-
-For a visible eye, separate [the optical aperture](../../craft/proof/105-eyes/README.md) from [the dark region in the photo](../../craft/proof/105-eyes/REFLECTIONS.md). Use `source105.py`, then `glare105.py` on the same registered inputs. Check the original gradient, reflection, lid overlap and centre stability after omitting a wide arc. Keep unresolved observations in the denominator. The old surface material ID does not measure a pupil through a transparent cornea. Verify both interfaces, chamber motion, glints and the lid seal on the reopened file. Never infer the lens from pupil visibility alone.
-
-For expression work, match neutral and active evidence at several bearings. Fit the same skull, dental arches and eyes across all expressions. Hold out a view for checking, and compare the profile and a view from below as well as a frontal render. Distinguish an edited change of pose from genuine motion. A front-only test is exploratory. Check profile lip projection, incisor width and separation, upper and lower exposure, gum line, dark side gaps, teeth behind the closed lips, tongue volume and the wet lip margin. Follow lip-to-tooth and tongue-to-tooth contact through the transition. A frontal outline can fit even with reversed or missing depth.
-
-For study folders without a legacy review manifest, use the study's own cameras, caches and offline checks. The [study 100 review](../../craft/proof/100-cast/INSPECTION.md) includes native edit comparisons and matched relighting. Keep its results separate from the legacy decisions below.
+For heads built with `thrum.py`. The pipeline measures, fits, bakes and validates. You decide whether an image it is
+unsure of still shows the same person, and which capture is worth repeating. Keep that decision apart from the fit.
 
 ## Read the evidence
 

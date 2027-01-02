@@ -5,9 +5,8 @@ building, our quality and motion bars, the asset-versus-engine physics boundary,
 our licensing and provenance rules, and how we prove capabilities.
 
 Apply the `prompting-agents` skill before you hand a prompt to another agent.
-Use `thrum-sculpt-build` when building or debugging static sculpts, and
-`inspect-3d` before reporting any sculpt, reference map, or viewer
-build as ready.
+Use `create-character` to make or mend a character, and `inspect-3d` before reporting
+any model as ready.
 
 ## How we build
 

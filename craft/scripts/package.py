@@ -193,15 +193,10 @@ under web/ are reference code. The complete viewer is distributed
 separately. See docs/provenance.md for rights and source information.
 """
         return files
-    for name in ('thrum.py','.env.example','.gitignore','package.json','package-lock.json','requirements.txt','docs/build.md','docs/verification.md','docs/photographic.md','examples/photographic.json','web/index.html','web/public/mark.svg'):
+    for name in ('thrum.py','.env.example','.gitignore','package.json','package-lock.json','requirements.txt','docs/build.md','docs/review-face.md','docs/review-hair.md','docs/verification.md','docs/photographic.md','examples/photographic.json','web/index.html','web/public/mark.svg'):
         add(name)
     if kind=='replay':
         files['examples/replay.json']=(json.dumps({'subjects':[{'id':k} for k in cast]},indent=2)+'\n').encode()
-    for skill in ('thrum-face-review','thrum-hair-review'):
-        for file in ('SKILL.md','agents/openai.yaml'):
-            local_skill=ROOT/'.agents/skills'/skill/file
-            shared_skill=ROOT.parent/'skills'/skill/file
-            add(local_skill if local_skill.is_file() else shared_skill,'.agents/skills/'+skill+'/'+file)
     for path in (ROOT/'web').iterdir():
         if path.suffix in ('.js','.css'):add(path)
     for folder in ('pipeline','scripts','tests'):

@@ -142,7 +142,7 @@ It needs Sheet 1 with its normals and depth, Sheet 6 (skin) and Sheet 2 (hair), 
 
 `--from <step>` makes a step and all after it again. `--done form,skin` takes what you made by hand for those steps as made. Afterwards `python -m thrum_pipeline.sculpt.joint.whole <id>` draws every portrait beside the page and changes one part after another over, so that you see which part gives the head away.
 
-**How to judge it:** `http://127.0.0.1:5173/lab/beside.html?c=<id>&photo=<picture>&light=Photograph&only=skin,eyes,hair` shows photograph and character through the same camera in the same light. `settle_face <id> --check` gives the same in numbers. For a close look, `close_ups <id>` puts every area of the head beside its full-size picture, with the maps it was drawn from below it, and `light_truth <id>` compares the page's light with a path tracer. The skill `thrum-likeness-pass` says how to get from a difference to the step that makes it.
+**How to judge it:** `http://127.0.0.1:5173/lab/beside.html?c=<id>&photo=<picture>&light=Photograph&only=skin,eyes,hair` shows photograph and character through the same camera in the same light. `settle_face <id> --check` gives the same in numbers. For a close look, `close_ups <id>` puts every area of the head beside its full-size picture, with the maps it was drawn from below it, and `light_truth <id>` compares the page's light with a path tracer. The skill `create-character` says how to get from a difference to the step that makes it.
 
 **Proven** on a dressed test person (`rehearsal`), sheets drawn at full size. **Not yet** on a bare master. Not part of the command: clothing, mouth colours, motion, soft body.
 

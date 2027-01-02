@@ -98,7 +98,7 @@ A complete `fit-capture` adds the other neutral cameras, expression plates, prof
 
 ### Review a new groom
 
-With the viewer running, `python thrum.py hair-review june` captures the published groom beside the concept and, when available, the four registered hair images. Review the results with the [hair skill](../../skills/thrum-hair-review/SKILL.md). The geometry checks run before a staged publication. The camera comparison is a separate local review. See [the review guide](hair.md#review-a-new-groom) for diagnosis, partial coverage and interpreting the metrics.
+With the viewer running, `python thrum.py hair-review june` captures the published groom beside the concept and, when available, the four registered hair images. Review the results with the [hair review guide](review-hair.md). The geometry checks run before a staged publication. The camera comparison is a separate local review. See [the review guide](hair.md#review-a-new-groom) for diagnosis, partial coverage and interpreting the metrics.
 
 ### Review a new face
 
@@ -108,7 +108,7 @@ Use `npm run dev -- --port 5189 --strictPort` in a second terminal and open [Jun
 python thrum.py review june --checks exports/checks/june --url http://127.0.0.1:5189/
 ```
 
-Read `exports/june/review/review.json` and the accompanying contact sheets. The URL enables local browser screenshots. Without it, review works from disk. Review uses evidence hashes and never changes the rig. The [project skill](../../skills/thrum-face-review/SKILL.md) covers the limited visual judgment step. It describes the decision format, the observations to compare and when to leave a question open. A reported depth value or inferred jaw hinge is a model estimate. The two 47° views are reserved from the extra neutral optimization. The initial sculpt, paint passes and some feature studies share their source identity.
+Read `exports/june/review/review.json` and the accompanying contact sheets. The URL enables local browser screenshots. Without it, review works from disk. Review uses evidence hashes and never changes the rig. The [face review guide](review-face.md) covers the limited visual judgment step. It describes the decision format, the observations to compare and when to leave a question open. A reported depth value or inferred jaw hinge is a model estimate. The two 47° views are reserved from the extra neutral optimization. The initial sculpt, paint passes and some feature studies share their source identity.
 
 For a suspect fitted capture, preview the dependency chain and stage a separate candidate.
 

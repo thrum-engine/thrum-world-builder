@@ -172,7 +172,7 @@ The Head joint supplies the rigid transform. A brow raise can also move the skin
 
 ## Review a new groom
 
-With the viewer running, use `python thrum.py hair-review june`. This local check reads the published files, validates the head and strand hashes, captures the actual WebGL model and writes `.cache/hair-review/june/`. Use the [hair review skill](../../skills/thrum-hair-review/SKILL.md) with the [face review skill](../../skills/thrum-face-review/SKILL.md).
+With the viewer running, use `python thrum.py hair-review june`. This local check reads the published files, validates the head and strand hashes, captures the actual WebGL model and writes `.cache/hair-review/june/`. Use the [hair review guide](review-hair.md) with the [face review guide](review-face.md).
 
 1. Compare `actor.jpg` with the concept. Check the part, silhouette, colour, sideburns, ear openings and curl pattern. In `registered.jpg`, the pupils determine roll and scale. The overlay in `difference.jpg` shows missing hair in teal and excess hair in coral. Dim areas were excluded. Without a concept mask this is a partial crown and temple measurement. A missing detector cache or ambiguous foreground is reported explicitly.
 2. On measured grooms, compare `turnaround.jpg` and the four source projections. `review.json` identifies where the contour, visible flow or fine hair diverge most. Angle errors ignore direction reversal. Fine hair recall and precision measure opacity near observed wisps within a 1.8 mm tolerance. The silhouette score uses the area of overlap divided by the combined area. Both images are seen through estimated cameras and the source pictures were also used to fit the groom.

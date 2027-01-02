@@ -92,7 +92,7 @@ def run(page,base,dst,names=(),sample=False,characters=None):
         box=root.locator('.pg-details')
         box.wait_for(state='visible')
         assert box.locator('.pg-plan code').inner_text().endswith('--plan')
-        assert '.agents/skills/' in box.locator('.pg-brief code').inner_text()
+        assert 'docs/review-' in box.locator('.pg-brief code').inner_text()
         capture(prefix+'details')
         page.keyboard.press('Escape')
         box.wait_for(state='hidden')

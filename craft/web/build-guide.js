@@ -1,6 +1,6 @@
 // Follow thrum.py create's public plan. The viewer is a reader. No commands,
 // prompts, capture endpoints or private job records are read from the subject.
-const face='thrum-face-review',hair='thrum-hair-review'
+const face='review-face',hair='review-hair'
 const styles={reference:'reference hairstyle',curls:'curly bob',swept:'swept hair',crop:'crop',knot:'low knot'}
 const local='Local only'
 const nano='Nano Banana 3 · Gemini API'
@@ -314,8 +314,8 @@ export function makeGuide(root,select){
       code.textContent=path
       return code
     }))
-    get('.pg-brief code').textContent='.agents/skills/'+t.skill+'/SKILL.md'
-    get('.pg-brief p').textContent=t.review+' These are instructions for a reviewer. The build does not automatically run a skill or record a decision.'
+    get('.pg-brief code').textContent='docs/'+t.skill+'.md'
+    get('.pg-brief p').textContent=t.review+' These are instructions for a reviewer. The build does not review anything by itself or record a decision.'
   }
   return {populate,show,dialog}
 }

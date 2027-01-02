@@ -1,11 +1,6 @@
----
-name: thrum-hair-review
-description: Review Thrum hair turnarounds, scalp masks and moving grooms. Use when deciding whether a hairline, part, ear fit or clipping report calls for a new observation, a grooming change or a renderer fix.
----
+# Reviewing a portrait head's hair
 
-# Thrum hair review
-
-Start with the intended style, subject ID and available evidence. Work from the project root and replace `ID` with that subject. Use the [hair guide](../../craft/docs/hair.md) for builds, controls and test scope.
+Start with the intended style, subject ID and available evidence. Work from the project root and replace `ID` with that subject. Use the [hair guide](hair.md) for builds, controls and test scope.
 
 ## Identify the evidence
 
@@ -20,7 +15,7 @@ Start with the intended style, subject ID and available evidence. Work from the 
 1. Use **Left ear**, **Right ear** and **Crown** with wind at zero. Compare **Roots**, **Guides**, **Pins**, **Cards** and **Groom** in Making of from the same camera. Use full detail for the individual strands. Yellow on the ear study outlines the proposed growth area. Red fill marks overlap with excluded ear geometry. Cyan shows the individual strand roots. In the live view gold marks the sparser editable guides and blue marks the card pins. On lower levels only card pins are available. A red patch alone does not establish a misplaced root. Follow the actual strand from its attachment.
 2. Compare the hairline, part and nape from above and in profile. Use **Temple** and **Nape**. For a detected gather, inspect **Tie** and the wrap and turn studies where available. Switch **Traces** on to isolate the measured loose ends, then off to judge density, length and colour. A lock passing in front of an ear can be intentional. Check from the reverse side for a path entering skin. Compare the bare head if a line persists. A defect isolated to one lighting angle, detail level or layer may come from shadows, root shading, card width or fibre interpolation.
 3. Play the Reel with the intended cut and style. Check both wind directions and a head turn, blink and open jaw. Inspect a frame on each side of a possible crossing. Use the closest level for fine fibres and check lower levels at their intended distance. For a Blender delivery compare the saved scene. State which surfaces and frames you could check. Separate a brief in-viewer inspection from a replay verified against every recorded frame. Do not waive a failed geometry check or assume an accepted face review covers hair.
-4. Read `exports/ID/checks/hair/ID/` or the specified verification directory. Use the [extended checks](../../craft/docs/hair.md#run-the-extended-review) when investigating movement. A near miss against a radial estimate can be a hollow at the nape. Consult actual triangle contacts and the saved file hashes. Rendered width, new clothing and untested actions can still reveal problems. A good still cannot waive a measured crossing.
+4. Read `exports/ID/checks/hair/ID/` or the specified verification directory. Use the [extended checks](hair.md#run-the-extended-review) when investigating movement. A near miss against a radial estimate can be a hollow at the nape. Consult actual triangle contacts and the saved file hashes. Rendered width, new clothing and untested actions can still reveal problems. A good still cannot waive a measured crossing.
 
 ## Report the decision
 

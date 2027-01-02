@@ -1,6 +1,6 @@
 # Human surface inspection · study 100
 
-24 December. Use the [face](../../../skills/thrum-face-review/SKILL.md) and [surface](../../../skills/thrum-surface-review/SKILL.md) review skills. Start from the approved original and work forward. Camera thumbnails are enough to check framing. They cannot establish pore retention. Private outputs are below `.cache/take100` and `.cache/sculpt98/nessa`. No image, asset or private receipt goes into version control.
+24 December. Use the [face](../../docs/review-face.md) and [surface](../../../skills/create-character/references/head.md) review skills. Start from the approved original and work forward. Camera thumbnails are enough to check framing. They cannot establish pore retention. Private outputs are below `.cache/take100` and `.cache/sculpt98/nessa`. No image, asset or private receipt goes into version control.
 
 ## Original and direct edit
 
