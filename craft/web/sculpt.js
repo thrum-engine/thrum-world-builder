@@ -833,11 +833,16 @@ function updateGlStatus() {
   const stepTxt = state.useL2
     ? 'L2 508k Master'
     : (curStage && stages.length > 1 ? curStage.label : '');
-  const parts = [charName, kindLabel, stepTxt, '[ / ] step · C snap'].filter(Boolean);
+  const parts = [charName, kindLabel, stepTxt, stages.length > 1 ? '[ / ] step · C snap' : 'C snap'].filter(Boolean);
   els.glStatus.textContent = parts.join('  ·  ');
 }
 
 function applySculptMaterial() {
+  // The dressed actor has no build stages or raw body maps. Only the
+  // shaded modes carry its garment through the vertex shader.
+  const actor = state.manifest?.actor;
+  const dressedModes = ['clay', 'gloss'];
+  if (actor && !dressedModes.includes(state.sculptMode)) state.sculptMode = 'clay';
   const matMap = {
     clay: clayMaterial,
     gloss: glossClayMaterial,
@@ -873,6 +878,8 @@ function applySculptMaterial() {
   els.lockLegend.hidden = state.sculptMode !== 'lock';
   els.glModeBadge.textContent = labelMap[state.sculptMode] || 'Clay';
   for (const btn of els.sculptModeTabs.querySelectorAll('button')) {
+    btn.hidden = Boolean(actor && !dressedModes.includes(btn.dataset.mode));
+    btn.disabled = btn.hidden;
     btn.classList.toggle('active', btn.dataset.mode === state.sculptMode);
   }
   const ctaBtn = document.getElementById('toggleErrorOverlayBtn');
@@ -921,6 +928,10 @@ function computeRefCameraSpec() {
     right.normalize();
   }
   const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  if (state.manifest.actor && c.right && c.up) {
+    right.fromArray(c.right);
+    up.fromArray(c.up);
+  }
 
   const imgW = Number(c.width) > 0 ? Number(c.width) : 512;
   const imgH = Number(c.height) > 0 ? Number(c.height) : 768;
@@ -945,6 +956,7 @@ function computeRefCameraSpec() {
     backDir,
     right,
     up,
+    portraitUp: state.manifest.actor && c.up,
     dist,
     refAspect,
     refWorldW,
@@ -1051,6 +1063,7 @@ function apply3DCameraFromShared({ snapOrientation = false } = {}) {
       }
     }
 
+    if (snapOrientation) activeCamera.up.fromArray(spec.portraitUp || [0, 1, 0]);
     controls.target.copy(target3D);
     activeCamera.position.copy(target3D).addScaledVector(dir, spec.dist);
 
@@ -1202,7 +1215,7 @@ function updateReferencePane() {
   const viewLabel = view.label || view.view_name || `View ${state.viewIdx + 1}`;
   const srcKey = `${state.refChannel}_source`;
   const srcLabel = ch[srcKey] ? ch[srcKey].replace(/_/g, ' ') : state.refChannel;
-  els.refSourceTag.textContent = srcLabel;
+  els.refSourceTag.textContent = relUrl ? srcLabel : 'No photograph';
   els.refCaption.textContent = `${viewLabel}${view.holdout ? ' [Holdout]' : ''} · ${view.camera.width}×${view.camera.height} · ${view.camera.mode || view.camera.camera_mode} (az ${(view.camera.azimuth_deg || 0).toFixed(0)}°)`;
 
   // Update Sheet Modal button availability
@@ -1363,6 +1376,15 @@ function renderDiagnostics() {
   const view = m.views[state.viewIdx];
   const vn = view?.view_name;
   const viewLabel = shortViewLabel(view || { view_name: 'Angle' });
+  if (m.actor) {
+    els.overallStatus.textContent = 'DRESSED';
+    els.overallStatus.className = 'badge ok';
+    els.diagBody.innerHTML = '<div class="card"><h3>Published actor</h3><p></p><p>Portraits use the face master. Full-body angles show the model in its base layer.</p></div>';
+    els.diagBody.querySelector('p').textContent = m.actor + ' · ' + m.sha256.slice(0, 12);
+    return;
+  }
+  els.overallStatus.textContent = '—';
+  els.overallStatus.className = 'badge muted';
   const d = view?.diagnostics;
   const dg = m.deformation_gate;
   const gt3d = m.ground_truth_3d_mm;
@@ -1653,7 +1675,22 @@ async function loadActiveGlb() {
     return;
   }
 
-  const gltf = await loader.loadAsync(`${BASE_URL}/${state.subjectId}/${glbFile}`);
+  const path = `${BASE_URL}/${state.subjectId}/`;
+  let gltf;
+  if (m.actor) {
+    const response = await fetch(path + glbFile, {cache: 'no-cache'});
+    if (!response.ok) throw new Error('Missing published actor');
+    const data = await response.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    if (Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') !== m.sha256) {
+      throw new Error('Actor changed during inspection. Reload to see the new version.');
+    }
+    gltf = await loader.parseAsync(data, path);
+    if (!gltf.scene.getObjectByName('Body')?.geometry.attributes._basewear) throw new Error(NOT_DRESSED + m.actor);
+  } else {
+    gltf = await loader.loadAsync(path + glbFile);
+  }
+  if (m !== state.manifest) return;
   if (isBare(gltf.scene)) {
     els.glStatus.textContent = NOT_DRESSED + state.subjectId;
     return;
@@ -1753,7 +1790,7 @@ function updateSculptSelectorUI() {
 }
 
 async function selectCharacter(charId, explicitSubjectId = null) {
-  const ch = state.characters.find((c) => c.id === charId) || state.characters[0];
+  const ch = state.characters.find((c) => c.id === charId || c.bookmarks?.includes(charId) || c.main.subject_id === charId) || state.characters[0];
   if (!ch) return;
   state.character = ch;
   const targetId = explicitSubjectId || ch.main.subject_id;
@@ -1778,11 +1815,12 @@ async function loadSubject(subjectId) {
   els.l2Toggle.checked = false;
   els.glStatus.textContent = `Loading ${state.character?.name || subjectId}…`;
 
-  const res = await fetch(`${BASE_URL}/${subjectId}/manifest.json`);
+  const res = await fetch(`${BASE_URL}/${subjectId}/manifest.json`, {cache: 'no-cache'});
   if (!res.ok) {
     throw new Error(`Missing manifest for ${subjectId} (HTTP ${res.status})`);
   }
   const manifest = await res.json();
+  if (state.subjectId !== subjectId) return;
   state.manifest = manifest;
   state.viewIdx = 0;
   const stageCount = (manifest.stages || []).length;
@@ -2250,7 +2288,7 @@ function normalizeCharacters(idx) {
 
 async function boot() {
   try {
-    const res = await fetch(`${BASE_URL}/index.json`);
+    const res = await fetch(`${BASE_URL}/index.json`, {cache: 'no-cache'});
     const idx = await res.json();
     state.characters = normalizeCharacters(idx);
 
@@ -2274,7 +2312,7 @@ async function boot() {
     if (wantedSubject) {
       const owner = state.characters.find(
         (c) =>
-          c.main.subject_id === wantedSubject ||
+          c.main.subject_id === wantedSubject || c.bookmarks?.includes(wantedSubject) ||
           (c.experiments || []).some((e) => e.subject_id === wantedSubject)
       );
       if (owner) {

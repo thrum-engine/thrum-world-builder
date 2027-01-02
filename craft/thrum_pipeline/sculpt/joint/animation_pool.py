@@ -221,6 +221,10 @@ def main():
     args = parser.parse_args()
     try:
         run(json.loads(args.pool.read_text()), "build" if args.build else "check" if args.check else "list", args.showcase)
+        if (args.build or args.check) and args.showcase and args.showcase.resolve() == ROOT.resolve() \
+                and args.pool.resolve() == DEFAULT_POOL.resolve():
+            from .cast_index import refresh
+            refresh(ROOT/"web/public/actors")
     except (ValueError, KeyError, TypeError, OSError) as exc:
         raise SystemExit(str(exc))
 

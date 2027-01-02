@@ -71,6 +71,8 @@ Removing `--list` rebuilds the rig and any missing or changed animation stages i
 
 The registered cast lives in [animation_pool.json](../thrum_pipeline/sculpt/joint/animation_pool.json). Use `featured` on at most one member. The member’s `subject` and `tag` identify the published build. Declare former actor ids in `aliases` to keep bookmarks working and replace previous versions in the menus. The publisher leaves other actors and the old export files alone. After editing the list, refresh an existing installation with `.venv/bin/python -m thrum_pipeline.sculpt.joint.cast_index`.
 
+Open `/showcase.html` for the live character, `/lab/playground.html` for motion controls and `/sculpt.html` for the dressed sculpt. In a studio without the older portrait gallery, `/` opens the featured actor. For a registered actor the inspector verifies the model against the same SHA-256 digest. It reuses the studio's front and profile portraits when available. It never needs a body reference photograph. Publishing a new studio mesh retires the previous animation binding. Rebuild the fitted group after changing the sculpt.
+
 ## Add actors to the transfer test
 
 `thrum_pipeline/sculpt/joint/animation_pool.json` lists the actors and the recordings they share. Each member needs a distinct `subject`, its version `tag` such as `v1`, and the path to its own approved `sheets` within this working copy. Give it a short display `label`. Set `speech` to true once the speaker has an approved capture archive. The flag makes missing speech fail the test. A silent member still gets the motion, clothing, expression and mouth checks. Use `--pool path/to/cast.json` for another group.

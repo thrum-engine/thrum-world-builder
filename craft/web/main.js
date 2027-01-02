@@ -1,3 +1,4 @@
+import {selectActor} from './lab/cast.js'
 import {AssetMismatch} from './assets.js'
 import {attachHair} from './hair.js'
 import {Studio,views} from './studio.js'
@@ -9,6 +10,16 @@ const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)]
 const el=id=>document.getElementById(id)
 const catalog=await fetch('/characters/catalog.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>[])
 const cast=catalog.filter(item=>/^[a-z][a-z0-9_-]{0,62}$/.test(item.id))
+// A studio installation can have a complete dressed actor and no
+// legacy portrait gallery. Keep the original gallery for its own ids.
+if(!test&&(!cast.length||params.has('c'))){
+  const people=await fetch('/actors/index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).catch(()=>[])
+  const actor=Array.isArray(people)&&selectActor(people,params.get('c'))
+  if(actor?.featured){
+    params.set('c',actor.id)
+    location.replace('/showcase.html?'+params.toString())
+  }
+}
 const who=cast.find(item=>item.id===params.get('c'))?.id||cast[0]?.id
 const defaults=()=>({mode:'Reel',running:true,t:0,rate:1,amount:1,move:true,detail:true,style:'Capture',angle:0,spin:false,view:'Beauty',beard:true,manual:false,weights:{},shot:'Face'})
 const state=defaults()

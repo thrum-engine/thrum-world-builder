@@ -24,6 +24,14 @@ class CurrentCast(unittest.TestCase):
         self.assertEqual(view[0]["name"], "North")
         self.assertEqual(cast_index.current(view, group), view)
 
+    def test_an_older_numbered_export_cannot_restore_an_alias_to_the_menu(self):
+        group = pool.members(self.spec)
+        actors = ["north-new-v3", "north-v15", "north-west-v4", "north-v15-test"]
+        rows = cast_index.current([dict(id=a) for a in actors], group)
+        self.assertEqual([r["id"] for r in rows], ["north-new-v3", "north-v15-test", "north-west-v4"])
+        self.assertIn("north-v15", rows[0]["aliases"])
+        self.assertEqual(cast_index.current(rows, group), rows)
+
     def test_publication_order_and_republication_cannot_undo_the_selection(self):
         with tempfile.TemporaryDirectory() as path:
             home = Path(path)
