@@ -1,6 +1,6 @@
 """How light runs across a person's lips, from their outer edge to their inner one, and how far ours have to be turned up or down, place by place, to show the same.
 
-    python -m thrum_pipeline.sculpt.joint.mouth_section ciara-v8 [--read | --fit | --colour] [--try] [--dry]
+    python -m thrum_pipeline.sculpt.joint.mouth_section <actor> [--read | --fit | --colour] [--dry]
 
 A sculpted lip is a roll. A person's is nearly flat over three quarters of its height and turns in only at its inner edge, and when they talk it stays so, while a sculpt's rolls
 in further the more it is pulled. In the light of a room a roll goes from bright to dark, which looks like a lip that has been filled. No outline shows that, so it is read as
@@ -142,7 +142,7 @@ def chosen(hers: dict, second: int = 0) -> list[str]:
     return names
 
 
-def fit(who: str, hers: dict, names: list[str], trial: bool, rounds: int, colour: bool = False) -> dict:
+def fit(who: str, hers: dict, names: list[str], rounds: int, colour: bool = False) -> dict:
     from playwright.sync_api import sync_playwright
 
     exe = next(Path.home().glob("Library/Caches/ms-playwright/chromium-*/chrome-mac-arm64/*.app/Contents/MacOS/*"), None)
@@ -150,7 +150,7 @@ def fit(who: str, hers: dict, names: list[str], trial: bool, rounds: int, colour
     with sync_playwright() as p:
         b = p.chromium.launch(headless=True, executable_path=str(exe) if exe else None, args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"])
         page = b.new_page(viewport={"width": 1100, "height": 1000}, device_scale_factor=1)
-        page.goto(f"http://127.0.0.1:5173/lab/beside.html?c={who}{book}&light=Photograph&high=1024&keep=1{'&mouth=try' if trial else ''}&only=motion,skin,eyes,mouth,softbody,hair,living,expressions", wait_until="domcontentloaded")
+        page.goto(f"http://127.0.0.1:5173/lab/beside.html?c={who}{book}&light=Photograph&high=1024&keep=1&only=motion,skin,eyes,mouth,softbody,hair,living,expressions", wait_until="domcontentloaded")
         page.set_default_timeout(900_000)
         page.evaluate("async()=>{await (await import('/lab/mouth/kit.js')).ready()}")
         got = page.evaluate("async([names,hers,rounds,colour])=>{const s=await (await import('/lab/mouth/section.js')).section(beside,names,{hers});const lines=rounds?await s.creased():null;return {...(rounds?await s.fit(rounds,colour?{only:'colour'}:{}):{say:await s.look()}),lines}}", [names, hers, rounds, colour])
@@ -184,7 +184,6 @@ def main() -> None:
     a.add_argument("--fit", action="store_true", help="only the page, with what was read before")
     a.add_argument("--colour", action="store_true", help="after a new skin or a new portrait: portraits read anew, then only the tint and how strongly the creases show")
     a.add_argument("--judge", action="store_true", help="how far off the moments are that nothing was learned from")
-    a.add_argument("--try", dest="trial", action="store_true", help="the files in web/lab/mouth_try, and into their portrait.json")
     a.add_argument("--rounds", type=int, default=4)
     a.add_argument("--dry", action="store_true", help="say what comes out, write nothing")
     o = a.parse_args()
@@ -200,14 +199,14 @@ def main() -> None:
     if o.read:
         print(f"[lips] {len(hers)} pictures read: {kept}")
         return
-    got = fit(o.id, hers, chosen(hers, int(o.judge)), o.trial, 0 if o.judge else o.rounds, o.colour)
+    got = fit(o.id, hers, chosen(hers, int(o.judge)), 0 if o.judge else o.rounds, o.colour)
     print(got["say"])
     if o.judge:
         return
     print("[lips] light and colour across both lips off by", got["log"], "natural logarithms, round by round; fitted on the skin", got["skin"])
     if v := got.get("lines"):
         print(f"[lips] creases, upper and lower lip: hers fall {v['hers']} below the middle in lightness, ours fell {v['before']} (without them {v['none']}) and fall {v['after']} now, with {v['lined']} of their strength")
-    file = LAB / o.id / ("try/portrait.json" if o.trial else "portrait.json")
+    file = LAB / o.id / "portrait.json"
     found = {"sections": got["sections"], "hues": got["hues"], "tint_of": got["skin"]} | ({"lined": got["lines"]["lined"]} if got.get("lines") else {})
     (READ / o.id / "colour_fit.json").write_text(json.dumps(found))
     if not o.dry:

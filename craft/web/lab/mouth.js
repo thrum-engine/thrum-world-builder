@@ -17,11 +17,7 @@ import {enamel,GUM,finer,crownTint,incisors,tongue as fur} from './mouth/enamel.
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const LONE=1.2 // seconds to wait for the expressions study before running a private copy of it
 
-// What is being worked on lies beside this file, in mouth_try.js and mouth_try/, and shows only with &mouth=try in the address. What is live here stays whole that way.
-const TRIAL=/^[a-z]+$/.exec(new URLSearchParams(globalThis.location?.search??'').get('mouth')??'')?.[0],HERE=!import.meta.url.includes('/mouth_')
-
 export async function attach(stage){
-  if(TRIAL&&HERE)return (await import(/* @vite-ignore */`${new URL(import.meta.url).origin}/lab/mouth_${TRIAL}.js`)).attach(stage)
   const id=stage.id,sets=new Map()
   let kind='fitted'
   const load=async k=>{if(!sets.has(k))sets.set(k,await loadMouth(id,k));return sets.get(k)}
