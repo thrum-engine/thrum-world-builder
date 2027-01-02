@@ -550,8 +550,12 @@ def sockets(s: dict) -> dict:
 
 def repainted(who: str, s: dict, off: dict) -> float:
     """The correction of the skin around the eyes, laid into the skin's maps the way skin_meter.py does it for the whole face."""
+    from . import brow_skin, close_ups as C
     from .skin_meter import HEAD, N, repaint
 
+    # The lids only. Skin beside them and round the brows is measured with all the rest (skin_meter.py): what two steps paint drifts, for each makes up for the other.
+    lids = cv2.GaussianBlur((C.areas_on(2048) == C.AREAS.index("eyes") + 1).astype(np.float32) * ~brow_skin.on(who, 2048, 1.0), (0, 0), 2.5)
+    off = off | {"sure": off["sure"] * np.nan_to_num(C.read(lids, s["at"]))}
     y, x = np.nonzero((off["sure"] > 0.02) & (np.nan_to_num(s["at"], nan=9) < HEAD / N).all(-1))
     y, x = y[::3], x[::3]
     uv, want, sure = s["at"][y, x], np.clip(TAKE * off["log"][y, x], -0.6, 0.6), off["sure"][y, x]

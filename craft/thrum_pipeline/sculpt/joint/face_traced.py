@@ -32,6 +32,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import brow_skin
 from . import close_ups as C
 from .settle_face import known, replaced
 from .skin import Table
@@ -158,11 +159,11 @@ def as_pigment(want: np.ndarray, melanin: np.ndarray, blood: np.ndarray, table: 
 
 
 @functools.lru_cache(maxsize=1)
-def zones() -> tuple[np.ndarray, np.ndarray]:
+def zones(who: str) -> tuple[np.ndarray, np.ndarray]:
     """On the layout: 1 where the brows are and round them, as far as single hairs of them may lie, fading; never on the lids. And 1 on the lids, fading round them."""
     label = C.areas_on(2048)
     mm = 2048 * 0.62 / 2048  # of skin a texel, near enough on a face
-    brow = (label == C.AREAS.index("brows") + 1).astype(np.uint8)
+    brow = brow_skin.on(who, 2048).astype(np.uint8)
     lid = cv2.distanceTransform((label != C.AREAS.index("eyes") + 1).astype(np.uint8), cv2.DIST_L2, 5) * mm
     brows = (ramp(cv2.distanceTransform(1 - brow, cv2.DIST_L2, 5) * mm, AROUND, AROUND - 3) * np.maximum(ramp(lid, -0.1, 1.0), brow)).astype(np.float32)
     return brows, ((1 - brows) * (1 - ramp(lid, EYES[1], EYES[0]))).astype(np.float32)
@@ -195,7 +196,8 @@ class Shot:
         self.skin, self.aslant = skin * ramp(facing, *TURNED), skin * ramp(facing, *SLANT)
         self.log = [np.log(np.maximum(undone(im).astype(np.float32), 2e-3)) for im in (self.photo, self.ours)]
         self.bare, self.scalp = (np.log(np.maximum(undone(im).astype(np.float32), 2e-3)) for im in (bare, scalp))
-        self.zone, self.around = (np.nan_to_num(C.read(z, place)) * known(self.at) for z in zones())
+        self.zone, self.around = (np.nan_to_num(C.read(z, place)) * known(self.at) for z in zones(page.who))
+        self.brows = np.nan_to_num(C.read(brow_skin.on(page.who, 2048).astype(np.float32), place, how=cv2.INTER_NEAREST))
         label = C.areas_on(2048)
         self.area = np.nan_to_num(C.read(label, place, how=cv2.INTER_NEAREST)).astype(int)
         self.lids = cv2.dilate((self.area == C.AREAS.index("eyes") + 1).astype(np.uint8), np.ones((3, 3)), iterations=round(0.5 / mm)) > 0
@@ -302,7 +304,7 @@ class Shot:
         """Between half a millimetre and two: how alike the two are, and how strong the page's is beside the picture's."""
         y = [log @ LIGHT for log in self.log]
         out = {}
-        for name, w in (("brows", self.zone * (self.area == C.AREAS.index("brows") + 1)), ("skin", self.fine()[1])):
+        for name, w in (("brows", self.zone * self.brows), ("skin", self.fine()[1])):
             a, b = ((soft(v, w, 0.5 / 2.35 / self.mm) - soft(v, w, 2.0 / 2.35 / self.mm))[w > 0.9] for v in y)
             out[name] = [round(float(np.corrcoef(a, b)[0, 1]), 2), round(float(b.std() / max(a.std(), 1e-6)), 2), round(float((np.subtract(*y))[w > 0.9].mean()), 3)]
         t, w = self.hue()
@@ -375,7 +377,7 @@ def put_on_brows(who: str, shot: Shot) -> None:
     home = C.WEB / "lab/eyes" / who
     about = json.loads((home / "lashes.json").read_text())
     im = (np.asarray(Image.open(home / "brows.png").convert("RGB")) / 255.0).astype(np.float32)
-    was, zone = about["stain"], np.maximum(*zones())
+    was, zone = about["stain"], np.maximum(*zones(who))
     y, x = np.nonzero(zone > 0)
     n = len(zone)
     ends = [np.array([x.min(), y.min()]) / n, np.array([x.max() + 1, y.max() + 1]) / n]
@@ -395,7 +397,7 @@ def put_on_brows(who: str, shot: Shot) -> None:
     there = [((a - was[k]) / was[k + 2] * im.shape[1 - k] - 0.5).astype(np.float32) for k, a in enumerate((u, v))]
     left = np.log(np.maximum(cv2.remap(im, *there, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(about.get("stain_top", 1.0) ** -0.5,) * 3), 0.05)) * np.float32(about.get("stain_depth", [2, 2, 2])) + np.log(about.get("stain_top", 1.0))
     place = np.dstack([u, v]).astype(np.float32)
-    brow, lid = (C.read(z, place) for z in zones())
+    brow, lid = (C.read(z, place) for z in zones(who))
     left *= ((brow + lid > 0) | lined)[..., None]
     (a, hers), (b, round_) = shot.brow(), shot.lid()
     want, sure = laid_down(shot.at, a * hers[..., None] + b * round_[..., None], hers + round_, tuple(box), size)  # the two zones are shares of one whole

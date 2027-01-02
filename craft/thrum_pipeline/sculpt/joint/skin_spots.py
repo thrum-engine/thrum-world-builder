@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import brow_skin
 from . import close_ups as C
 from .skin import Table
 from .skin_meter import PRIOR, ends
@@ -36,7 +37,6 @@ MOST = 0.5  # natural log of blue or green against red: what differs more than t
 BROWN, SURE = 0.035, 0.03  # natural log of blue against red: from so much on a place is a spot, and after so much more surely
 TURNED = 0.30, 0.55  # cosine of the angle between skin and camera: below the first the picture says nothing, above the second all of it counts
 SOFT = 0.45  # mm: over so much a spot's darkness is read, which leaves the pores in it out
-LEAVE = ("brows", "lips")
 LAYOUT = 916.0  # mm of a face to one width of the layout, which all people share
 BESIDE = 4.5  # mm round where a face has its brows: a brow in a picture is never quite where ours is, and its edge was laid down as spots
 BEFORE = 1.5  # mm beside an edge where one piece of skin stands before another
@@ -216,8 +216,7 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
     faces /= np.maximum(np.linalg.norm(faces, axis=-1, keepdims=True), 1e-6)
     label, out = C.areas_on(1024), []
     head = b.paint((np.asarray(b.skin.groups["head"]) > 0.5).astype(np.float64), 1024)[..., 0] > 0.5
-    brows = cv2.dilate((label == C.AREAS.index("brows") + 1).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(BESIDE * len(label) / LAYOUT) + 1,) * 2)) > 0
-    leave = (np.isin(label, [C.AREAS.index(a) + 1 for a in LEAVE]) | brows | (label == 0) & ~head).astype(np.float32)
+    leave = ((label == C.AREAS.index("lips") + 1) | brow_skin.on(who, 1024, BESIDE) | (label == 0) & ~head).astype(np.float32)
     eyes = (label == C.AREAS.index("eyes") + 1).astype(np.float32)
     window = C.Maps(skin or who).window
     fade = faded(window)

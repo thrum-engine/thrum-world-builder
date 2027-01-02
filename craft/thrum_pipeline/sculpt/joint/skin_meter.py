@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import brow_skin
 from . import close_ups as C
 from .settle_face import known
 from .skin import Table
@@ -273,7 +274,7 @@ def measured(who: str, book: dict, names: list[str], skin: str | None = None, na
     n = b.paint(b.n, 1024).astype(np.float32)
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
     label = C.areas_on(1024)
-    leave = cv2.dilate(np.isin(label, [C.AREAS.index(a) + 1 for a in ("eyes", "brows")]).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32)
+    leave = np.maximum(cv2.dilate((label == C.AREAS.index("eyes") + 1).astype(np.uint8), np.ones((3, 3), np.uint8)), brow_skin.on(who, 1024, brow_skin.UNDER)).astype(np.float32)
     head = b.paint((np.asarray(b.skin.groups["head"]) > 0.5).astype(np.float64), 1024)[..., 0] > 0.5
     leave[(label == 0) & ~head] = 1  # below the neck there are shoulder straps
     fade = ends()

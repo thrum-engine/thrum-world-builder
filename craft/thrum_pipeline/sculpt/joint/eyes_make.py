@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 import torch
 
+from . import brow_skin
 from .brow_hairs import make_brows
 from .eyelids import IRIS, LIMBUS, ROOT, Portrait, build as build_lids, faults, read_body
 from .form import shown
@@ -146,10 +147,12 @@ def hairs(name: str, lens, eyes, close: Path, log=print) -> None:
     head = Head(ROOT / f"web/public/actors/{name}/character.glb")
     lash, places, seen = make_lashes(name, lens, eyes, head, close, log=log)
     brow, brows, (stain, box) = make_brows(Smaller(lens, 13.3), eyes, head, log=log)
+    brows["lie"] = brow_skin.outlines(stain, box)
     size = strands(name, [brow, lash])
     cv2.imwrite(str(HOME / name / "brows.png"), np.rint(255 * np.sqrt(np.clip(stain, 0, 1))).astype(np.uint8)[..., ::-1])
     (HOME / name / "lashes.json").write_text(json.dumps({"version": LASHES, "count": len(places), "places": places, "measured": seen, "brows": brows, "stain": [round(v, 6) for v in box], "picture": hashlib.sha256((HOME / name / "brows.png").read_bytes()).hexdigest()[:12]} | ({"stain_depth": [2.0, 2.0, 2.0]} if brows.get("own_strokes") else {}), separators=(",", ":")))
     log(f"[eyes] {len(lash)} lashes and {len(brow)} hairs of the brows, {size / 1024:.0f} kB")
+    brow_skin.cleaned(name, log)
 
 
 def make(name: str, pictures: Path | None = None, photos: bool = False, log=print) -> list[str]:

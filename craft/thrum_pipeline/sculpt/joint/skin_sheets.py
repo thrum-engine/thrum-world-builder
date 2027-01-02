@@ -967,6 +967,16 @@ def _nostrils(body, x: np.ndarray, sky: np.ndarray) -> tuple[np.ndarray, np.ndar
     return pits, inward
 
 
+RELIEF = 12.0  # mm from crest to crest: what is broader is the sculpt's
+
+
+def level(d: np.ndarray, on: np.ndarray, far: float) -> np.ndarray:
+    """Slopes without what they have in common over `far` pixels and more, asking only where `on` is. The two normals that are compared always differ by some tilt. Summed up, a tilt of three degrees made a groove of
+    0.06 mm wherever the layout changes its scale: two down the forehead and one beside each temple, on everybody in the same places."""
+    soft = lambda a: cv2.GaussianBlur(a, (0, 0), far).reshape(on.shape + (-1,))
+    return ((d - soft(d * on[..., None]) / np.maximum(soft(on), 1e-3)) * on[..., None]).astype(np.float32)
+
+
 def relief(lay: Lay, seen: Seen, W: np.ndarray, x: np.ndarray, weights: Path, texel: float, strength: float, log=print) -> tuple[np.ndarray, np.ndarray]:
     """Pores and fine lines as a height in mm, read by a network that has learned from a scanned face what relief looks like and what is only colour (skin_reader.py).
 
@@ -995,7 +1005,8 @@ def relief(lay: Lay, seen: Seen, W: np.ndarray, x: np.ndarray, weights: Path, te
         d = read(weights, rgb[box], cv2.resize(plain, rgb.shape[1::-1], interpolation=cv2.INTER_LINEAR)[box], mm)
         d = np.nan_to_num(d.astype(np.float32), copy=False)
         r = 0.42 * np.sqrt(max((texel / mm) ** 2 - 1, 0))
-        d *= 1 - (seen.hair.of(v, rgb, mm)[box].astype(np.float32) / 255)[..., None]
+        on = cv2.resize(_mask(seen.masks / f"{s.key}_mask.png").astype(np.float32), rgb.shape[1::-1])[box] * (1 - seen.hair.of(v, rgb, mm)[box].astype(np.float32) / 255)
+        d = level(d, on, RELIEF / 5.3 / mm)
         d = cv2.GaussianBlur(d, (0, 0), r) if r > 0.3 else d
         got = _at(d, q - np.float32([box[1].start, box[0].start]), cv2.INTER_CUBIC)
         R = lay.B[i] @ seen.turn[v].reshape(len(x), 9)
@@ -1010,7 +1021,7 @@ def relief(lay: Lay, seen: Seen, W: np.ndarray, x: np.ndarray, weights: Path, te
     G *= np.clip(cv2.GaussianBlur(cv2.erode(sure, np.ones((9, 9), np.uint8)), (0, 0), 3) * 1.5 - 0.5, 0, 1)[..., None]
     ku, kv = np.meshgrid(2 * np.pi * np.fft.rfftfreq(size), 2 * np.pi * np.fft.fftfreq(size))
     gu, gv = np.fft.rfft2(G[..., 0]), np.fft.rfft2(G[..., 1])
-    H = -1j * (np.sin(ku) * gu + np.sin(kv) * gv) / (np.sin(ku) ** 2 + np.sin(kv) ** 2 + (2 * np.pi * texel / 12.0) ** 2)
+    H = -1j * (np.sin(ku) * gu + np.sin(kv) * gv) / (np.sin(ku) ** 2 + np.sin(kv) ** 2 + (2 * np.pi * texel / RELIEF) ** 2)
     H *= (np.abs(ku) < 3.0) & (np.abs(kv) < 3.0)
     h = np.fft.irfft2(H, s=(size, size)).astype(np.float32) * strength
     on = sure > 0.9
