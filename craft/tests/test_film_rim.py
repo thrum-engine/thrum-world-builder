@@ -65,7 +65,9 @@ class WetEdge(unittest.TestCase):
         projection = (points, np.full(n, 2.), np.zeros((n, 3)), np.zeros((n, 3)))
         observed = np.tile(BASE, (aperture.COUNT+1, 1))
         profiles = np.full(aperture.COUNT, 10.), np.zeros(aperture.COUNT)
-        labels = dict(parts_box=np.zeros((n, 3)), parts=np.zeros((n, 2, 2)))
+        # No additional enamel edge in this recording. Keep a real camera
+        # footprint so the independent edge reader sees an empty strip.
+        labels = dict(parts_box=np.tile([0., 0., 41.], (n, 1)), parts=np.zeros((n, 41, 41), dtype="u1"))
         def strips(*args, **kw):
             kw["strips"].extend([colour()]*5+[colour(white=.5)]*3)
             for i in range(n):
