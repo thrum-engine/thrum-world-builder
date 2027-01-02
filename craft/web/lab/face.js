@@ -252,7 +252,7 @@ void main(){
 }`)
     // The normal comes from the surface as it ends up, jaw included, and the jaw bone's own turn is then taken out of it. Bone blending alone gets it
     // wrong wherever the jaw's hold on the skin fades, which shows as a glassy line along the chin.
-    this.turner=pass({where:u.where,rest:u.rest,ring:{value:this.ringMap},moved:{value:this.move.texture},jawTurn:u.jawTurn,jawMove:u.jawMove,...M?{relief:u.relief,shadeNow:u.shadeNow}:{}},`uniform isampler2D where;uniform usampler2D ring;uniform sampler2D rest,moved;uniform mat3 jawTurn;uniform vec3 jawMove;
+    this.turner=pass({folds:{value:null},sampleFold:{value:0},where:u.where,rest:u.rest,ring:{value:this.ringMap},moved:{value:this.move.texture},jawTurn:u.jawTurn,jawMove:u.jawMove,...M?{relief:u.relief,shadeNow:u.shadeNow}:{}},`uniform isampler2D where;uniform usampler2D ring;uniform sampler2D rest,moved,folds;uniform float sampleFold;uniform mat3 jawTurn;uniform vec3 jawMove;
 ${M?`uniform isampler2DArray relief;uniform vec3 shadeNow[${M}];`:''}
 mat3 hold(float w){return mat3(1.-w)+w*jawTurn;}
 void main(){
@@ -269,7 +269,10 @@ void main(){
     float low=float(texelFetch(relief,ivec3(here,0),0).w&255)/255.,left=smoothstep(-.005,.005,texelFetch(rest,here,0).x);vec3 by=vec3(left*(1.-low),(1.-left)*(1.-low),low);
     for(int k=0;k<${M};k++){float g=dot(by,shadeNow[k]);if(g>.002)less+=g*float(texelFetch(relief,ivec3(here,k),0).w>>8);}
   }`:''}
-  result=vec4(m-n/l,-less/127.); // how the normal changes, and the logarithm of the light
+  float loss=less/127.;
+  // Photograph and film can see the same crease. Count it once.
+  if(sampleFold>.5)loss=max(loss,texelFetch(folds,here,0).r);
+  result=vec4(m-n/l,-loss); // how the normal changes, and the logarithm of the light
 }`)
     this.scene=new T.Scene()
     this.quad=new T.Mesh(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(9),3)),this.adder)
@@ -451,7 +454,7 @@ void main(){
   // earlier on, the skin's own scattering would redden it a second time.
   shown=s=>{
     this.edit(s)
-    if(!this.own.shade)return
+    // A recorded fold can supply the loss even without a still expression atlas.
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\ncentroid varying float vFaceShade;').replace('#include <morphtarget_vertex>','#include <morphtarget_vertex>\nvFaceShade=faceShadeAt(gl_VertexID);')
     const at='#include <aomap_fragment>',f=s.fragmentShader.replace('#include <common>','#include <common>\ncentroid varying float vFaceShade;uniform float faceDeep;')
     s.fragmentShader=f.includes(at)?f.replace(at,at+'\n{float kept=exp(faceDeep*vFaceShade);reflectedLight.indirectDiffuse*=kept;reflectedLight.directDiffuse*=kept;reflectedLight.directSpecular*=kept;reflectedLight.indirectSpecular*=kept;}'):f.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=exp(faceDeep*vFaceShade*vec3(.90,1.02,1.04));')

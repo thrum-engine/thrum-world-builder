@@ -102,3 +102,31 @@ test('only the measured seal changes the optical depth on a recorded exposure',(
   data.tissue_contact_0=new Float32Array([1,1])
   assert.throws(()=>target(data),/Invalid recorded/)
 })
+
+test('filmed crease depth follows the same pair, tissue coverage and voice as the pose',()=>{
+  const data=pack(),d=out()
+  data.tissue_shade_0=new Uint8Array([128,48])
+  const lips=target(data)
+  assert.equal(lips.recordings.hasShade,true)
+  lips.fold=new Uint8Array(10)
+  lips.foldMap={needsUpdate:false}
+  follow(lips,observation(rows(),.25,.5,d,'first'))
+  assert.equal(lips.shaded,true)
+  assert.equal(lips.fold[2],43)
+  assert.equal(lips.fold[1],0)
+  assert.equal(lips.foldMap.needsUpdate,true)
+  follow(lips,observation(rows(),.9,1,d,'other'))
+  assert.equal(lips.shaded,false)
+  follow(lips,observation(rows(),.5,1,d,'first'))
+  follow(lips,null)
+  assert.equal(lips.shaded,false)
+})
+
+test('incomplete or incorrectly encoded crease data fails at load time',()=>{
+  assert.equal(target().recordings.hasShade,false)
+  for(const a of [new Uint8Array(1),new Uint16Array(2)]){
+    const data=pack()
+    data.tissue_shade_0=a
+    assert.throws(()=>target(data),/recorded lip/)
+  }
+})

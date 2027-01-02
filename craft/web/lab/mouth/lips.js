@@ -31,6 +31,10 @@ export class Lips{
     this.recordings=recordings(data,WIDE*high,N)
     this.tissue=new Float32Array(4*WIDE*high)
     this.tissueMap=picture(this.tissue,WIDE,high,T.RGBAFormat,T.FloatType)
+    if(this.recordings?.hasShade){
+      this.fold=new Uint8Array(WIDE*high)
+      this.foldMap=picture(this.fold,WIDE,high,T.RedFormat,T.UnsignedByteType)
+    }
     this.follow=new Float32Array(4*WIDE*high);this.shift=new Float32Array(4*WIDE*high)
     for(let i=0;i<this.follow.length;i+=4)this.follow[i+3]=-1 // not ours. -.05 is ours but free of the teeth
     data.vertex.forEach((v,i)=>{for(let k=0;k<4;k++){this.follow[4*v+k]=data.follow[4*i+k];this.shift[4*v+k]=data.shift[4*i+k]}})
@@ -422,10 +426,15 @@ void main(){
     renderer.shadowMap.autoUpdate=false
     this.pressure.draw(this)
     const moved=face.turner.uniforms.moved,was=moved.value
+    const light=face.turner.uniforms.folds
+    if(this.shaded)light.value=this.foldMap
+    face.turner.uniforms.sampleFold.value=+!!this.shaded
     moved.value=this.target.texture
     face.quad.material=face.turner
     renderer.setRenderTarget(face.turn);renderer.render(face.scene,face.camera)
     moved.value=was
+    face.turner.uniforms.sampleFold.value=0
+    light.value=null
     renderer.setRenderTarget(old)
     renderer.shadowMap.autoUpdate=shadows
   }
@@ -473,5 +482,5 @@ void main(){
     return p
   }
 
-  dispose(){this.pressure.dispose();for(const t of [this.tissueMap,this.followMap,this.shiftMap,this.inkMap,this.carryMap,this.calmMap,this.twinMap,this.reachMap,this.brimMap,this.target,this.material,this.quad.geometry])t.dispose()}
+  dispose(){this.foldMap?.dispose();this.pressure.dispose();for(const t of [this.tissueMap,this.followMap,this.shiftMap,this.inkMap,this.carryMap,this.calmMap,this.twinMap,this.reachMap,this.brimMap,this.target,this.material,this.quad.geometry])t.dispose()}
 }

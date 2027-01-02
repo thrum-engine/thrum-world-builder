@@ -25,9 +25,11 @@ export function recordings(data,capacity,points){
     const contact=data['tissue_contact_'+slot]
     if(contact!==undefined)requireField(contact instanceof Float32Array&&contact.length===2*points*frames&&
       contact.every(v=>Number.isFinite(v)&&v>=0&&v<=2))
-    takes.set(key,{frames,pose,rim,contact,scale:packed?1e-6:.001})
+    const shade=data['tissue_shade_'+slot]
+    if(shade!==undefined)requireField(shade instanceof Uint8Array&&shade.length===n*frames)
+    takes.set(key,{frames,pose,rim,contact,shade,scale:packed?1e-6:.001})
   }
-  return {vertex,mix,takes,contact:new Float32Array(2*points),rim:new Float32Array(6*points)}
+  return {vertex,mix,takes,hasShade:[...takes.values()].some(t=>t.shade),contact:new Float32Array(2*points),rim:new Float32Array(6*points)}
 }
 
 export function follow(lips,d){
@@ -35,6 +37,7 @@ export function follow(lips,d){
   const take=table&&at&&table.takes.get(at.source)
   if(!take||!(d[0]>0)){
     lips.recordedContact=null
+    lips.shaded=false
     if(lips.recordedRim){
       lips.tissue.fill(0)
       lips.recordedRim=null
@@ -55,6 +58,15 @@ export function follow(lips,d){
       field[o+k]=scale*(a+u*(b-a))
     }
     field[o+3]=mix[n]*d[0]
+  }
+  lips.shaded=!!take.shade
+  if(take.shade){
+    const values=take.shade,w=lips.fold
+    for(let n=0,v=vertex.length,x=i*v,y=j*v;n<v;n++){
+      const a=values[x++],b=values[y++]
+      w[vertex[n]]=Math.round(d[0]*mix[n]*(a+u*(b-a)))
+    }
+    lips.foldMap.needsUpdate=true
   }
   for(let n=0,x=i*rim.length,y=j*rim.length;n<rim.length;n++){
     const a=take.rim[x++],b=take.rim[y++]
