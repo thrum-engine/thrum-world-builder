@@ -184,7 +184,7 @@ def enamel(img: np.ndarray, tooth: np.ndarray, other: np.ndarray, r: int) -> np.
     return 1 / (1 + np.exp(-np.clip(((G - mu) / sd) @ beta, -30, 30))).reshape(c.shape[:2])
 
 
-def edges(teeth: Teeth, s: Picture, p: np.ndarray, reach: float, step: int = 5, within: int = 7, keep_all: bool = False) -> dict | None:
+def edges(teeth: Teeth, s: Picture, p: np.ndarray, reach: float, step: int = 5, within: int = 7, keep_all: bool = False, *, margin=None) -> dict | None:
     """Where the picture has the outlines of the crowns, against where the present ones put them: for places along each outline the face there, the
     direction outward and the way to the edge, in pixels. A step from enamel to gum or to the dark, or the dark line between two teeth."""
     q = s.placed(p, teeth.lower)
@@ -234,6 +234,12 @@ def edges(teeth: Teeth, s: Picture, p: np.ndarray, reach: float, step: int = 5, 
         hidden = (beyond > 0) & (deep[ids[ys, xs]] - deep[np.where(beyond > 0, other, -1)] > 0.5)  # the line is the neighbour's edge, who stands in front
         S = at[:, None] + T[None, :, None] * n[:, None]
         pe, pg = (map_coordinates(a, [S[..., 1], S[..., 0]], order=1, mode="nearest") for a in (e, grey))
+        if margin is not None:
+            # At the neck, both sides of the comparison are inside the
+            # mouth. A classifier trained on the outer lips mistakes the
+            # shadow at a tooth contact for the end of the crown.
+            gum = beyond == 0
+            pe[gum] = map_coordinates(margin[0], [S[gum, :, 1], S[gum, :, 0]], order=1, mode="nearest")
         c = np.cumsum(np.pad(pe, ((0, 0), (1, 0))), 1)
         j = np.arange(win, len(T) - win)
         a_in, a_out = (c[:, j + 1] - c[:, j + 1 - win]) / win, (c[:, j + 1 + win] - c[:, j + 1]) / win
@@ -262,6 +268,9 @@ def edges(teeth: Teeth, s: Picture, p: np.ndarray, reach: float, step: int = 5, 
     if not out["face"]:
         return None
     out = {k: np.concatenate(v) for k, v in out.items()}
+    if margin is not None:
+        from .mouth_margin import anchors
+        out["anchors"] = anchors(teeth, uv, lab, s.clear, mm, *margin)
     return out | {"mm": mm, "labels": lab, "enamel": e, "points": q}
 
 
@@ -341,12 +350,13 @@ class Fit:
 
     LOOSE = np.r_[[1.2, 1.2, 1.2, 5.0, 5.0, 3.5], SPREAD[6:]]  # how far a crown may stray from where `mouth_fit` has it
 
-    def _look(self, p: np.ndarray, reach: float, within: int) -> list:
+    def _look(self, p: np.ndarray, reach: float, within: int, refine=None) -> list:
         # Camera workers read a single immutable fit. Forking after OpenCV
         # and the face tracker have started native threads can strand a job
         # in Pool.map on macOS. Keep each fit local and preserve camera order.
         def observe(picture):
-            f = edges(self.teeth, picture, p, reach, within=within)
+            extra = {} if refine is None else {"margin": refine.margins.get(picture.name)}
+            f = edges(self.teeth, picture, p, reach, within=within, **extra)
             return f and {k: v for k, v in f.items() if k not in ("labels", "enamel")}
 
         n = min(int(os.environ.get("THRUM_CORES", "2")), len(self.pictures))
@@ -355,7 +365,7 @@ class Fit:
         with ThreadPoolExecutor(n) as pool:
             return list(pool.map(observe, self.pictures))
 
-    def round_(self, reach: float, sd: float = 0.12, within: int = 7, cameras: bool = True, alike: float = 1.0, damp: float = 1.0, hold: bool = False, bite: bool = False, stability: float = 0.) -> float:
+    def round_(self, reach: float, sd: float = 0.12, within: int = 7, cameras: bool = True, alike: float = 1.0, damp: float = 1.0, hold: bool = False, bite: bool = False, stability: float = 0., refine=None) -> float:
         """One step. reach: how far from the present outline to look, in millimetres. within: up to which tooth, counted from the middle. hold: only cameras and jaws move. bite: teeth together must not pass through each other."""
         T, V = self.teeth, self.V
         p = T.points(V)
@@ -381,14 +391,25 @@ class Fit:
                     g[b + j] += w * r
         if not hold:
             self._touch(p, J, H, g)
-        if self.filmed_edges is not None and not hold:
+        if refine is not None:
+            refine.contours.add(p, J, self.filmed_edges, H, g)
+        elif self.filmed_edges is not None and not hold:
             self.filmed_edges.add(T, p, J, H, g)
         deep = self._bite(p, J, H, g) if bite else 0.0
         miss, told = [], []
-        for i, (s, f) in enumerate(zip(self.pictures, self._look(p, reach, within))):
+        for i, (s, f) in enumerate(zip(self.pictures, self._look(p, reach, within, refine))):
             if f is None:
                 continue
             q, Q = f["points"], T.quads[f["face"]]
+            regular = len(Q)
+            if f.get("anchors"):
+                numbers, points, directions, offsets, power = map(np.stack, zip(*f["anchors"]))
+                # A margin sample is a vertex, rather than a face average.
+                # Apply the same lens, jaw and crown derivatives to both.
+                Q = np.vstack([Q, np.repeat(points[:, None], 4, axis=1)])
+                f["n"] = np.vstack([f["n"], directions])
+                for name, more in (("off", offsets), ("number", numbers), ("w", power)):
+                    f[name] = np.r_[f[name], more]
             X = q[Q].mean(1)
             R, t, fl = s.camera()
             low = T.lower[Q[:, 0]]
@@ -405,6 +426,12 @@ class Fit:
             w = np.sqrt(f["w"] * s.weight) / sdp / (1 + (f["off"] / (2.5 * sdp)) ** 2)
             # points of one outline are not independent witnesses
             w = w * np.sqrt(np.minimum(1, 28.0 / np.bincount(f["number"], minlength=50)[f["number"]]))
+            if f.get("anchors"):
+                # The combined transition has independent support on
+                # several columns and a larger capture range than a rim.
+                w[regular:] = np.sqrt(f["w"][regular:]*s.weight) / (
+                    f["mm"]*.165 * np.hypot(1., f["off"][regular:]/(f["mm"]*1.1))
+                )
             rad = np.radians(1.0)
             rel = Y - t
             C = np.zeros((len(X), 7))
@@ -442,7 +469,9 @@ class Fit:
             # next projection. Dampen in local curvature units: translations,
             # angles and tooth shape parameters use very different scales.
             H[np.diag_indices_from(H)] *= 1. + stability
-        if hold:
+        if refine is not None:
+            dz = refine.step(H, g, p, J) * damp
+        elif hold:
             # Even with a zero projection derivative the shape and symmetry
             # priors pull the cast towards its default. Fit only the camera
             # and jaw columns when registering an independent picture.
@@ -712,6 +741,12 @@ def solve(teeth: Teeth, seen: list[Picture], V: np.ndarray, log=print, *, filmed
             # Approach the pixel scale before reducing the trust region.
             stability = .002 if reach > .5 else .003 * 2**max(0, iteration-3)
             all_.round_(reach, bite=True, stability=stability)
+    if filmed_edges is not None:
+        from .mouth_incisal import refinement
+        refine = refinement(teeth, teeth.points(all_.V), seen, filmed_edges)
+        if refine is not None:
+            for iteration in range(10):
+                all_.round_(.50, bite=True, stability=.004*2**max(0, iteration-3), refine=refine)
     return all_
 
 
