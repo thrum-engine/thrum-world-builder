@@ -9,6 +9,7 @@ stands, which way it faces and where the cloth is, and from her picture, which s
   shaved   "head" and "profile": the two portraits without hair, drawn from them first (shave.py)
   figure   the body model fitted to it (figure.py)
   frame    "female", "male" or anything else: the words follow it, and what is painted on the clay
+  hold     true where the sheet with the hair shall keep the two portraits as they are (hold.py)
   body ..  {"<order name>": {"picture": path, "order": path}} for every accepted sheet this one needs
 
 A draft shows cheaply that layout and words work. The full size is drawn anew, in one go, with its own seed: another size is another picture in any case.
@@ -85,6 +86,7 @@ class Sheet:
     checks: dict = field(default_factory=dict)
     drawn: dict = field(default_factory=dict)  # the size of every picture, where they are not all of the one in `sizes`
     share: float = 1.0  # of the time that a picture of this size usually takes
+    holds: bool = False  # the portraits of the casting sheet stand in their two places and are not drawn again, see hold.py
 
 
 ROUND = (("front", "front", 0), ("front_left", "front and her left", 45), ("left", "her left", 90), ("back_left", "back and her left", 135),
@@ -100,7 +102,7 @@ RIGHT = {"hair": (5, 5), "hands_feet": (7, 7)}  # hands and feet: 3 of 7 while t
 
 def tries(sheet: str) -> tuple[int, str]:
     """How many pictures of a sheet may be drawn before somebody has to look, and why."""
-    if sheet not in RIGHT:
+    if sheet not in RIGHT or getattr(SHEETS.get(sheet), "holds", False):  # what holds the portraits is drawn in another way than what was counted
         return 1, "How often this sheet comes out right was never measured, so it is not drawn again by itself."
     right, of = RIGHT[sheet]
     said = f"{right} of {of} came out right when it was measured"
@@ -285,6 +287,20 @@ def hair_fields(c: C.Clay, long: float) -> list[Field]:
 HAIR = ("<Picture 1> is a sheet of clay heads that shows the places, the directions and the light, with flat brown shapes for the place of the hair. <Picture 2> is a photograph of <Subject 1>.\n"
         "The target image is the same sheet with studio photographs of <Subject 1> in place of the clay heads, all taken at the same moment, in a plain grey T-shirt, in the light of <Picture 1>, with the hair of <Picture 2>. "
         "In the first row, from left to right, she is seen {row1}; in the second row {row2}; in the third row {row3}. Plain white background.")
+# Said as well where the two portraits are held in the sheet. The layout still shows clay in their places, because photographs in it would be copied as a layout.
+HELD = ("Two of the nine photographs are there already: the first in the first row is <Picture 2>, the {nth} row is <Picture 3>. "
+        "The other seven show <Subject 1> at that same moment, in the same light and with the same hair, from the other sides. ")
+
+
+def hold_portraits(c: C.Clay, fields: list[Field], face: np.ndarray, inputs: dict, size: str, folder: Path) -> tuple[dict | None, str]:
+    """The two portraits laid into the empty sheet, for the order, or why that cannot be done. `face`: the points of the clay's face, in millimetres from the middle of its head."""
+    from . import hold
+    (w, h), wide = SHEETS["hair"].sizes[size], 1792
+    clay = layout(c, [f for f in fields if f.id in ("hair_front", "hair_left", "hair_right")], wide, 2048, lambda got, f, at: hair.shirt(got, c, f.yaw, f.pitch, f.mm_per_px, at))
+    try:
+        return hold.lay(inputs, 1000 * float(np.ptp(c.v[:, 1])), [f.times(w / wide) for f in fields], face, clay, (w, h), folder), ""
+    except hold.Unread as why:
+        return None, f"The two portraits are drawn anew with the rest of the sheet: {why}."
 
 
 def hair_from_behind(back: str | Path, out: Path) -> Path:
@@ -312,24 +328,30 @@ def hair_orders(size: str, seed: int, inputs: dict, folder: Path) -> list[Order]
     mid = hair.middle(c)
     front = C.view(c, 0, 0, 640, 640, .55, mid)["rgb"]
     from . import checks as K, light
-    h = hair.shape(c, rgb, parts, face, K.face(front)["points"], .55, 320)  # made longer after the photograph from behind, the clay came back as flat clay (seed 510101)
+    clay_face = K.face(front)["points"]
+    h = hair.shape(c, rgb, parts, face, clay_face, .55, 320)  # made longer after the photograph from behind, the clay came back as flat clay (seed 510101)
     F = hair_fields(c, h.long)
 
     def over(got, f, at):
         hair.shirt(got, c, f.yaw, f.pitch, f.mm_per_px, at)
         hair.paint(got, h, f.yaw, f.pitch, f.mm_per_px, at)
     clay = {**keep(layout(c, F, 1792, 2048, over), folder, "hair"), "figure": inputs.get("figure"), "frame": inputs.get("frame")}
+    held, why = hold_portraits(c, F, (clay_face - 320) * .55, inputs, size, folder) if inputs.get("hold") else (None, "")
+    settings = {**LCM, "clay": clay, **({"held": held} if held else {}), **({"not_held": why} if why else {})}
     y, x = np.nonzero(parts == IS["hair"])
     m = .06 * np.ptp(y)
     box = [max(0, x.min() - m), max(0, y.min() - m), min(rgb.shape[1], x.max() + m), min(rgb.shape[0], y.max() + m)]
     if inputs.get("cast"):  # her portraits show the hair larger, and from two sides
         rows = [", ".join(turned(f.id) for f in F[i:i + 3]) for i in (0, 3, 6)]
         words = HAIR.replace("<Picture 2> is a photograph of <Subject 1>.", "<Picture 2> is a photograph of <Subject 1>, <Picture 3> shows her in profile, <Picture 4> shows her hair from behind.").replace("the hair of <Picture 2>", "the hair of <Picture 2>, <Picture 3> and <Picture 4>")
+        if held:
+            nth = "third in the first" if "hair_left" in held["places"] else "first in the third"
+            words = words.replace("shows her in profile", "shows <Subject 1> in profile").replace("In the first row, from", HELD.format(nth=nth) + "In the first row, from")
         return [Order("hair", "hair", 0, 0, seed, words.format(row1=rows[0], row2=rows[1], row3=rows[2]), [
             {"label": "layout", "path": clay["layout"], "why": "clay heads in her proportions, with one flat shape for the hair, as wide and as long as in her picture"},
             {"label": "her hair", "path": str(folder / "her_head.png"), "why": "her portrait from the casting sheet: her face and her hair"},
             {"label": "her profile", "path": str(folder / "her_profile.png"), "why": "her portrait in profile from the same sheet: how the hair falls behind the ear"},
-            {"label": "her hair from behind", "path": str(hair_from_behind(inputs["cast"]["back"], folder / "her_hair_back.png")), "why": "her hair from behind, cut out of the same sheet: its length, its curl and its colour at the back"}], {**LCM, "clay": clay}, F)]
+            {"label": "her hair from behind", "path": str(hair_from_behind(inputs["cast"]["back"], folder / "her_hair_back.png")), "why": "her hair from behind, cut out of the same sheet: its length, its curl and its colour at the back"}], settings, F)]
     with_hair, master = folder / "her_hair.png", K.load(inputs["master"])
     k = master.shape[0] / rgb.shape[0]
     lit = light.even(master, parts, face * k, alone=True)
@@ -342,7 +364,7 @@ def hair_orders(size: str, seed: int, inputs: dict, folder: Path) -> list[Order]
     rows = [", ".join(turned(f.id) for f in F[i:i + 3]) for i in (0, 3, 6)]
     return [Order("hair", "hair", 0, 0, seed, HAIR.format(row1=rows[0], row2=rows[1], row3=rows[2]), [
         {"label": "layout", "path": clay["layout"], "why": "clay heads in her proportions, with one flat shape for the hair, as wide and as long as in her picture"},
-        {"label": "her hair", "path": str(with_hair), "why": "her head with all her hair, cut out of the locked picture, on white"}], {**LCM, "clay": clay}, F)]
+        {"label": "her hair", "path": str(with_hair), "why": "her head with all her hair, cut out of the locked picture, on white"}], settings, F)]
 
 
 # ---- 3: hands and feet
@@ -428,9 +450,10 @@ SHEETS: dict[str, Sheet] = {
                   [f"body_{i}" for i, _, _ in ROUND] + [f"head_{i}" for i, _, _ in ROUND] + ["head_above", "head_below"], False, {"draft": (1664, 2496), "final": (6400, 9600)},
                   {"bare": ("body",), "direction": True, "person": {"head_front": .50, "head_front_left": .30, "head_front_right": .30}, "bald": True, "skin": True,
                    "lamp": True, "height": True, "build": "body_front", "tone": "body_front"}),
+    # holds: the two portraits stand in the sheet and the other seven are drawn around them (2 January 2027; tried on the made-up card only). With holds=False all nine are drawn, as before.
     "hair": Sheet("hair", "Head with hair", "The hair from eight sides and from above.", ["body"],
                   [f"hair_{i}" for i, _, _ in ROUND] + ["hair_above"], False, {"draft": (1792, 2048), "final": (6272, 7168)},
-                  {"direction": True, "person": {"hair_front": .75, "hair_front_left": .50, "hair_front_right": .50}, "shape": {"hair_front": "head_front"}, "hairy": .15, "skin": True, "lamp": True, "limits": {"place": .75, "mouth": 25.0, "skin": 18.0, "lamp": 9.0, "turned": 16.0}}),  # ten heads from above that were all right read 12 to 14 off; locks lie as they like, and shade the face; the groom is made from the hair alone
+                  {"direction": True, "person": {"hair_front": .75, "hair_front_left": .50, "hair_front_right": .50}, "shape": {"hair_front": "head_front"}, "hairy": .15, "skin": True, "lamp": True, "limits": {"place": .75, "mouth": 25.0, "skin": 18.0, "lamp": 9.0, "turned": 16.0}}, holds=True),  # ten heads from above that were all right read 12 to 14 off; locks lie as they like, and shade the face; the groom is made from the hair alone
     "hands_feet": Sheet("hands_feet", "Hands and feet", "Each hand from four sides and each foot from five.", ["body"],
                         [f"{s}_hand_{i}" for s in ("left", "right") for i, _ in HAND] + [f"{s}_foot_{i}" for s in ("left", "right") for i, _ in FOOT], False, {"draft": (1792, 2240), "final": (6144, 7680)},
                         {"direction": True, "limits": {"direction": .32}}),  # which foot it is can be read less surely than which leg: .35 to 1 where it is right, 0 to .30 where not

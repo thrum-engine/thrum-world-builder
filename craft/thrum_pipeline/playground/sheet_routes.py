@@ -59,14 +59,15 @@ def draw_with_h3(order: dict, say: Callable, stop: Callable = lambda: False, pac
             say("Drawing", pace * (seconds(order["width"], order["height"]) + 20))
 
     w, h, paths = order["width"], order["height"], [Path(r["path"]) for r in order["references"]]
-    gone = [p.name for p in paths if not p.is_file()]
+    held = [Path(order["settings"]["held"][k]) for k in ("picture", "mask")] if order.get("settings", {}).get("held") else []
+    gone = [p.name for p in (*paths, *held) if not p.is_file()]
     if gone:
         raise ProviderError(f"A picture the sheet is drawn from is missing: {', '.join(gone)}.", code="reference_missing", action="retry")
     out = PROVIDERS["minimax_h3"].generate(
         GenerationJobInput(
             prompt=order["prompt"], negative_prompt="", framing="full_body", quality_tier="master", seed=int(order["seed"]), stage="sheets",
             reference_paths=paths,
-            extra_params={"size": [w, h], "graph": lambda names: graph(order, names), "reference_most": 1 << 20, "downscale_mode": "native", "timeout_s": int(300 + 4 * seconds(w, h)), "stop": stop, "again": again},
+            extra_params={"size": [w, h], "graph": lambda names, *kept: graph(order, names, *kept), "held": held, "reference_most": 1 << 20, "downscale_mode": "native", "timeout_s": int(300 + 4 * seconds(w, h)), "stop": stop, "again": again},
             progress_cb=told,
         ),
         provider_configs().get("minimax_h3", {}),

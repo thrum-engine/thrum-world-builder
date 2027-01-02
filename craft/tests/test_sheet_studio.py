@@ -35,6 +35,7 @@ class Sheet:
     fields: tuple = ("a", "b")
     single: bool = False
     sizes: dict = field(default_factory=lambda: {"draft": (64, 64), "final": (128, 128)})
+    holds: bool = False
 
 
 def png(colour, size=(64, 64)) -> bytes:
@@ -56,7 +57,7 @@ class SheetStudioTests(unittest.TestCase):
         self.colours: list[str] = []
         self.drawn: list[dict] = []
         self.map_ok = self.figure_ok = True
-        self.figures, self.slow = 0, False
+        self.figures, self.slow, self.settings = 0, False, {}
         self.often = 6
         engine = SimpleNamespace(SHEETS={"body": Sheet("body", "Body"), "hair": Sheet("hair", "Hair", needs=["body"]), "skin": Sheet("skin", "Skin", needs=["body"], single=True)}, tries=lambda sheet: (self.often, "Measured."))
         self.sheets = Sheets(self.store, engine=engine, draw=self.fake_draw, run=self.fake_run)
@@ -101,12 +102,14 @@ class SheetStudioTests(unittest.TestCase):
             inputs = json.loads((at / "inputs.json").read_text())
             self.given = inputs
             for i, name in enumerate(("one", "two") if self.sheets.engine.SHEETS[sheet].single else ("sheet",)):
-                (at / f"order_{name}.json").write_text(json.dumps({"sheet": sheet, "name": name, "place": i, "width": w, "height": h, "seed": int(seed), "prompt": "words", "settings": {"steps": 6},
+                (at / f"order_{name}.json").write_text(json.dumps({"sheet": sheet, "name": name, "place": i, "width": w, "height": h, "seed": int(seed), "prompt": "words", "settings": {"steps": 6, **self.settings},
                                                                    "references": [{"label": "Her", "path": inputs["master"], "why": "who she is"}], "fields": [{"id": "a", "x": 0, "y": 0, "w": 8, "h": 8}]}))
         elif step == "check":
             r, g, b = Image.open(at / f"{rest[0]}.png").convert("RGB").getpixel((5, 5))
             checks = [{"id": "bare", "title": "Bare skin (no clothing)", "field": "a", "value": 0 if (r or g) else 0.5, "limit": 0.04, "ok": bool(r or g), "meaning": "."}, {"id": "light", "title": "Light", "field": None, "value": r, "limit": 9, "ok": g > 9, "meaning": "."}]
             (at / f"{rest[0]}_check.json").write_text(json.dumps({"ok": all(c["ok"] for c in checks), "checks": checks}))
+        elif step == "put_back":
+            self.laid_back = [*getattr(self, "laid_back", []), (rest[0], (at / f"{rest[0]}.png").is_file(), (at / f"{rest[0]}_check.json").is_file())]
         elif step == "grey_order":
             name, size, seed, how = rest
             self.greys = [*getattr(self, "greys", []), how]
@@ -283,6 +286,28 @@ class SheetStudioTests(unittest.TestCase):
         with mock.patch.dict(real.RIGHT, {"a": (9, 10), "b": (5, 8), "c": (3, 7)}, clear=True):
             self.assertEqual([real.tries(s)[0] for s in "abcd"], [2, 3, 1, 1])
             self.assertIn("3 of 7", real.tries("c")[1])
+        # What was counted while all nine heads were drawn says nothing about a sheet that holds two of them.
+        for holds, often in ((False, 2), (True, 1)):
+            with mock.patch.object(real.SHEETS["hair"], "holds", holds):
+                self.assertEqual(real.tries("hair")[0], often)
+
+    def test_portraits_that_are_held_are_laid_back_in_before_the_check(self) -> None:
+        self.finish("body")
+        self.assertNotIn("hold", self.given)
+        self.assertFalse(hasattr(self, "laid_back"))
+        self.sheets.engine.SHEETS["hair"].holds = True
+        self.settings, self.colours = {"held": {"picture": "own.png", "mask": "mask.png", "soft": "soft.png", "places": {"a": {}}}}, ["bad", "good"]
+        self.wait(self.client.post(f"{self.url}/hair/draw", json={"tries": 2}))
+        self.assertTrue(self.given["hold"])
+        self.assertEqual(self.laid_back, [("sheet", True, False), ("sheet", True, True)], "after every try: the picture is there, its check is not or is the one of the try before")
+
+    def test_it_is_said_why_portraits_are_drawn_anew(self) -> None:
+        said, self.settings = [], {"not_held": "The two portraits are drawn anew: there is no portrait in profile."}
+        with patch("builtins.print") as log:
+            rec = self.sheets.draw(self.store.load(self.id), "body", "draft", say=said.append)
+        self.assertTrue(rec["ok"])
+        self.assertIn(self.settings["not_held"], said)
+        log.assert_called_once_with(f"[playground] {self.id}, sheet “body”: {self.settings['not_held']}", flush=True)
 
     def test_another_try_can_be_taken_and_all_go_once_one_is_accepted(self) -> None:
         self.finish("body")

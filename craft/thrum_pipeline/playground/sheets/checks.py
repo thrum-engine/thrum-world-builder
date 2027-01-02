@@ -34,6 +34,8 @@ LIMITS = {"place": 0.86, "shape": 2.5, "direction": 0.80, "mouth": 15.0, "turned
 # A draft shows whether places, words and references work, no more: drawn at full size the same order is another picture, and a better one. A sheet that then lay 94 % in its place and had 2 of light
 # from one side had 90 % and 5 as a draft. So a draft may miss by more, and what it is refused for is a real fault.
 DRAFT = {"place": 0.78, "lamp": 12.0, "blown": 2.0}
+# What nobody asks of a portrait that is held in a sheet (hold.py): it is the picture the character was chosen by, and no other try would change it.
+OWN = ("person", "shape", "turned", "hairy", "lamp", "blown", "sharp")
 # How strong the finest detail of the skin has to be against detail four times as large, by pixels a millimetre. What a photograph has there; an enlarged picture stays below.
 SHARP = {"body": ((.45, .5), (.89, 1.08), (1.5, 1.3)), "head": ((1.3, .7), (2.6, 1.32), (4.4, 1.35))}
 
@@ -334,9 +336,15 @@ def check(order, picture, inputs: dict) -> Report:
     k = rgb.shape[1] / clay["parts"].shape[1]
     looks = [Look(f, rgb, k, clay, said.get("read", True)) for f in o["fields"]]
     label = {l.id: l.f["label"] for l in looks}
+    held = (o["settings"].get("held") or {}).get("places", ())
+    if held:
+        from . import hold
+        own = load(o["settings"]["held"]["picture"])
     out: list[Check] = []
 
     def say(id_, title, field_, value, limit, ok, meaning):
+        if field_ in held and id_ in OWN:
+            return
         out.append(Check(id_, title, field_, None if value is None else round(float(value), 3), limit, bool(ok), meaning))
 
     if "bare" in said:
@@ -365,7 +373,8 @@ def check(order, picture, inputs: dict) -> Report:
             v = min(v, named) if named < 0.6 else v
             say("covered", "Dressed", l.id, v, lim["covered"], v >= lim["covered"], f"{label[l.id]}: {100 * v:.0f} % of the places the underwear has to cover are covered.")
     for l in looks:
-        v = overlap(l.on, l.want > 0 if l.before is None else solid(l.before, (l.want > 0).sum())[0])
+        before = l.before if l.id not in held else cv2.resize(own[hold.place(l.f)], l.rgb.shape[1::-1], interpolation=cv2.INTER_AREA)  # the portrait itself, whatever hair the clay has
+        v = overlap(l.on, l.want > 0 if before is None else solid(before, (l.want > 0).sum())[0])
         one = len(l.pieces) == 1 or (len(l.pieces) > 1 and l.pieces[1] < .08 * l.pieces[0])
         say("place", "In its place", l.id, v, lim["place"], v >= lim["place"] and one,
             f"{label[l.id]}: {100 * v:.0f} % of the outline lies where the layout has it" + ("." if one else f", and there are {len(l.pieces)} separate figures in the field."))
@@ -416,6 +425,9 @@ def check(order, picture, inputs: dict) -> Report:
         if l.before is not None:
             as_before(o, l, said, lim, say, label[l.id])
     tones(looks, said, lim, {**clay, "said": o["settings"]["clay"]}, say, label)
+    if held:
+        hold.there(o, picture, say)
+        hold.alike(o, looks, say)
     for l in looks:
         big = lambda m: cv2.resize(m.astype(np.uint8), l.native.shape[1::-1], interpolation=cv2.INTER_NEAREST) > 0
         on = big(l.on)

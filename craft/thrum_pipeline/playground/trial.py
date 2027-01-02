@@ -5,7 +5,8 @@
 
 What is real: the pages, the routes, the queue, the order of work, the way a picture is asked for, waited for and fetched, the rules for the machines, and the watchdog, which
 runs here as it does on a rented machine. What is made up: the card (`Card` answers like ComfyUI and paints grey figures), the programs that measure a picture (`Programs`
-write the files the real ones write), the machines (`Machine`, a folder that looks like one) and the person.
+write the files the real ones write), the machines (`Machine`, a folder that looks like one) and the person, whose casting sheet is painted. In the sheet with the hair her two portraits are held:
+they are laid out, sent, kept by the card and laid back in by the real code.
 
 THRUM_OFFLINE stays on, so nothing here can reach RunPod, a rented machine or a paid service. Everything lies in a folder of its own.
 """
@@ -33,11 +34,14 @@ from types import SimpleNamespace
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from . import watchdog
+from . import casting_sheet, watchdog
 from .models import GenerationRecord
 from .sheet_studio import Sheets, seconds
+from .sheets import hold
+from .sheets.sheets import ROUND
 from .storage import PlaygroundStore
 from .telling import tell
 
@@ -52,19 +56,67 @@ STORIES: dict[str, dict[str, Any]] = {
 # ---------- the card ----------
 
 
+GROUND, FACE, HAIR, LIPS, BODY, CLOTH = (238, 238, 236), (188, 176, 168), (92, 82, 76), (150, 112, 106), (170, 166, 162), (150, 153, 158)
+CASTING, PORTRAIT = (1728, 864), 1.1  # pixels: a casting sheet, and a millimetre on its two portraits
+
+
+def figure(d: ImageDraw.ImageDraw, x: float, y: float, w: float, h: float) -> None:
+    cx, r = x + w / 2, min(w, h) * 0.11
+    d.rectangle((cx - 0.4 * r, y + h * 0.05 + 2 * r, cx + 0.4 * r, y + h * 0.05 + 3 * r), fill=BODY)
+    d.ellipse((cx - r, y + h * 0.05, cx + r, y + h * 0.05 + 2.4 * r), fill=BODY)
+    for s in (-1, 1):
+        d.rounded_rectangle((cx + s * r - 0.7 * r, y + h * 0.5, cx + s * r + 0.7 * r, y + h * 0.95), 0.6 * r, fill=BODY)
+    d.rounded_rectangle((cx - 1.7 * r, y + h * 0.05 + 2.6 * r, cx + 1.7 * r, y + h * 0.55), r, fill=(150, 150, 152))
+
+
+def mouth(yaw: float) -> tuple[float, float]:
+    """Where the lips of a painted head lie, in millimetres to the right of and below its middle."""
+    return -92 * math.sin(math.radians(yaw)), 69.0
+
+
+def head(size: tuple[int, int], cx: float, cy: float, k: float, yaw: float, wears: tuple[int, int, int], ground: tuple[int, int, int]) -> Image.Image:
+    """A head with hair down to the shoulders, `k` pixels a millimetre, its middle at cx, cy; turned to the left edge of the picture by `yaw` degrees."""
+    im = Image.new("RGB", size, ground)
+    d, side, ahead = ImageDraw.Draw(im), math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+    at = lambda *mm: [v * k + (cx, cy)[i % 2] for i, v in enumerate(mm)]
+    neck = lambda: d.rectangle(at(-45, 60, 45, 172), fill=FACE)
+    locks = lambda: d.rounded_rectangle(at(-96 + 25 * side, -128, 96 + 25 * side, 190), 80 * k, fill=HAIR)
+    d.rounded_rectangle(at(-110 - 80 * abs(ahead), 150, 110 + 80 * abs(ahead), 600), 50 * k, fill=wears)
+    if ahead < -0.3:  # from behind
+        neck(), locks()
+        return im
+    locks(), neck()
+    d.ellipse(at(-45 * side - 66, -94, -45 * side + 66, 112), fill=FACE)
+    (x, y), half = mouth(yaw), 24 * max(ahead, 0.4)
+    d.ellipse(at(x - half, y - 7, x + half, y + 7), fill=LIPS)
+    return im
+
+
+def casting() -> Image.Image:
+    """A made-up casting sheet: three whole figures, and two portraits with bare shoulders, from the front and from her left."""
+    w, h = CASTING
+    im = Image.new("RGB", CASTING, GROUND)
+    for n in range(3):
+        figure(ImageDraw.Draw(im), 0.2 * w * n, 0, 0.2 * w, h)
+    for y, yaw in ((0.03, 0), (0.53, 90)):
+        im.paste(head((round(420 * PORTRAIT), round(0.45 * h)), 210 * PORTRAIT, 130 * PORTRAIT, PORTRAIT, yaw, BODY, GROUND), (round(0.7 * w), round(y * h)))
+    return im
+
+
+def shrunk(fields: list[dict[str, Any]], k: float) -> list[dict[str, Any]]:
+    return [{**f, **{n: f[n] / k for n in ("x", "y", "w", "h", "cx", "cy") if n in f}, "mm_per_px": f["mm_per_px"] * k} for f in fields]
+
+
 def paint(size: tuple[int, int], fields: list[dict[str, Any]], scale: int = 1) -> Image.Image:
     """Grey figures where the order has its views. Painted small and enlarged, because only the size has to be true."""
-    w, h = (max(1, n // scale) for n in size)
-    im = Image.new("RGB", (w, h), (238, 238, 236))
+    im = Image.new("RGB", tuple(max(1, n // scale) for n in size), GROUND)
     d = ImageDraw.Draw(im)
     for f in fields:
         x, y, fw, fh = (f[k] / scale for k in "xywh")
-        cx, r = x + fw / 2, min(fw, fh) * 0.11
         if f["id"].startswith("body"):
-            d.ellipse((cx - r, y + fh * 0.05, cx + r, y + fh * 0.05 + 2.4 * r), fill=(170, 166, 162))
-            d.rounded_rectangle((cx - 1.7 * r, y + fh * 0.05 + 2.6 * r, cx + 1.7 * r, y + fh * 0.55), r, fill=(150, 150, 152))
-            for s in (-1, 1):
-                d.rounded_rectangle((cx + s * r - 0.7 * r, y + fh * 0.55, cx + s * r + 0.7 * r, y + fh * 0.95), 0.6 * r, fill=(170, 166, 162))
+            figure(d, x, y, fw, fh)
+        elif "yaw" in f:
+            im.paste(head((math.ceil(fw), math.ceil(fh)), f["cx"] / scale - x, f["cy"] / scale - y, 1 / f["mm_per_px"] / scale, 180 if f["pitch"] else f["yaw"], CLOTH, (255, 255, 255)), (round(x), round(y)))
         else:
             d.ellipse((x + fw * 0.2, y + fh * 0.1, x + fw * 0.8, y + fh * 0.85), fill=(172, 168, 164))
         d.text((x + fw * 0.04, y + fh * 0.02), f["id"], fill=(90, 90, 90), font=ImageFont.load_default(max(9, fw * 0.07)))
@@ -102,7 +154,10 @@ class _Answers(BaseHTTPRequestHandler):
         if card.gone:
             return self.connection.close()
         if self.path == "/upload/image":
-            return self.reply({"name": body.split(b'filename="', 1)[1].split(b'"', 1)[0].decode()})
+            part = next(p for p in body.split(b"--" + self.headers["Content-Type"].split("boundary=")[1].encode()) if b'filename="' in p)
+            name = part.split(b'filename="', 1)[1].split(b'"', 1)[0].decode()
+            card.files[name] = part.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
+            return self.reply({"name": name})
         said = json.loads(body or b"{}")
         if self.path == "/prompt":
             return self.reply({"prompt_id": card.ask(said["prompt"])})
@@ -110,15 +165,26 @@ class _Answers(BaseHTTPRequestHandler):
         return self.reply({})
 
 
+def held_by(graph: dict[str, Any]) -> tuple[str, str] | None:
+    """The files of the picture and of the mask that a graph holds, found as ComfyUI would: from the picture it saves back to what the last sampler begins with."""
+    of = lambda node, name: graph[node["inputs"][name][0]]
+    begins = of(of(of(next(n for n in graph.values() if n["class_type"] == "SaveImage"), "images"), "samples"), "latent_image")
+    if begins["class_type"] != "SetLatentNoiseMask":
+        return None
+    own = of(of(begins, "samples"), "pixels")
+    own = of(own, "source") if own["class_type"] == "ImageCompositeMasked" else own
+    return own["inputs"]["image"], of(begins, "mask")["inputs"]["image"]
+
+
 class Card(ThreadingHTTPServer):
-    """Answers like ComfyUI on a rented card. A picture takes the time it takes there, divided by `speed`."""
+    """Answers like ComfyUI on a rented card. A picture takes the time it takes there, divided by `speed`. What a graph holds stays in it, a little softer, as it comes out of the real encoder."""
 
     daemon_threads = True
     gpu = "NVIDIA A40"
 
     def __init__(self, speed: float = 60.0) -> None:
         super().__init__(("127.0.0.1", 0), _Answers)
-        self.speed, self.gone, self.asked, self.views, self.lock = speed, False, [], {}, threading.Lock()
+        self.speed, self.gone, self.asked, self.views, self.files, self.lock = speed, False, [], {}, {}, threading.Lock()
         self.address = f"http://127.0.0.1:{self.server_address[1]}"
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
@@ -128,7 +194,7 @@ class Card(ThreadingHTTPServer):
         seed = next(v for k, v in given if k in ("noise_seed", "seed") and isinstance(v, int))
         with self.lock:
             begins = max([time.time(), *(p["ends"] for p in self.asked if not p["ended"])])
-            self.asked.append({"id": f"p{len(self.asked)}", "size": (width, height), "seed": seed, "begins": begins, "ends": begins + seconds(width, height) / self.speed, "ended": False})
+            self.asked.append({"id": f"p{len(self.asked)}", "size": (width, height), "seed": seed, "begins": begins, "ends": begins + seconds(width, height) / self.speed, "ended": False, "held": held_by(graph)})
             return self.asked[-1]["id"]
 
     def queue(self) -> dict[str, Any]:
@@ -143,7 +209,11 @@ class Card(ThreadingHTTPServer):
 
     def picture(self, id_: str) -> bytes:
         p, out = next(p for p in self.asked if p["id"] == id_), io.BytesIO()
-        paint(p["size"], self.views.get(p["seed"], []), 1 + max(p["size"]) // 2500).save(out, "PNG", compress_level=1)
+        im = paint(p["size"], self.views.get(p["seed"], []), 1 + max(p["size"]) // 2500)
+        if p["held"]:
+            own, drawn = (Image.open(io.BytesIO(self.files[n])) for n in p["held"])
+            im.paste(own.filter(ImageFilter.GaussianBlur(1)), mask=ImageOps.invert(drawn.convert("L")).resize(im.size, Image.NEAREST))
+        im.save(out, "PNG", compress_level=1)
         return out.getvalue()
 
     def end(self, ids: list[str]) -> None:
@@ -185,7 +255,8 @@ class Programs:
 
     def order(self, at: Path, rest: list[str], say: Callable) -> None:
         sheet, size, seed = rest[0], rest[1], int(rest[2])
-        s, her = self.engine.SHEETS[sheet], json.loads((at / "inputs.json").read_text())["master"]
+        inputs = json.loads((at / "inputs.json").read_text())
+        s, her = self.engine.SHEETS[sheet], inputs["master"]
         (w, h), ids = s.sizes[size], list(s.fields)
         pictures = [(id_, [id_]) for id_ in ids] if s.single else [(sheet, ids)]
         for place, (name, views) in enumerate(pictures):
@@ -193,10 +264,31 @@ class Programs:
             down = math.ceil(len(views) / across)
             fields = [{"id": v, "label": v.replace("_", " "), "group": v.split("_")[0], "x": n % across * w // across, "y": n // across * h // down, "w": w // across, "h": h // down, "mm_per_px": 0.5}
                       for n, v in enumerate(views)]
+            if sheet == "hair":  # heads of a known size, so that the portraits can be laid beside them
+                yaw = {id_: yaw for id_, _, yaw in ROUND}
+                for f in fields:
+                    mm = 467 / f["h"]
+                    f.update(yaw=yaw.get(f["id"].removeprefix("hair_"), 0), pitch=45 if f["id"] == "hair_above" else 0, mm_per_px=mm, cx=f["x"] + f["w"] / 2, cy=f["y"] + 148 / mm)
+            settings = {"steps": 6, **({"held": self._held(at, fields, (w, h), inputs["cast"])} if inputs.get("hold") and "cast" in inputs else {})}
             seeds = seed + 1000 * place
             self.card.views.update({seeds + k: fields for k in range(20)})
-            (at / f"order_{name}.json").write_text(json.dumps({"sheet": sheet, "name": name, "place": place, "width": w, "height": h, "seed": seeds, "prompt": "A made-up sheet.", "settings": {"steps": 6},
+            (at / f"order_{name}.json").write_text(json.dumps({"sheet": sheet, "name": name, "place": place, "width": w, "height": h, "seed": seeds, "prompt": "A made-up sheet.", "settings": settings,
                                                                "references": [{"label": "The locked picture", "path": her, "why": "who she is"}], "fields": fields}))
+
+    def _held(self, at: Path, fields: list[dict[str, Any]], size: tuple[int, int], cast: dict[str, str]) -> dict[str, Any]:
+        """The two portraits laid into the sheet by the real code. Only what it reads from real portraits, how large they are and what they show, is known here from their colours."""
+        photos, k = {}, size[0] / 896
+        for name, f in (("head", fields[0]), ("profile", fields[2])):
+            rgb = np.asarray(Image.open(cast[name]).convert("RGB"))
+            parts = sum(((rgb == colour).all(2) * hold.IS[part] for colour, part in ((FACE, "face_neck"), (HAIR, "hair"), (LIPS, "upper_lip"), (BODY, "torso"))), np.zeros(rgb.shape[:2], int)).astype(np.uint8)
+            y, x = np.nonzero(parts == hold.IS["upper_lip"])
+            to = (f[c] + mm / f["mm_per_px"] for c, mm in zip(("cx", "cy"), mouth(f["yaw"])))
+            photos[f["id"]] = hold.Photo(rgb, parts, 1 / PORTRAIT, (x.mean() + 0.5, y.mean() + 0.5), tuple(to), y.mean())
+        clay = np.asarray(paint(tuple(round(n / k) for n in size), shrunk(fields, k)))
+        return hold.write(photos, fields, (clay == CLOTH).all(2), size, at)
+
+    def put_back(self, at: Path, rest: list[str], say: Callable) -> None:
+        hold.put_back(json.loads((at / f"order_{rest[0]}.json").read_text()), at / f"{rest[0]}.png")
 
     def check(self, at: Path, rest: list[str], say: Callable) -> None:
         order, self.say = json.loads((at / f"order_{rest[0]}.json").read_text()), say
@@ -208,7 +300,20 @@ class Programs:
             for id_, title, meaning, good, poor in CHECKS:
                 wrong = bad and (id_ == "turned" and n in (1, 4) or id_ == "lamp" and n == 0)
                 checks.append({"id": id_, "title": title, "field": f["id"], "value": poor if wrong else good, "limit": good, "ok": not wrong, "meaning": f"{f['label']}: {meaning.format(poor if wrong else good)}"})
-        (at / f"{rest[0]}_check.json").write_text(json.dumps({"ok": not bad, "checks": checks}))
+        if order["settings"].get("held"):
+            hold.there(order, at / f"{rest[0]}.png", lambda *c: checks.append(dict(zip(("id", "title", "field", "value", "limit", "ok", "meaning"), c))))
+        (at / f"{rest[0]}_check.json").write_text(json.dumps({"ok": all(c["ok"] for c in checks), "checks": checks}))
+
+    def shave_order(self, at: Path, rest: list[str], say: Callable) -> None:
+        for place, name in enumerate(("head", "profile")):
+            self.card.views[int(rest[0]) + place] = [{"id": name, "x": 0, "y": 0, "w": 512, "h": 512}]
+            (at / f"order_{name}_1.json").write_text(json.dumps({"sheet": "shave", "name": f"{name}_1", "place": place, "width": 512, "height": 512, "seed": int(rest[0]) + place, "prompt": "The same, without hair.",
+                                                                 "settings": {"steps": 6}, "references": [{"label": "The portrait", "path": json.loads((at / "cast.json").read_text())["cast"][name], "why": "whose hair is taken off"}]}))
+
+    def shave(self, at: Path, rest: list[str], say: Callable) -> None:
+        for name in ("head", "profile"):
+            (at / f"{name}.png").write_bytes((at / f"{name}_1.png").read_bytes())
+        (at / "shaved.json").write_text("{}")
 
     def grey_order(self, at: Path, rest: list[str], say: Callable) -> None:
         order = json.loads((at / f"order_{rest[0]}.json").read_text())
@@ -367,7 +472,7 @@ class Trial:
         self.server, self.folder, self.undo = server, Path(folder), []
         story = STORIES[story] if isinstance(story, str) else story
         tiny = lambda wh: tuple(max(512, n // 12 // 64 * 64) for n in wh)
-        sizes = lambda s: {"draft": tiny(s.sizes["draft"]), "final": tuple(n + 64 for n in tiny(s.sizes["final"]))}
+        sizes = lambda s: {"draft": (896, 1024), "final": (960, 1088)} if s.holds else {"draft": tiny(s.sizes["draft"]), "final": tuple(n + 64 for n in tiny(s.sizes["final"]))}  # rims are counted in pixels
         engine = SimpleNamespace(**{k: getattr(sheets, k) for k in dir(sheets) if not k.startswith("__")})
         engine.tries = lambda sheet: (3, "Made up for the trial: drawn again twice at most.")  # so that every kind of second try can be seen
         engine.SHEETS = {k: replace(s, sizes=sizes(s)) for k, s in sheets.SHEETS.items()} if small else sheets.SHEETS
@@ -407,14 +512,14 @@ class Trial:
         self.cast("gen-aaaaaa01", "gen-aaaaaa02", "pair-1")
 
     def cast(self, grey: str, bare: str, pair: str) -> None:
-        """Lock a new casting picture: a made-up figure, once with and once without the grey clothing."""
-        proj = self.store.load(self.person)
+        """Lock a new casting sheet of a made-up person, once with and once without the grey clothing."""
+        proj, picture = self.store.load(self.person), casting()
         for gid, covering in ((grey, "minimal_neutral_cover"), (bare, "unobstructed_anatomy")):
             rel = f"generations/explore/front_{gid}.png"
             at = self.store.resolve_asset_path(proj.id, rel)
             at.parent.mkdir(parents=True, exist_ok=True)
-            paint((832, 1216), [{"id": "body_front", "x": 0, "y": 0, "w": 832, "h": 1216}]).save(at)
-            proj.generations.append(GenerationRecord(gid, proj.id, "explore", "full_body", "front", "minimax_h3", "m", 1, True, 832, 1216, "master", "", "", "", "", covering, None, [], None, rel, "", pair_id=pair))
+            picture.save(at, compress_level=1)
+            proj.generations.append(GenerationRecord(gid, proj.id, "explore", casting_sheet.FRAMING, "front", "minimax_h3", "m", 1, True, *CASTING, "master", "", "", "", "", covering, None, [], None, rel, "", pair_id=pair))
         proj.hero_front_id, proj.candidates, proj.locked_candidate_id = bare, [], None  # the store makes the candidate from the pair
         self.store.save(proj)
 

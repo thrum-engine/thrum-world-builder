@@ -448,11 +448,16 @@ class MiniMaxH3RunPodProvider(ImageProvider):
         scheduler: str = "simple",
         loras: list[dict[str, Any]] | None = None,
         begin: tuple[int, int] | None = None,
+        held: list[str] | tuple[str, str] | None = None,
     ) -> dict[str, Any]:
         """Compile the ComfyUI API JSON graph for MiniMax H3 Image (built-in nodes only).
 
         `begin`: the size of the draft. The first five of the six steps are drawn in it and only the last one at the full size, so that a large picture shows the person, the stance and
-        the light of the draft with the same words and seed. Drawn large from the first step on, the same words and seed give somebody else."""
+        the light of the draft with the same words and seed. Drawn large from the first step on, the same words and seed give somebody else.
+
+        `held`: the uploaded names of a picture of the full size and of a mask, one pixel for every 16 of it: where the mask is black the picture stays. At every step the sampler puts that part back,
+        under as much noise as the rest of the picture still has, so the rest is drawn to fit it. In two passes it is held in both: in the first as small as the draft, in the second anew from the
+        picture itself, or it would only be as sharp as the enlarged draft."""
         grown = bool(begin) and tuple(begin) != (width, height) and sampler_kind != "euler" and scheduler == "simple" and int(steps) == len(H3_SIGMAS) - 1
         lock = h3_model_lock_summary()
         files = lock.get("files", {})
@@ -529,6 +534,14 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             },
         }
         graph["26"] = {"class_type": "VAEDecode", "inputs": {"samples": ["25", 0], "vae": ["3", 0]}}
+        if held:  # the VAE of H3 works in tiles by itself, so a sheet of 45 megapixels needs no other node
+            graph["51"] = {"class_type": "LoadImage", "inputs": {"image": held[0]}}
+            graph["52"] = {"class_type": "LoadImageMask", "inputs": {"image": held[1], "channel": "red"}}
+            if grown:
+                graph["53"] = {"class_type": "ImageScale", "inputs": {"image": ["51", 0], "upscale_method": "lanczos", "width": begin[0], "height": begin[1], "crop": "disabled"}}
+            graph["54"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["53" if grown else "51", 0], "vae": ["3", 0]}}
+            graph["55"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["54", 0], "mask": ["52", 0]}}
+            graph["25"]["inputs"]["latent_image"] = ["55", 0]
         if grown:
             most, last = int(steps) - 1, width / begin[0]
             left = [last * s / (1 + (last - 1) * s) for s in H3_SIGMAS[most:]]  # a larger picture needs more noise for the same share of it to be drawn anew
@@ -543,6 +556,12 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             graph["46"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": ", ".join(f"{s:.4f}" for s in left)}}
             graph["47"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["44", 0], "guider": ["22", 0], "sampler": ["45", 0], "sigmas": ["46", 0], "latent_image": ["43", 0]}}
             graph["26"]["inputs"]["samples"] = ["47", 0]
+            if held:
+                graph["56"] = {"class_type": "InvertMask", "inputs": {"mask": ["52", 0]}}
+                graph["57"] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": ["42", 0], "source": ["51", 0], "x": 0, "y": 0, "resize_source": False, "mask": ["56", 0]}}
+                graph["43"]["inputs"]["pixels"] = ["57", 0]
+                graph["58"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["43", 0], "mask": ["52", 0]}}
+                graph["47"]["inputs"]["latent_image"] = ["58", 0]
         graph["27"] = {
             "class_type": "SaveImage",
             "inputs": {"images": ["26", 0], "filename_prefix": f"thrum_pg_{int(time.time())}"},
@@ -596,6 +615,18 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             # 1. Upload reference / guide images cleanly to ComfyUI's /upload/image.
             # Keep >= 2048 px short edge intact because MiniMaxH3ImageConditioning encodes VAE latents at 2048 short edge.
             uploaded_names: list[str] = []
+
+            def send(data: bytes, tag: str | int) -> str:
+                fname = f"pg_{hashlib.sha256(data).hexdigest()[:12]}_{tag}.png"
+                ur = requests.post(
+                    f"{ep}/upload/image",
+                    files={"image": (fname, data, "image/png")},
+                    data={"overwrite": "true"},
+                    timeout=(60 + len(data) / 250_000, 60),  # the first one also covers the sending: a large sheet on a slow line takes minutes, not the 15 seconds of a connection
+                )
+                ur.raise_for_status()
+                return ur.json().get("name", fname)
+
             if req.reference_paths:
                 _report(f"Uploading {min(len(req.reference_paths), caps.max_references)} reference image(s) to GPU…")
             for idx, rp in enumerate(req.reference_paths[: caps.max_references]):
@@ -609,15 +640,8 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                     buf = io.BytesIO()
                     im.save(buf, format="PNG")
                     upload_bytes = buf.getvalue()
-                fname = f"pg_{hashlib.sha256(upload_bytes).hexdigest()[:12]}_{idx}.png"
-                ur = requests.post(
-                    f"{ep}/upload/image",
-                    files={"image": (fname, upload_bytes, "image/png")},
-                    data={"overwrite": "true"},
-                    timeout=(60 + len(upload_bytes) / 250_000, 60),  # the first one also covers the sending: a large sheet on a slow line takes minutes, not the 15 seconds of a connection
-                )
-                ur.raise_for_status()
-                uploaded_names.append(ur.json().get("name", fname))
+                uploaded_names.append(send(upload_bytes, idx))
+            held = [send(Path(p).read_bytes(), tag) for p, tag in zip(req.extra_params.get("held") or (), ("held", "mask"))]  # no references: a picture and its mask, sent as they are
 
             # 2. Keep models warm in VRAM so back-to-back renders run in ~8-10s (only trim cache if critically low < 0.8 GB)
             telem = get_h3_gpu_telemetry(ep)
@@ -639,7 +663,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
             if loras_cfg is None:
                 loras_cfg = config.get("loras")
             own_graph = req.extra_params.get("graph")  # a sheet brings its own, see sheets/graph.py
-            graph = own_graph(uploaded_names) if callable(own_graph) else self._build_api_graph(
+            graph = own_graph(uploaded_names, *([held] if held else [])) if callable(own_graph) else self._build_api_graph(
                 prompt_text=req.prompt,
                 uploaded_names=uploaded_names,
                 width=w,
@@ -652,6 +676,7 @@ class MiniMaxH3RunPodProvider(ImageProvider):
                 scheduler=scheduler,
                 loras=loras_cfg if isinstance(loras_cfg, list) else None,
                 begin=None if uploaded_names or req.extra_params.get("size") or req.framing == "casting_sheet" else tuple(caps.quality_presets["draft"].get(req.framing) or caps.quality_presets["draft"]["full_body"]),
+                held=held or None,
             )
             pid = h3_already_asked(ep, graph, done_too=True) if req.extra_params.get("again") else None  # asked for before the studio was restarted
             pr = None if pid else requests.post(f"{ep}/prompt", json={"prompt": graph}, timeout=(15, 60))

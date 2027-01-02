@@ -5,6 +5,7 @@ their build and not an average one. `sheets/` knows what a sheet looks like and 
 `workspace/playground/<character>/sheets/<sheet>/<run>/`:
 
     order_<name>.json   what was asked for: words, seed, size, references, places of the fields
+    <name>_held*.png    the portraits that stand in the sheet already and are not drawn, see sheets/hold.py
     <name>.png          the picture as the model drew it, <name>_look.jpg to look at, <name>_check.json what the checks said
     <name>_identity.json  every view beside the casting sheet, and how far the two are apart, see sheets/identity.py
     <name>_try<k>.png   a try that was not chosen. Every try is kept until a run of the sheet is accepted, so that it can be compared, or taken after all
@@ -209,6 +210,8 @@ class Sheets:
         out: dict[str, Any] = {"master": found.pop("front", None), "figure": str(self.figure_file(proj)) if master_picture(self.store, proj) else None, "frame": proj.dna.frame}
         if found:
             out["cast"] = found
+        if getattr(self.engine.SHEETS[sheet], "holds", False):
+            out["hold"] = True
         if sheet == "skin":
             out["said"] = master_picture(self.store, proj)[0].prompt
         shaved = self.shaved_folder(proj) if sheet == "body" and found else None
@@ -463,6 +466,10 @@ class Sheets:
             if not orders:
                 raise RuntimeError("The sheet has no pictures to draw.")
             orders.sort(key=lambda o: o.get("place", 0))
+            for o in orders:
+                if why := o.get("settings", {}).get("not_held"):
+                    print(f"[playground] {proj.id}, sheet “{sheet}”: {why}", flush=True)
+                    Line(say).noted(why)
             drawn = {o["name"] for o in rec["orders"]}
             for i, order in enumerate(orders):
                 if order["name"] in drawn:
@@ -516,6 +523,9 @@ class Sheets:
                 atomic_write_bytes(at / f"{name}.png", png)
             if stop():
                 raise Stopped
+            if order.get("settings", {}).get("held"):
+                line("Laying the portraits back in", key=f"put_back {order['sheet']} {order['width']}")
+                self.run(["put_back", str(at), name], line)
             line("Checking", key=f"check {order['sheet']} {order['width']}" if "sheet" in order else "")
             self.run(["check", str(at), name], line)
             check = json.loads((at / f"{name}_check.json").read_text())
@@ -638,7 +648,7 @@ def run_program(args: list[str], say: Callable) -> None:
     """Run one step in its own process, after waiting for a turn so that the Mac is not asked for more than it has.
 
     The step stands on its own: it writes to a file and goes on when the studio is restarted. Asked for the same step again, the studio then waits for the one under way."""
-    heavy = {"figure": 6, "order": 3, "check": 6, "maps": 7, "grey_order": 2, "grey": 2, "shave_order": 2, "shave": 6}[args[0]] if not (args[0] == "maps" and args[3] == "card") else 1
+    heavy = {"figure": 6, "order": 4, "put_back": 2, "check": 6, "maps": 7, "grey_order": 2, "grey": 2, "shave_order": 2, "shave": 6}[args[0]] if not (args[0] == "maps" and args[3] == "card") else 1
     at = STEPS / hashlib.sha256(json.dumps(args).encode()).hexdigest()[:16]
     log, code, who = at / "log", at / "code", at / "who.json"
     own, known = None, json.loads(who.read_text()) if who.is_file() else {}
@@ -691,6 +701,12 @@ def _order(at: Path, sheet: str, size: str, seed: str) -> None:
     inputs = json.loads((at / "inputs.json").read_text())
     for i, o in enumerate(sheets.orders(sheet, size, int(seed), inputs, at)):
         atomic_write_json(at / f"order_{o.name}.json", {**dataclasses.asdict(o), "place": i})
+
+
+def _put_back(at: Path, name: str) -> None:
+    from .sheets import hold
+
+    hold.put_back(json.loads((at / f"order_{name}.json").read_text()), at / f"{name}.png")
 
 
 def _shave_order(at: Path, seed: str) -> None:
@@ -787,4 +803,4 @@ def _maps(at: Path, name: str, where: str, how: str, pod: str) -> None:
 
 if __name__ == "__main__":
     step, folder, *rest = sys.argv[1:]
-    {"figure": _figure, "order": _order, "check": _check, "maps": _maps, "grey_order": _grey_order, "grey": _grey, "shave_order": _shave_order, "shave": _shave}[step](Path(folder), *rest)
+    {"figure": _figure, "order": _order, "put_back": _put_back, "check": _check, "maps": _maps, "grey_order": _grey_order, "grey": _grey, "shave_order": _shave_order, "shave": _shave}[step](Path(folder), *rest)

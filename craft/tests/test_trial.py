@@ -1,14 +1,19 @@
-"""A whole run of sheets on the made-up card: what the Sheets page is told about it, and what becomes of machines that stand still. No GPU, no model, no internet."""
+"""A whole run of sheets on the made-up card: what the Sheets page is told about it, what becomes of the portraits that are held in a sheet, and of machines that stand still. No GPU, no model, no internet."""
 
+import io
 import json
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from fastapi.testclient import TestClient
+from PIL import Image
 
+from thrum_pipeline.playground.sheets.sheets import SHEETS
 from thrum_pipeline.playground.trial import Trial
 
 
@@ -93,6 +98,55 @@ class SmoothRun(Case):
         job, _ = self.play({"most_usd": 0.1})
         self.assertEqual(job["status"], "error")
         self.assertIn("limit of $0.10", job["progress_detail"])
+
+
+class HeldPortraits(Case):
+    """The sheet with the hair: laying out, sending, keeping to the mask and laying back in are the real work, only the heads are painted."""
+
+    story = "smooth"
+
+    def setUp(self) -> None:
+        holds = patch.dict(SHEETS, {"hair": replace(SHEETS["hair"], holds=True)})
+        holds.start()
+        self.addCleanup(holds.stop)
+        super().setUp()
+
+    def test_the_sheet_shows_the_portraits_themselves(self) -> None:
+        sheets, proj, said = self.trial.sheets, self.trial.store.load(self.trial.person), []
+        pixels = lambda p, mode="RGB": np.asarray(Image.open(p).convert(mode)).astype(int)
+        for size in ("draft", "final"):
+            body = sheets.draw(proj, "body", size, say=said.append)
+        sheets.accept(proj, "body", body["id"])
+        self.assertFalse(any(p["held"] for p in self.trial.card.asked))
+        for size in ("draft", "final"):
+            rec = sheets.draw(proj, "hair", size, say=said.append)
+            self.assertTrue(rec["ok"], rec)
+            at = sheets.folder(proj.id, "hair", rec["id"])
+            held = json.loads((at / "order_hair.json").read_text())["settings"]["held"]
+            self.assertEqual(set(held["places"]), {"hair_front", "hair_left"})
+            sent = self.trial.card.asked[-1]
+            self.assertEqual(sent["size"], tuple(sheets.engine.SHEETS["hair"].sizes[size]))
+            for name, file in zip(sent["held"], (held["picture"], held["mask"])):
+                self.assertEqual(self.trial.card.files[name], Path(file).read_bytes(), "sent as it is")
+            drawn, own, soft = pixels(at / "hair.png"), pixels(held["picture"]), pixels(held["soft"], "L")
+            self.assertGreater((soft == 255).sum(), 20000)
+            self.assertLessEqual(np.abs(drawn - own)[soft == 255].max(), 1)
+            mask = np.kron(pixels(held["mask"], "L"), np.ones((16, 16), int))
+            painted = pixels(io.BytesIO(self.trial.card.picture(sent["id"])))
+            self.assertTrue((drawn == painted)[mask == 255].all(), "the seven others are what the card drew")
+            checks = {(c["id"], c["field"]): c["ok"] for c in rec["orders"][0]["check"]["checks"]}
+            self.assertEqual([checks["held", i] for i in ("hair_front", "hair_left")], [True, True])
+        self.assertEqual(said.count("Laying the portraits back in"), 2)
+
+    def test_a_card_that_draws_over_them_is_found_out(self) -> None:
+        sheets, proj = self.trial.sheets, self.trial.store.load(self.trial.person)
+        for size in ("draft", "final"):
+            body = sheets.draw(proj, "body", size, say=lambda line: None)
+        sheets.accept(proj, "body", body["id"])
+        with patch("thrum_pipeline.playground.trial.held_by", lambda graph: None), patch("thrum_pipeline.playground.trial.HAIR", (150, 60, 40)):
+            rec = sheets.draw(proj, "hair", "draft", say=lambda line: None)
+        self.assertFalse(rec["ok"])
+        self.assertEqual({c["id"] for c in rec["orders"][0]["check"]["checks"] if not c["ok"]}, {"held"})
 
 
 class LostCard(Case):
