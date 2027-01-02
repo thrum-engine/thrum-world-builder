@@ -140,7 +140,9 @@ class Performances(HeadArchive, unittest.TestCase):
         crowns = next(s for s in graph if s.name == "crowns")
         self.assertTrue(any("--master-library" in cmd for cmd in crowns.run))
         for tool in ("mouth_motion", "mouth_folds", "mouth_roll", "mouth_performance",
-                     "mouth_membrane", "lip_flow", "lip_capture"):
+                     "mouth_membrane", "lip_flow", "lip_capture", "mouth_teeth", "mouth_anatomy",
+                     "mouth_contact", "mouth_occlusion", "mouth_gum", "mouth_data", "mouth_edges",
+                     "mouth_incisal", "mouth_margin"):
             self.assertTrue(any(f.endswith("/"+tool+".py") for f in crowns.reads), tool)
 
     def test_partial_capture_reserves_a_new_slot_only_for_missing_pairs(self):

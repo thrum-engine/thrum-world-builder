@@ -490,7 +490,10 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
                   HERE + "mouth_moods {id}={ws}/{tag} --pictures {reference}",
                   HERE + "mouth_lips {id} " + portraits), 4),
             Step("crowns", ("mouth",), (fitted + "/joint.npz", fitted + "/moods.json", fitted + "/lips.png",
-                 fitted + "/lips.json", fitted + "/views.json", source + "dental_observations.py"),
+                 fitted + "/lips.json", fitted + "/views.json", source + "dental_observations.py",
+                 *(source+"mouth"+name+".py" for name in (
+                     "", "_teeth", "_anatomy", "_contact", "_gum", "_occlusion", "_data", "_tongue",
+                     "_scatter", "_binding"))),
                  (fitted + "/crowns.json", "{L}/mouth/{id}/fitted.bin", "{L}/mouth/{id}/fitted.json",
                  fitted + "/seen/base_mesh.npz", fitted + "/seen/base_open.npz", fitted + "/seen/base.json"),
                  (HERE + "dental_observations {id}={ws}/{tag} " + fitted + "/seen",
@@ -572,7 +575,8 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         )) if originals else ()
         steps[idx+1] = replace(old, after=(*old.after, "captured speech"),
                               reads=(*old.reads, "{L}/speech/{id}/speech.json", source+"mouth_edges.py",
-                                     source+"mouth_calibration.py", *originals, *lip_fit, *(("{A}/targets.json",) if originals else ())),
+                                     source+"mouth_calibration.py", source+"mouth_incisal.py", source+"mouth_margin.py",
+                                     *originals, *lip_fit, *(("{A}/targets.json",) if originals else ())),
                               makes=(*old.makes, *portrait), run=tuple(commands))
     elif voice:
         steps.append(replace(original["voice"], after=("rig",),
