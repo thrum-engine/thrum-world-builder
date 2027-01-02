@@ -220,10 +220,13 @@ class Master:
         pack.add("lip_anchor", row)
         pack.add("lip_field", weights)
         if self.sources:
+            from ...contract import ROOT
+            from .mouth_meter import Meter
             from .mouth_performance import bind
+            meter = Meter.load(self.actor, ROOT, about, blob, pack.index)
             tables = {k: np.frombuffer(blob, a["type"], int(np.prod(a["shape"])), a["at"])
                       for k, a in pack.index.items()
                       if k in {"reach_upper", "reach_lower", "edge_upper", "edge_lower"}}
-            bind(pack, about, d, p, self.sources, tables)
+            bind(pack, about, d, p, self.sources, tables, meter=meter)
         about["registration"] = self.report | stats
         return result

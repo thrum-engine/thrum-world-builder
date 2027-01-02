@@ -32,6 +32,7 @@ class Observations:
     actor_contact: float
     colour: ColourTracks | None = None
     pressure: np.ndarray | None = None
+    enamel: np.ndarray | None = None
 
 
 class Exposure:

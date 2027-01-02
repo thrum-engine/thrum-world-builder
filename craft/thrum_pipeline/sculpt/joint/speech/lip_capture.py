@@ -171,7 +171,7 @@ def material(data, position, patch, prior, panels, poses, px):
                         levels, curve, film_contact, actor_contact)
 
 
-def measure(source, data, position, patch):
+def measure(source, data, position, patch, *, enamel=False):
     with np.load(source.track) as file:
         track = {k: file[k] for k in file.files}
     if len(source.samples) != len(track["psi"]):
@@ -188,4 +188,7 @@ def measure(source, data, position, patch):
     measured.pressure = mouth_closure.pressure(
         panels[0][0], p-panels[0][1], px, source.samples[:, 10:43], source.samples[:, 43:76], filmed.REST
     )
+    if enamel:
+        from ..mouth_meter import observe
+        measured.enamel = observe(source.track, *panels[0], p, px)
     return measured, prior, poses

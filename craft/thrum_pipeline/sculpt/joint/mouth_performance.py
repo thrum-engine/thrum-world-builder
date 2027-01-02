@@ -127,9 +127,9 @@ def denoise(result, samples):
     return mixed/(1.+before+after)[:, None, None]
 
 
-def fit(data, position, patch, contact, source, pigment):
+def fit(data, position, patch, contact, source, pigment, *, meter=None):
     """Solve in the original camera clock, before any voice retiming."""
-    measured, prior, poses = lip_capture.measure(source, data, position, patch)
+    measured, prior, poses = lip_capture.measure(source, data, position, patch, enamel=meter is not None)
     result = np.empty_like(prior)
     for i, sample in enumerate(source.samples):
         result[i] = mouth_motion.solve(
@@ -139,6 +139,8 @@ def fit(data, position, patch, contact, source, pigment):
     motion -= np.median(motion[filmed.REST], axis=0)
     for i, delta in enumerate(motion):
         motion[i] = contact.settle(delta, source.samples[i])
+    if meter is not None:
+        meter.add(patch, motion, contact, source.samples, measured.enamel)
     return motion, measured.pressure
 
 
@@ -162,7 +164,7 @@ def encode(patch, ids, motion):
     return decoded[:, ids], decoded
 
 
-def bind(pack, about, data, position, sources, tables, log=print):
+def bind(pack, about, data, position, sources, tables, log=print, *, meter=None):
     """Store one contiguous block per archived performance in body order."""
     patch = Patch(data, position)
     thickness = np.maximum(0., data["follow"][patch.v, 3].astype(float)*1000.)
@@ -182,7 +184,7 @@ def bind(pack, about, data, position, sources, tables, log=print):
     try:
         cv2.setNumThreads(1)
         for i, (key, source) in enumerate(sorted(sources.items())):
-            motion, pressure = fit(data, position, patch, contact, source, pigment)
+            motion, pressure = fit(data, position, patch, contact, source, pigment, meter=meter)
             pack.add(f"tissue_contact_{i}", pressure)
             field, decoded = encode(patch, ids, motion)
             rim = np.stack([patch.rim_map @ frame for frame in decoded])
@@ -192,4 +194,6 @@ def bind(pack, about, data, position, sources, tables, log=print):
             log("Recorded lip surface", key, len(motion), "exposures", len(ids), "vertices", field.dtype)
     finally:
         cv2.setNumThreads(threads)
+    if meter is not None:
+        meter.finish(about, log)
     about["tissue"] = dict(version=1, recordings=index)
