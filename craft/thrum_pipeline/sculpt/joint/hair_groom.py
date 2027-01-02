@@ -44,7 +44,7 @@ from .onto_cast import project
 ALONG, STEP = 129, 2.5  # points of a hair while it is made, and mm from one to the next while it is combed
 BACK = tuple(round(mm / STEP) for mm in (40, 80, 160))  # steps in which a hair has to have come half as far
 RECIPE = {
-    "comb": {"parting": -14.0, "leans": 8.0, "waver": 1.6, "crown": 8.0, "away": 0.5},  # see hair_brush.combed
+    "comb": {"parting": -14.0, "leans": 8.0, "waver": 1.6, "crown": 8.0, "away": -0.2},  # see hair_brush.combed. Below 0 her hair falls over temple and ear; at 0.5 it is swept back and bares them
     "cut": {"layers": 0.30, "ends": 0.20},  # how much shorter the shortest section is than the line of the cut, and a hair than its section
     "hairline": {"deep": 11.0, "few": 0.2, "short": 0.6},  # mm over which hair begins; share of the hairs that grow at its very edge, and how many of these are short and fine
     "density": {"roots": 90, "more": 14000},  # hairs drawn on a square centimetre of scalp; how many more at most where nothing comes over them

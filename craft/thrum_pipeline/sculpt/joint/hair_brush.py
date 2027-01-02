@@ -69,7 +69,7 @@ def combed(X: np.ndarray, n: np.ndarray, comb: dict) -> np.ndarray:
     parting   how far the line it is combed apart at lies to her left of the middle at her forehead, mm; `waver` how unevenly the comb was led
     leans     how much further to her left that line is where it ends
     crown     where nothing is left of it, mm before the middle of the head. From FADES mm before that on, hair is combed less and less apart and more and more back, so it lies over the top of her head as high as beside it
-    away      how firmly it is combed off the face"""
+    away      how firmly it is combed off the face; below 0 it falls over her temples instead"""
     x, y, z = (X[..., k] for k in range(3))
     line = comb["parting"] + comb["leans"] * np.clip((70 - z) / (70 - comb["crown"]), 0, 1) + comb["waver"] * (np.sin(z / 7.3 + 1.0) + 0.5 * np.sin(z / 3.1))
     top, front = ease(25, 65, y), ease(15, 55, z)
