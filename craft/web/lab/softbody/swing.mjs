@@ -10,15 +10,15 @@ import {open} from './check.mjs'
 import {film} from './film.js'
 import {dressed} from './play.js'
 
-const G=9.81,here=f=>new URL(f,import.meta.url)
-export function clips(id,head){
-  const file=f=>here(`../../public/lab/motion/${id}/${f}`),bytes=f=>{const b=readFileSync(f);return b.buffer.slice(b.byteOffset,b.byteOffset+b.length)}
+const G=9.81,studio=new URL('../../public/lab/',import.meta.url)
+export function clips(id,head,lab=studio){
+  const file=f=>new URL(`motion/${id}/${f}`,lab),bytes=f=>{const b=readFileSync(f);return b.buffer.slice(b.byteOffset,b.byteOffset+b.length)}
   return existsSync(file('clips.json'))?JSON.parse(readFileSync(file('clips.json'))).map(r=>film(r,bytes(file(r.file)),head)):[]
 }
 
 /// Puts clothes on: they hold the flesh as firmly as the clothing study has worked out for them, or, where it has not, by the numbers of the set. Says which of the two it was.
-export async function wear(id,{head,solver:S},set){
-  const file=f=>here(`../../public/lab/clothing/${id}/${f}`),read=f=>existsSync(file(f))?JSON.parse(readFileSync(file(f))):null
+export async function wear(id,{head,solver:S},set,lab=studio){
+  const file=f=>new URL(`clothing/${id}/${f}`,lab),read=f=>existsSync(file(f))?JSON.parse(readFileSync(file(f))):null
   dressed(head,S,set)
   const row=read('wardrobe.json')?.sets.find(s=>s.id===set)
   for(const f of [row?.under,row?.file]){ // clothes that hang have what holds beneath them

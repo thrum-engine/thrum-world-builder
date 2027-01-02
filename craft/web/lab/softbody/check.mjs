@@ -10,14 +10,16 @@ import {board,dressed,parts as members} from './play.js'
 import {LANDINGS,beats,kept,parts,range,seen,swing,wear} from './swing.mjs'
 import {Bones,ENDS,Solver,forBones,unpack} from './solver.js'
 
-const here=f=>new URL(f,import.meta.url),data=f=>process.env.FLESH_DATA?`${process.env.FLESH_DATA}/${f}`:here('../../public/lab/softbody/'+f),json=f=>JSON.parse(readFileSync(data(f)))
+const here=f=>new URL(f,import.meta.url)
 const bytes=u=>{const b=readFileSync(u);return b.buffer.slice(b.byteOffset,b.byteOffset+b.length)}
 const wasm=bytes(process.env.FLESH??here('./flesh.wasm')),DT=1/60
 let failed=0
 const say=(ok,text)=>{if(!ok)failed++;console.log(`  ${ok?'pass':'FAIL'}  ${text}`)}
 const turn=([x,y,z,w],v)=>{const a=2*(y*v[2]-z*v[1]),b=2*(z*v[0]-x*v[2]),c=2*(x*v[1]-y*v[0]);return [v[0]+w*a+y*c-z*b,v[1]+w*b+z*a-x*c,v[2]+w*c+x*b-y*a]}
 
-export async function open(id){
+export async function open(id,lab=here('../../public/lab/')){
+  const data=f=>process.env.FLESH_DATA?`${process.env.FLESH_DATA}/${f}`:new URL('softbody/'+f,lab)
+  const json=f=>JSON.parse(readFileSync(data(f)))
   // The generated atlas belongs to a build. Importing the checks must
   // also work in a clean checkout before any actors have been built.
   const shared=json('body.json')
