@@ -331,6 +331,39 @@ class Start(unittest.TestCase):
         self.assertTrue((self.folder / "toned.npy").exists())
 
 
+class Plain(unittest.TestCase):
+    def test_on_plain_skin_only_what_is_broad_goes_down_and_it_ends_softly(self):
+        h = 200
+        x = np.arange(h) * skin_meter.MM
+        v = np.zeros((h, h, 3), np.float32)
+        v[:] = (0.1 * np.sin(2 * np.pi * x / 60) + 0.2 * np.sin(2 * np.pi * x / 2.5))[None, :, None]  # a cheek that is redder in places, and the edges of shadows
+        sure = np.zeros((h, h), np.float32)
+        sure[:, 40:160] = 1
+        sure[::9, 170::9] = 1  # dots
+        on = np.ones_like(sure)
+        on[:60] = 0  # lips
+        got, known = skin_meter.even(v, sure, on)
+        np.testing.assert_allclose(got[100, 60:140, 0], 0.1 * np.sin(2 * np.pi * x / 60)[60:140], atol=0.015)
+        np.testing.assert_array_equal(got[:50], v[:50])
+        np.testing.assert_array_equal(known[:50], sure[:50])
+        self.assertLess(np.abs(np.diff(known[100])).max(), 0.25)
+        self.assertEqual(float(known[100, 168:].max()), 0.0)
+        self.assertGreater(known[100, 60:140].min(), 0.99)
+
+
+class AllOver(unittest.TestCase):
+    def test_the_tint_of_all_her_skin_is_read_without_the_light_and_never_runs_away(self):
+        rng = np.random.default_rng(0)
+        light = rng.normal(0.1, 0.05, (60, 60, 1))  # the picture is lighter, here more and there less
+        v = (light + np.array([0.0, -0.06, -0.02]) + rng.normal(0, 0.004, (60, 60, 3))).astype(np.float32)
+        w = np.ones((60, 60), np.float32)
+        v[:20] += [0, -0.3, -0.3]  # lips, of which it is not told
+        w[:20] = 0
+        np.testing.assert_allclose(skin_meter.tint(v, w), [0, -0.06, -0.02], atol=0.003)
+        self.assertEqual(float(np.abs(skin_meter.tint(v * 10, w)).max()), np.float32(skin_meter.ALL_OVER))
+        self.assertFalse(skin_meter.tint(v, w * 0).any())
+
+
 class LightTruth(unittest.TestCase):
     def test_skin_keeps_more_of_its_light_the_flatter_it_is_seen(self):
         left = light_truth.loses(np.array([1.0, 0.7, 0.5, 0.35, 0.2]))
@@ -378,7 +411,7 @@ class LightTruth(unittest.TestCase):
         own = skin_meter.face_of(w, face)
         self.assertGreater(float(own[406, 360]), 0.95)
         edge = own[500, 190:260]
-        self.assertLess(float(edge[:8].max()), 0.03)
+        self.assertLess(float(edge[:8].max()), 0.05)
         self.assertLess(float(np.abs(np.diff(edge)).max()), 0.12)
 
 

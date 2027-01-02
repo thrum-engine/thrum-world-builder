@@ -14,9 +14,14 @@ Last comes how strongly pores and fine lines show. The pictures' own colour hold
 relief (face_shade in skin.json) is set so that all of it together is as strong as in the picture she was cast with. A head that is drawn again larger comes out with half the grain, and measured by it
 the relief has to go out altogether: skin like wax, in the portrait as well as close up.
 
+On plain skin the large heads say nothing beyond that. What all of them miss there alike is the shade the page lacks under a chin, or a blush that grows with every drawing: put into the skin it gave her a dark
+band on the neck and red cheeks. Plain skin keeps the sheets' own colour and takes only its tint from the picture she was cast with, place by place where that shows it, and everywhere else, down to her feet, the
+tint it asks for on the whole.
+
 The middle of a face comes out a little different every time a head is drawn again: on the large shaved heads lips are lighter and more orange than on the person who was cast, the nose is redder and
 the chin lighter. There the portraits with hair have the say. Cheeks, forehead and jaw stay with the heads, for beside hair a portrait shows the shade of the hair.
-Lids and brows are left to settle_face.py, which tells skin from lashes. Nothing finer than a millimetre and a half is touched: that comes from the pictures as it is.
+Lids and brows are left to settle_face.py, which tells skin from lashes. Nothing finer than a millimetre and a half is touched: that comes from the pictures as it is. And on plain skin nothing finer than
+PLAIN: freckles are laid down by face_traced.py, pores by skin_pores.py, and what else changes that fast there is the edge of a shadow that falls a little beside where it does in the picture.
 Needs the page (npm run dev), the book of the large heads and their lamps (portrait.py --sheet, skin_light_page.py --book close_ups). About a minute a round. The pictures are read by the program
 alone; --look writes the layout, never a picture. --check changes nothing and ends with 1 if something is further off than LIMIT.
 """
@@ -59,10 +64,15 @@ LEAST = 0.0004  # of grey: with none at all the page takes the skin for an older
 SHADE = 0.3  # of the usual light of the face: what is darker lies in a hole, and says nothing about the colour of skin
 ENDS = 22.0  # mm above where the head ends on the layout: toward there what the heads ask for fades out, for below it none of them shows the skin, and a border would show
 OPEN = ("forehead", "nose", "cheeks", "chin", "jaw")
-FACE = ("forehead", "brows", "eyes", "nose", "cheeks", "above the lip", "lips", "chin", "jaw", "neck")  # what the picture somebody was cast with decides alone. The chin throws a shadow on the neck: that is light, and is told from the skin by its one colour (as_cast)
-BORDER = 3.0  # mm over which that goes over into what the shaved heads say. It lies inside of what the picture sees
+FACE = ("forehead", "brows", "eyes", "nose", "cheeks", "above the lip", "lips", "chin", "jaw")  # what the picture somebody was cast with decides alone. Not the neck: the shadow of the chin lies on it
+BORDER = 5.0  # mm over which that goes over into what the shaved heads say. It lies inside of what the picture sees
 SEES = 0.1, 0.5  # cosine: it sees the outer cheeks at a slant, and is asked there all the same. Left to the heads they are redder than she is, right up to her outline
 FADES = 18.0  # mm: beyond what it sees, half of what it wants for the last place it does see is still given at about this distance. A cheek that changes its colour at a line looks patched
+BOUNCE = 9.0  # mm: so near to her hair, and half as surely up to twice as far, a photograph says nothing about the colour of skin. Hair throws its own light on the cheek beside it. Taken for skin it
+# gave her a blush three times as red as her own pictures have, as soon as she turned her head
+PLAIN = 6.0  # mm: on plain skin nothing narrower than this is the tone of it
+FEATURES = ("eyes", "brows", "nose", "above the lip", "lips", "ears")  # where the colour of skin does change within a few millimetres
+ALL_OVER = 0.12  # natural log of light: the most by which all skin may change its tint at once
 NEAR = 8.0  # mm: beside the middle of the face red light that differs more broadly than this is light
 LIMIT = {"light": 4.0, "tint": 3.0}  # percent of the light, over all of the head that two pictures or more show
 TO_Y = np.float32([0.2126, 0.7152, 0.0722])
@@ -95,7 +105,7 @@ def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, le
     if not about.get("bald"):  # a strand across the temple is no skin, in the photograph or on the page
         from .skin_spots import no_hair
 
-        skin *= no_hair(photo, skin, mm) * no_hair(ours, skin, mm)
+        skin *= no_hair(photo, skin, mm, BOUNCE) * no_hair(ours, skin, mm)
     skin *= np.nan_to_num(C.read(leave, np.nan_to_num(at), how=cv2.INTER_NEAREST)) < 0.5
     blur = lambda a: cv2.GaussianBlur(a * skin[..., None], (0, 0), FINEST / 3 / mm) / np.maximum(cv2.GaussianBlur(skin, (0, 0), FINEST / 3 / mm), 1e-3)[..., None]
     both = [blur(undone(im).astype(np.float32)) for im in (photo, ours)]
@@ -126,6 +136,25 @@ def middle() -> np.ndarray:
     """How much each place of the head's quarter belongs to the middle of the face, where the portraits with hair show her as she was cast and no hair shades her. Its border is wide, or one would see it."""
     on = np.isin(C.areas_on(1024)[:512, :512], [C.AREAS.index(a) + 1 for a in MIDDLE])
     return np.maximum(lips(), cv2.GaussianBlur(cv2.resize(on.astype(np.float32), (HEAD, HEAD), interpolation=cv2.INTER_LINEAR), (0, 0), 3.0 / MM))
+
+
+def plain() -> np.ndarray:
+    """How plain the skin is at each place of the head's quarter: 0 on the features of a face, 1 some millimetres from them."""
+    on = np.isin(C.areas_on(1024)[:512, :512], [C.AREAS.index(a) + 1 for a in FEATURES])
+    far = cv2.distanceTransform(cv2.resize((~on).astype(np.uint8), (HEAD, HEAD), interpolation=cv2.INTER_NEAREST), cv2.DIST_L2, 5) * MM
+    return np.clip(far / BORDER, 0, 1).astype(np.float32)
+
+
+def even(v: np.ndarray, sure: np.ndarray, on: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """On plain skin (`on`) only what is broader than PLAIN, and ending softly where nothing more is known. A few dots that a picture shows at a slant say nothing."""
+    far, much = soft(v, sure * on, PLAIN / 2.35)
+    return v * (1 - on)[..., None] + far * on[..., None], sure * (1 - on) + np.clip(2 * much - 1, 0, 1) * on
+
+
+def tint(v: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """What the casting picture wants of plain skin on the whole (v, how surely w): green and blue beside red, which is next to no matter of the skin but of the light."""
+    on = w > 0.5
+    return np.clip(np.median(v[on] - v[on][:, :1], axis=0), -ALL_OVER, ALL_OVER).astype(np.float32) if on.sum() > 500 else np.zeros(3, np.float32)
 
 
 def on_face() -> np.ndarray:
@@ -187,7 +216,6 @@ def as_cast(common: np.ndarray, sure: np.ndarray, v: np.ndarray, w: np.ndarray, 
     # Around the face the same broad difference goes on, less and less.
     near, much = soft(own, w * face, FADES / 2)
     far = cv2.distanceTransform((face < 0.5).astype(np.uint8), cv2.DIST_L2, 5) * MM
-    near -= (near @ TO_Y)[..., None]  # of its colour only: how light the heads are there they know better
     k, on = face[..., None], (np.exp(-((far / FADES / 1.2) ** 2)) * (much > 1e-3))[..., None]
     return (common + own * k + near * on * (1 - k)).astype(np.float32), np.maximum(sure * (1 - face) + w * face, on[..., 0] * (1 - face))
 
@@ -449,6 +477,7 @@ def main() -> int:
     near = sharp(hers, cast)
     cast = near[:1] or cast  # the picture somebody was cast with decides alone. The others with hair were drawn again from it, and every time a face comes out a little different
     mouth, theirs = (lips(), middle()) if cast else np.zeros((2, HEAD, HEAD), np.float32)
+    smooth, whole = plain(), np.zeros(3, np.float32)
     signal.alarm(1500 + 360 * (o.rounds + 1))
     if not o.check:
         from_the_sheets(o.skin or o.id)
@@ -459,8 +488,10 @@ def main() -> int:
             (v,), (w,), _ = measured(o.id, hers, cast, o.skin, o.cast, turned=SEES)
             face = face_of(w, on_face())
             common, sure, lights = agreed(V, W, basis)
-            common, sure = as_cast(common, sure, v, w, basis, theirs, face)
-            W = [a * (1 - face) for a in W]
+            whole = tint(v, w * face * smooth)
+            common, sure = common * (1 - smooth[..., None]) + whole * smooth[..., None], sure * (1 - smooth) + smooth
+            common, sure = even(*as_cast(common, sure, v, w, basis, theirs, face), smooth)
+            W = [a * (1 - face) * (1 - smooth) for a in W]
             n = told(V, W, common, lights, names)
             own = (w > 0.3) & (face > 0.9)
             y = common @ TO_Y
@@ -471,6 +502,7 @@ def main() -> int:
                 V2, W2, _ = measured(o.id, hers, cast, o.skin, o.cast)
                 V, W, say = V + V2, [w * (1 - theirs) for w in W] + W2, say + [theirs] * len(V2)
             common, sure, lights = agreed(V, W, basis, say=say)
+            common, sure = even(common, sure, smooth)
             W = [w if s is None else w * s for w, s in zip(W, say)]
             n = told(V, W, common, lights, names + cast)
         parts = {"lips": mouth > 0.7, **{k: C.areas_on(2048)[:HEAD, :HEAD] == C.AREAS.index(k) + 1 for k in ("nose", "chin")}} if cast else {}
@@ -509,7 +541,10 @@ def main() -> int:
             return int(not good)
         book_of = C.WEB / "lab/skin" / (o.skin or o.id) / "toned.npy"
         so_far = np.load(book_of).astype(np.float32) if book_of.is_file() else np.zeros((HEAD, HEAD), np.float32)
-        step = like_skin(TAKE * filled(common, sure) * ends()[..., None], so_far, SHADE_ALL + (LIPS_ALL - SHADE_ALL) * mouth)
+        if whole.any():
+            print(f"[meter]   all her skin takes {(100 * whole).round(1).tolist()}% of red, green and blue light", flush=True)
+            repaint(o.skin or o.id, np.broadcast_to(TAKE * whole, (N, N, 3)))
+        step = like_skin(TAKE * filled(common - whole, sure) * ends()[..., None], so_far, SHADE_ALL + (LIPS_ALL - SHADE_ALL) * mouth)
         repaint(o.skin or o.id, step)
         np.save(book_of, (so_far + step @ TO_Y).astype(np.float16))
     return 0
