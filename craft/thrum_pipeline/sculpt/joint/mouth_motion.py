@@ -142,10 +142,14 @@ def rim_targets(patch, exposure, initial):
     mid = neutral.mean(0)
     fraction = (mid[:, 0]-mid[0, 0]) / (mid[-1, 0]-mid[0, 0])
     dx = exposure.dx + (1.-fraction)*exposure.span[0] + fraction*exposure.span[1]
-    grid = np.linspace(0., 1., COUNT)
-    gap = np.interp(fraction, grid, exposure.gap)
+    # The observed strip spans the template projection. A moving crease
+    # can extend past its first or last sample. Follow each material station
+    # onto the same image ray used in lip_prior and the outer boundary.
+    x = mid[:, 0] + dx - exposure.dx
+    grid = np.linspace(*exposure.interval, COUNT)
+    gap = np.interp(x, grid, exposure.gap, left=0., right=0.)
     gap[[0, -1]] = 0.
-    line = np.interp(fraction, grid, exposure.line)
+    line = np.interp(x, grid, exposure.line)
     overlap = neutral[1, :, 1]-neutral[0, :, 1]
     closed = smooth(1.6, .15, gap)
     down = line + np.array([[-.5], [.5]])*(gap - (1.-closed)*overlap)

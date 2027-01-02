@@ -73,6 +73,26 @@ class VisibleSurface(unittest.TestCase):
         # When open, measure the visible interval in the frontal plane.
         self.assertAlmostEqual(target[49, 1]-target[16, 1]-.24, 4.)
 
+    def test_each_station_follows_its_own_camera_ray(self):
+        surface = patch.Patch(*fixture())
+        sample = row()
+        # The opening ends inside the crease on both sides. A tilt and a
+        # unilateral pull shift it off centre in different directions.
+        sample[102:104] = [-16., 18.]
+        sample[105:109] = [3., 0., -1., 3.]
+        rays = np.linspace(-16., 18., 33)
+        sample[10:43] = 4.-.1*rays
+        sample[109:142] = .2*rays
+        _, x, gap, line = motion.rim_targets(
+            surface, motion.Exposure(sample), np.zeros_like(surface.p)
+        )
+        observed = x - sample[105]
+        inside = (observed >= -16.) & (observed <= 18.)
+        self.assertGreater((~inside).sum(), 2)
+        np.testing.assert_array_equal(gap[~inside], 0.)
+        np.testing.assert_allclose(gap[inside], 4.-.1*observed[inside])
+        np.testing.assert_allclose(line, .2*np.clip(observed, -16., 18.), atol=1e-12)
+
     def test_front_keeps_the_visible_edge(self):
         p = np.array([[0., 0.], [1., 0.], [0., 1.], [0., 2.]])
         triangles = np.array([[0, 2, 1], [0, 3, 1]])
