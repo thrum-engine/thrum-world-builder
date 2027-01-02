@@ -183,7 +183,7 @@ def corners(d, M):
     return q
 
 
-def trace(d, m, p, uv):
+def trace(d, m, p, uv, *, binding=False):
     """Ray through a portrait sample onto the front surface."""
     f = d["faces"]
     f = f[~d["inside"][f].any(1)]
@@ -206,8 +206,11 @@ def trace(d, m, p, uv):
     selected = np.lexsort((-inv.sum(1), rows[ok]))
     r, i = np.unique(rows[ok][selected], return_index=True)
     j = selected[i]
+    weights = inv[j] / inv[j].sum(1, keepdims=True)
+    if binding:
+        return r, ids[j], weights
     out = np.full((len(uv), 3), np.nan)
-    out[r] = np.einsum("ni,nij->nj", inv[j] / inv[j].sum(1, keepdims=True), p[ids[j]])
+    out[r] = np.einsum("ni,nij->nj", weights, p[ids[j]])
     return out
 
 

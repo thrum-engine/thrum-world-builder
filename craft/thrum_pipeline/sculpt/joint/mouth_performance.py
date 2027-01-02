@@ -6,7 +6,7 @@ jaw. The immutable dental atlas uses metres. The fit uses millimetres.
 """
 import cv2
 import numpy as np
-from scipy.ndimage import gaussian_filter1d, map_coordinates
+from scipy.ndimage import map_coordinates
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
@@ -110,6 +110,23 @@ class ArchContact:
         return self.patch.constrain(posed)
 
 
+def denoise(result, samples):
+    """Filter noise only between exposures of similar articulation.
+
+    A single exposure can contain the entire seal between two vowels.
+    Smoothing across that event leaves the lips inflated at contact.
+    Use the recorded upper and lower boundaries as the range signal.
+    """
+    boundaries = np.column_stack((samples[:, 109:142] - .5*samples[:, 10:43],
+                                  samples[:, 109:142] + .5*samples[:, 10:43]))
+    change = np.mean(np.diff(boundaries, axis=0)**2, axis=1)
+    weight = np.exp(-.5/.46**2)/(1.+change)
+    before, after = np.r_[0., weight], np.r_[weight, 0.]
+    mixed = (result + before[:, None, None]*np.roll(result, 1, axis=0)
+             + after[:, None, None]*np.roll(result, -1, axis=0))
+    return mixed/(1.+before+after)[:, None, None]
+
+
 def fit(data, position, patch, contact, source, pigment):
     """Solve in the original camera clock, before any voice retiming."""
     measured, prior, poses = lip_capture.measure(source, data, position, patch)
@@ -118,7 +135,7 @@ def fit(data, position, patch, contact, source, pigment):
         result[i] = mouth_motion.solve(
             patch, prior[i], measured, sample, poses[i], i, pigment
         )
-    motion = gaussian_filter1d(result, .46, axis=0, mode="nearest")
+    motion = denoise(result, source.samples)
     motion -= np.median(motion[filmed.REST], axis=0)
     for i, delta in enumerate(motion):
         motion[i] = contact.settle(delta, source.samples[i])

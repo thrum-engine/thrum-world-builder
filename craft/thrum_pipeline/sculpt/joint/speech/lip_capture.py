@@ -11,7 +11,7 @@ from .. import filmed
 from ..mouth_motion import Observations
 from ..mouth_patch import chart, profile_edge
 from ..mouth_registration import notch, outline, smooth
-from . import aperture, lip_flow, lip_prior, registration
+from . import aperture, lip_colour, lip_flow, lip_prior, registration
 
 
 @dataclass
@@ -182,4 +182,7 @@ def measure(source, data, position, patch):
     motion = lip_prior.grid(track, source.projection, panels, px, filmed.REST)
     prior = lip_prior.initial(patch, source.samples, motion)
     measured = material(data, position, patch, prior, panels, poses, px)
+    measured.colour = lip_colour.measure(
+        data, position, patch, poses, prior, *panels[0], px, source.samples, filmed.REST
+    )
     return measured, prior, poses

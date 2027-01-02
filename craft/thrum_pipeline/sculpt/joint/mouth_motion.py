@@ -13,6 +13,7 @@ from scipy.sparse.linalg import splu
 
 from .mouth_patch import between, front_edge, profile_edge
 from .mouth_registration import project, smooth
+from .speech.lip_colour import ColourTracks
 from .speech.aperture import BORDER, CENTRE, COUNT, WITH_MOTION
 
 
@@ -29,6 +30,7 @@ class Observations:
     curve: np.ndarray
     film_contact: float
     actor_contact: float
+    colour: ColourTracks | None = None
 
 
 class Exposure:
@@ -169,6 +171,15 @@ def solve(patch, prior, measured, corners, cameras, i, pigment_mm):
     rim = patch.rim_map
     matrices = [(patch.penalty + diags(diagonal[:, j])
                  + rim.T @ diags(strength[:, j]) @ rim).tocsc() for j in range(3)]
+    if measured.colour is not None:
+        edge = measured.colour
+        # The semantic mask gives a broad support band. The colour
+        # transition locates the actual surface inside it.
+        width = (patch.seam[-1, 0]-patch.seam[0, 0]) / (COUNT-1)
+        support = edge.weight[i]*width/.50**2
+        extra = edge.binding.T @ diags(support)
+        matrices[1] = (matrices[1] + extra @ edge.binding).tocsc()
+        source[:, 1] += extra @ edge.down[i]
     horizontal, vertical = map(splu, matrices[:2])
     rest = patch.p @ axes.T
     stations = (patch.rim @ axes.T).mean(0)[:, 0]
