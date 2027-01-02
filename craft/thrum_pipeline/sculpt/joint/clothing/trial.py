@@ -1,14 +1,16 @@
 """No outfit goes to the page before it has walked, run, reached and raised its arms, and is still on and whole.
 
-    python -m thrum_pipeline.sculpt.joint.clothing.trial ciara-v7 [henrik-v5 ...] [--set dress] [--light] [--wasm web/lab/clothing/cloth.new.wasm]
+    python -m thrum_pipeline.sculpt.joint.clothing.trial [actor ...] [--set dress] [--light] [--wasm web/lab/clothing/cloth.new.wasm]
 
-Without --set everything they have that hangs is tried.
+Without actor ids, use the latest loose garment fixtures in each family.
+Without --set, try every loose outfit.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -115,9 +117,33 @@ def body(outfit: Path) -> Path:
     raise FileNotFoundError(f"No character in workspace/joint is the one {outfit.parent.name}'s clothes were sewn for. Sew them once more.")
 
 
+def loose(folder: Path, name: str | None) -> list[dict]:
+    listed = folder / "wardrobe.json"
+    if listed.is_file():
+        sets = json.loads(listed.read_text())["sets"]
+    elif (folder / "outfit.json").is_file():
+        sets = [{"id": "casual", "kind": "loose", "file": "outfit", "light": "light"}]
+    else:
+        return []
+    return [s for s in sets if s["kind"] == "loose" and name in (None, s["id"])]
+
+
+def examples(packed: Path, name: str | None = None) -> list[str]:
+    """Loose garment tests stay with the body they were sewn for, even after it leaves the menu."""
+    latest = {}
+    for folder in sorted(packed.iterdir()):
+        if not folder.is_dir() or not loose(folder, name):
+            continue
+        tag = re.search(r"-v(\d+)$", folder.name)
+        family, version = (folder.name[:tag.start()], int(tag[1])) if tag else (folder.name, -1)
+        if family not in latest or version > latest[family][0]:
+            latest[family] = (version, folder.name)
+    return [latest[k][1] for k in sorted(latest)]
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("ids", nargs="+")
+    p.add_argument("ids", nargs="*")
     p.add_argument("--set", help="one set of clothes by its name in wardrobe.json")
     p.add_argument("--light", action="store_true", help="the outfit for phones")
     p.add_argument("--wasm", type=Path, help="another build of the solver")
@@ -126,11 +152,12 @@ def main() -> None:
     o = p.parse_args()
     from .body import CACHE
 
+    ids = o.ids or examples(PACKED, o.set)
+    if not ids:
+        p.error("No loose clothes to test. Build a loose outfit before replacing the solver.")
     good = True
-    for who in o.ids:
-        listed = PACKED / who / "wardrobe.json"
-        sets = json.loads(listed.read_text())["sets"] if listed.is_file() else [{"id": "casual", "kind": "loose", "file": "outfit", "light": "light"}]
-        sets = [s for s in sets if s["kind"] == "loose" and o.set in (None, s["id"])]
+    for who in ids:
+        sets = loose(PACKED / who, o.set)
         if not sets:
             p.error(f"{who} has no loose outfit matching {o.set!r}")
         for outfit in (PACKED / who / f"{s['light' if o.light else 'file']}.json" for s in sets):
