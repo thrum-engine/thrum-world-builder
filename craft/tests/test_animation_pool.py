@@ -69,6 +69,8 @@ class AnimationPoolTests(unittest.TestCase):
         spec=json.loads(pool.DEFAULT_POOL.read_text())
         self.assertTrue({"ciara-new-v1","rehearsal-new-v2"} <= {x.actor for x in pool.members(spec)})
         self.assertTrue({"Walk","Jog","Jump","Wave","Turn","PickUp","Run"} <= set(spec["movements"]))
+        self.assertTrue({"back","keys"} <= set(spec["shared_lines"]))
+        self.assertTrue({"ciara-new-v1","rehearsal-new-v2"} <= {x.actor for x in pool.members(spec) if x.speech})
 
     def test_only_a_complete_pool_supplies_the_viewer(self):
         import json
@@ -111,6 +113,28 @@ class AnimationPoolTests(unittest.TestCase):
             pool.run(self.spec,"list")
             read.assert_not_called()
             self.assertFalse((Path(sandbox)/"web").exists())
+
+    def test_staged_listing_never_publishes_and_does_not_read_old_receipts(self):
+        import tempfile
+        from unittest.mock import patch, Mock
+        with tempfile.TemporaryDirectory() as sandbox, patch.object(pool, "ROOT", Path(sandbox)), \
+                patch.object(pool.subprocess, "run",return_value=Mock(returncode=0)) as build, \
+                patch.object(pool.receipt, "read") as read:
+            pool.run(self.spec, "list", Path(sandbox)/"studio")
+            self.assertIn("--list", build.call_args.args[0])
+            self.assertEqual(build.call_count, 3)
+            read.assert_not_called()
+            self.assertFalse((Path(sandbox)/"studio").exists())
+
+    def test_recheck_cannot_approve_a_changed_solver_input(self):
+        from unittest.mock import patch, Mock
+        from thrum_pipeline.sculpt.joint import person
+        member = pool.members(self.spec)[0]
+        with patch.object(person, "animation_steps", return_value=[
+                Mock(check=True), person.Step("rig", (), (), (), (), 1)]), \
+                patch.object(person, "Book"), patch.object(person, "stale", return_value="changed: face"):
+            with self.assertRaisesRegex(ValueError, "needs --build.*rig, changed: face"):
+                pool.require_current(member, self.spec["performer"])
 
     def test_labels_are_optional_distinct_nonempty_names(self):
         for label in ["  ", 42, "b"]:

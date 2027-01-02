@@ -77,11 +77,15 @@ The registered cast lives in [animation_pool.json](../thrum_pipeline/sculpt/join
 
 ```sh
 export THRUM_OFFLINE=1
-.venv/bin/python -m thrum_pipeline.sculpt.joint.animation_pool --list
-.venv/bin/python -m thrum_pipeline.sculpt.joint.animation_pool --build
+.venv/bin/python -m thrum_pipeline.sculpt.joint.animation_pool --list --showcase .
+.venv/bin/python -m thrum_pipeline.sculpt.joint.animation_pool --build --showcase .
 ```
 
-The second command is the whole build. It calls `person.py` sequentially and uses the Mac queue for the work. To inspect an existing build run `--check`. The checks require different bodies, rest skeletons, faces and mouths, the same expression and clip names, and the same measured movement, timing and cameras. They reject a second export of the first skeleton. Look at each member’s `workspace/joint/<subject>/<tag>/person/animation/receipt.json` for the file and track fingerprints. The local comparison index in `web/.local-reference/pool.json` changes only after the group passes. If a member fails, it can still describe the previous successful run.
+The second command builds the cast in `workspace/animation-build`, calling `person.py` sequentially through the Mac queue. It keeps the studio's source actors intact. Use `--check --showcase .` to recheck the same inputs or `--build --showcase .` after a change. Omitting `--showcase` operates directly on the working copy and is intended for a separate build directory.
+
+The transfer checks require different bodies, rest skeletons, faces and mouths, the same expression and clip names, and the same measured movement, timing and cameras. They reject a second export of the first skeleton. Inside the build directory, see `workspace/joint/<subject>/<tag>/person/animation/receipt.json` for the file and track fingerprints.
+
+Set `showcase` to `false` on a comparison actor to keep it in the transfer checks without offering its fitted files in the viewer. Every offered actor needs a matching studio sculpt, a dressed mesh, fitted eyelids and a verified set of animation files. The loopback viewer switches via `web/.local-reference/showcase/index.json` only after all checks pass. An open tab keeps its version through every change of outfit or line. Reload to see the new one. All fitted files, portraits and comparison films stay local.
 
 The recording describes the performer’s action. The receiver’s bone lengths, hands, contacts, face and clothes must be fitted afresh. Watch the same moments across all actors before accepting changes. Check the approach to each gait separately from its steady cycles. Missing transition clips can cause a collision that never happens at steady speed.
 

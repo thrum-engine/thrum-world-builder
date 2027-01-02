@@ -32,6 +32,7 @@ class Member:
     label: str | None = None
     aliases: tuple[str, ...] = ()
     featured: bool = False
+    showcase: bool = True
 
     @property
     def display(self):
@@ -63,6 +64,8 @@ def members(spec: dict) -> list[Member]:
         if not isinstance(aliases, list) or not all(isinstance(a, str) and name.fullmatch(a) for a in aliases):
             raise ValueError("Expected a list of former actor ids")
         item = Member(**{**row, "aliases": tuple(aliases)})
+        if type(item.showcase) is not bool:
+            raise ValueError(f"Expected a boolean showcase selection for {item.actor}")
         if type(item.featured) is not bool or item.featured and any(m.featured for m in group):
             raise ValueError("Only one actor can be featured")
         for key in (item.actor, *item.aliases):
@@ -156,19 +159,37 @@ def catalogue(group: list[Member], rows: list[dict]) -> None:
         index.replace(directory/index.name)
 
 
-def run(spec: dict, mode: str) -> None:
+def require_current(member: Member, performer: str) -> None:
+    """A fresh receipt cannot certify a solver run on yesterday's inputs."""
+    from . import person
+
+    info = person.words(member.work, member.tag, member.actor, member.subject, "", performer)
+    book = person.Book(ROOT/member.work/member.tag/"person/animation")
+    for step in person.animation_steps(info, ROOT/member.sheets):
+        if not step.check and (why := person.stale(step, info, book)):
+            raise ValueError(f"{member.actor} needs --build ({step.name}, {why})")
+
+
+def run(spec: dict, mode: str, studio: Path | None = None) -> None:
     group = members(spec)
-    failed, rows = [], []
+    if studio is not None and studio.resolve() == ROOT.resolve():
+        from . import animation_workspace
+        return animation_workspace.run(ROOT, group, spec, mode)
+    failed, rows, reports = [], [], []
     for member in group:
         print(f"\n{member.actor} · {mode}", flush=True)
         cmd = command(member, spec["performer"], mode)
         try:
+            if mode == "check" and studio is not None:
+                require_current(member, spec["performer"])
             status = subprocess.run(cmd, cwd=ROOT, env={**os.environ, "THRUM_OFFLINE":"1"}).returncode
             if status:
                 raise ValueError(f"person.py exited with {status}")
             if mode != "list":
                 path = ROOT/member.work/member.tag/"person/animation/receipt.json"
-                row = receipt.read(path)["verified"]
+                report = receipt.read(path)
+                reports.append(report)
+                row = report["verified"]
                 print(f"{row['actor']} · {row['joints']} joints · {row['clips']} clips · "
                       f"{len(row['expressions'])} expressions · {row.get('captures', 0)} recorded films")
                 rows.append(row)
@@ -179,6 +200,10 @@ def run(spec: dict, mode: str) -> None:
         raise ValueError("Animation failed for " + ", ".join(failed))
     if mode != "list":
         moves = compare(spec, rows)
+        if studio is not None:
+            from .mocap.showcase import publish
+            index = publish(ROOT, studio, group, reports)
+            print(f"Showcase release {index['release']} in {studio}")
         catalogue(group, rows)
         print(f"Verified {len(rows)} distinct actors with {len(moves)} common recordings")
         print("  ".join(moves))
@@ -191,9 +216,11 @@ def main():
     mode.add_argument("--list", action="store_true", help="List needed work for each actor (default)")
     mode.add_argument("--build", action="store_true", help="Build and check each actor in the working copy")
     mode.add_argument("--check", action="store_true", help="Recheck existing exports and refresh local comparison films and receipts")
+    parser.add_argument("--showcase", type=Path, metavar="STUDIO_CRAFT",
+                        help="Publish the verified pool into STUDIO_CRAFT. Use . for an isolated build beside this studio")
     args = parser.parse_args()
     try:
-        run(json.loads(args.pool.read_text()), "build" if args.build else "check" if args.check else "list")
+        run(json.loads(args.pool.read_text()), "build" if args.build else "check" if args.check else "list", args.showcase)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         raise SystemExit(str(exc))
 

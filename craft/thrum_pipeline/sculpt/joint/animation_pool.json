@@ -15,7 +15,8 @@
       "tag": "v2",
       "sheets": "workspace/performance/sheets/rehearsal-new",
       "speech": true,
-      "label": "Rehearsal"
+      "label": "Rehearsal",
+      "showcase": false
     },
     {
       "subject": "ciara-new",
