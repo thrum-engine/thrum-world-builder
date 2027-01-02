@@ -8,9 +8,12 @@ So what is finer than some millimetres is taken from that picture, where its cam
 two differ in light, pixel by pixel, the grey of the skin (the second colour of relief.webp) is changed until they agree. What is dark there is also deep: with the light of a studio from all sides a pore is
 dark because little light finds its way in. So the same picture says how the surface rises and falls, and a lamp from the side and the shine on top find her pores too.
 
-Where that camera does not see her, round the sides of face and neck, no picture of hers shows pores at all. There her own skin is carried on: pieces of it from the nearest place that the picture does show.
+Where that camera does not see her, round the sides of face and neck, no picture of hers shows pores at all. There her own skin is carried on: the pores of the picture, without its freckles, in pieces from the
+nearest places where skin faces the camera. Not what the page was given in front: that only makes up for what the page shows there besides, and carried round it was three times as strong as any pore of hers.
 How strong they are the picture still says a good way round, for it sees the sides of a nose at a slant: too slanted to tell one pore from the next, and plain enough to tell smooth skin from rough. As strong as
 on the cheek they came from they lay on the nose like the strokes of a brush.
+
+All of it starts from the relief as the heads gave it, which is kept beside the skin (heads/). Laid on what an earlier run had left, the sides became rougher with every run.
 
 Freckles are no pores: their colour has been laid down before (skin_spots), and what is asked here is only what the page still lacks. Brows, lashes, eyes and hair before the forehead are left alone.
 
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import signal
 from pathlib import Path
 
@@ -29,6 +33,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
 
+from . import brow_skin
 from . import close_ups as C
 from . import skin_spots as S
 from .skin_sheets import DEEP, SHADE
@@ -41,11 +46,14 @@ GREY = 0.055  # natural log of light for a hundredth of a mm in the second colou
 DEPTH = 0.12  # mm deep for a natural log of 1 in darkness
 LASHES = 4.5  # mm round the opening of an eye
 TURNED = 0.5, 0.78  # cosine of the angle between skin and camera. On skin turned further a pore is so narrow in the picture that it comes out drawn into a dash, and along the jaw the dashes look like stubble
+FRONT = 0.8, 0.9  # the same, where skin may be carried from: pores that the picture shows at a slant are drawn together, and came out as worms
+RED = 0.46  # of what a freckle takes from blue light, as much does it take from red (skin.py); a pore takes as much from both
 SLANT = 0.12, 0.3  # the same, as far round as a picture can tell how strong the pores are, though no longer which
 ROUND = 2.0  # mm over which that is asked
 IN_LIGHT = 0.25  # of the relief, that a lamp sees as light and shade (relief_in_light). With more, pores are pits wherever light grazes the skin
 HEADS = 1.7  # times as strong as the large heads show it: the grey of folds and lines where nothing better is known. Drawn again they have so much less of it than the picture they belong to
 PIECE = 5.0  # mm from the middle of one carried piece of skin to the next
+NEAREST = 300  # places a piece is taken from by chance: of 40 the same pores came back every few millimetres
 CARRIED = 0.7  # of their strength, toward the sides, where pores are smaller than in the middle of a face
 FINER = {"ears": 0.6, "eyes": 0.5, "lips": 0.0, "brows": 0.6, "neck": 0.7}  # of that, on skin that has finer ones still
 LUMA = np.float32([0.2126, 0.7152, 0.0722])
@@ -60,6 +68,12 @@ def detail(v: np.ndarray, w: np.ndarray, mm: float, fine: float = FINE, broad: f
     """What of v lies between two blurs, asking only where w is."""
     blur = lambda s: v if s < 0.35 else cv2.GaussianBlur(v * w, (0, 0), s) / np.maximum(cv2.GaussianBlur(w, (0, 0), s), 1e-3)
     return (blur(fine / mm) - blur(broad / mm)) * (w > 0)
+
+
+def pores(photo: np.ndarray, skin: np.ndarray, mm: float) -> np.ndarray:
+    """What of a picture's fine detail is shade and no pigment, natural log of light."""
+    red, blue = (np.clip(detail(np.log(C.undone(photo)[..., c].astype(np.float32) + 0.006), skin, mm), -MOST, MOST) for c in (0, 2))
+    return (red - RED * blue) / (1 - RED)
 
 
 def places(at: np.ndarray, sure: np.ndarray, window: tuple, size: int, small: int = 1024) -> tuple[np.ndarray, np.ndarray]:
@@ -94,12 +108,13 @@ def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, le
     sure = skin * np.clip((facing - TURNED[0]) / (TURNED[1] - TURNED[0]), 0, 1) * told * np.clip(2 - edge / (0.5 * EDGE), 0, 1)
     a, b = (np.clip(detail(v, skin, mm), -MOST, MOST) for v in both)
     there = skin * np.clip((facing - SLANT[0]) / (SLANT[1] - SLANT[0]), 0, 1) * told * np.clip(2 - edge / (0.5 * EDGE), 0, 1)
+    front = sure * np.clip((facing - FRONT[0]) / (FRONT[1] - FRONT[0]), 0, 1)
     on, said = sure > 0.6, []
     for lo, hi in BANDS:
         p, q = (detail(v, skin, mm, lo / 2.35, hi / 2.35)[on] for v in both)
         said.append((float(q.std() / p.std()), float(np.corrcoef(p, q)[0, 1])))
     lean = [float((v[on] ** 3).mean() / v[on].std() ** 3) for v in (a, b)]
-    return {"d": a - b, "fine": (a, b), "there": there.astype(np.float32), "at": at, "sure": sure, "told": said, "lean": lean, "cm2": float(on.sum()) * mm * mm / 100, "photo": photo, "ours": ours, "mm": mm}
+    return {"d": a - b, "fine": (a, b), "there": there.astype(np.float32), "at": at, "sure": sure, "pores": pores(photo, skin, mm), "front": front.astype(np.float32), "told": said, "lean": lean, "cm2": float(on.sum()) * mm * mm / 100, "photo": photo, "ours": ours, "mm": mm}
 
 
 def carried(v: np.ndarray, cover: np.ndarray, need: np.ndarray, texel: float, seed: int = 5) -> np.ndarray:
@@ -119,7 +134,7 @@ def carried(v: np.ndarray, cover: np.ndarray, need: np.ndarray, texel: float, se
             y_, x_ = round(y), round(x)
             if not near[y_, x_]:
                 continue
-            at = np.atleast_1d(tree.query((y_, x_), k=min(40, len(known)))[1])
+            at = np.atleast_1d(tree.query((y_, x_), k=min(NEAREST, len(known)))[1])
             a, b = known[dice.choice(at)]
             to, of = np.s_[y_ - r : y_ + r + 1, x_ - r : x_ + r + 1], np.s_[a - r : a + r + 1, b - r : b + r + 1]
             out[to] += k * v[of]
@@ -154,10 +169,22 @@ def quieter(k: np.ndarray, sure: np.ndarray, own: np.ndarray, texel: float) -> n
 class Relief:
     """The relief of a head as the page reads it: height and grey, in millimetres and as natural log of light."""
 
-    def __init__(self, who: str, names: list[str]) -> None:
+    def __init__(self, who: str, names: list[str], afresh: bool = False) -> None:
+        """`afresh`: as the heads gave it, whatever an earlier run has laid on it."""
         self.maps, self.names = C.Maps(who), names
         maps = self.maps
         self.home, self.window, a = maps.home, maps.window, maps.about
+        kept, note = self.home / "heads/relief.webp", self.home / "heads/relief.json"
+        if not a.get("pores_from"):
+            kept.parent.mkdir(exist_ok=True)
+            shutil.copyfile(self.home / a["face_relief"], kept)
+            note.write_text(json.dumps({k: a.get(k) for k in ("relief_range_mm", "relief_in_two", "shade_range_mm")}))
+        elif afresh and kept.is_file():
+            maps.relief = np.asarray(Image.open(kept))
+            a |= json.loads(note.read_text())
+            del a["pores_from"]
+        elif afresh:
+            print("[pores] the relief as the heads gave it is gone: this run lays her skin on what the last one left", flush=True)
         self.size = maps.relief.shape[0]
         self.texel = S.LAYOUT * self.window[2] / self.size
         self.height = maps.height()
@@ -194,12 +221,13 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
     faces /= np.maximum(np.linalg.norm(faces, axis=-1, keepdims=True), 1e-6)
     label, out = C.areas_on(1024), []
     head = b.paint((np.asarray(b.skin.groups["head"]) > 0.5).astype(np.float64), 1024)[..., 0] > 0.5
-    leave = ((label == C.AREAS.index("brows") + 1) | (label == 0) & ~head).astype(np.float32)
+    leave = (brow_skin.on(who, 1024, brow_skin.UNDER) | (label == 0) & ~head).astype(np.float32)
     eyes = (label == C.AREAS.index("eyes") + 1).astype(np.float32)
-    relief = Relief(skin or who, names)
+    relief = Relief(skin or who, names, afresh=rounds > 0)
     n, texel = relief.size, relief.texel
     fade = cv2.resize(S.faded(relief.window), (n, n), interpolation=cv2.INTER_LINEAR)
-    rest, old, hers, seen = relief.grey, relief.height, np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
+    rest, old = relief.grey, relief.height
+    hers, seen, theirs, shown = (np.zeros((n, n), np.float32) for _ in range(4))
     for turn in range(rounds + 1):
         said = []
         page, total, much = C.Close(who, skin, name, max(C.own_height(book[k]) or 2200 for k in names), names[0]), 0, 0
@@ -210,6 +238,9 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
                 w = w * fade
                 v = cv2.remap(got["d"].astype(np.float32), to[..., 0], to[..., 1], cv2.INTER_CUBIC, borderValue=0)
                 total, much = total + v * w, much + w
+                if turn == rounds - 1:
+                    to, w = places(got["at"], got["front"], relief.window, n)
+                    theirs, shown = theirs + w * cv2.remap(got["pores"].astype(np.float32), to[..., 0], to[..., 1], cv2.INTER_CUBIC, borderValue=0), shown + w
                 if turn == rounds and sides:
                     said.append(strength(got, relief.window))
                 out.append((turn, k, got["told"], got["lean"]))
@@ -243,7 +274,7 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
             need = CARRIED * np.sqrt(np.clip(1 - seen**2, 0, 1)) * fade * (label_in(head.astype(np.uint8), relief.window, n) > 0)
             for area, k in FINER.items():
                 need = need * (1 - (1 - k) * cv2.GaussianBlur((part == C.AREAS.index(area) + 1).astype(np.float32), (0, 0), 1 / texel))
-            more = carried(hers, seen, need, texel) * need
+            more = carried(theirs / np.maximum(shown, 1e-4), np.clip(shown, 0, 1), need, texel) * need
             relief.grey, relief.height = relief.grey + more, relief.height + DEPTH * more
             log(f"[pores] {100 * float((seen[need > 0] > 0.5).mean()) if (need > 0).any() else 100:.0f}% of the head her picture shows, over the rest its skin is carried on", flush=True)
         relief.write()

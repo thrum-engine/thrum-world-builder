@@ -81,6 +81,43 @@ class Pores(unittest.TestCase):
             self.assertEqual(json.loads((folder / "skin.json").read_text())["shade_soft_mm"], 0)
 
 
+    def test_a_freckle_is_no_pore(self) -> None:
+        y, x = np.mgrid[:200, :200]
+        dot = lambda a, b: np.exp(-((x - a) ** 2 + (y - b) ** 2) / (2 * 2.5**2))[..., None]
+        light = 0.5 * np.exp(-0.2 * dot(60, 100) * np.array([P.RED, 0.67, 1.0]) - 0.2 * dot(140, 100))
+        photo = np.rint(255 * np.where(light > 0.0031308, 1.055 * light ** (1 / 2.4) - 0.055, 12.92 * light)).astype(np.uint8)
+        v = P.pores(photo, np.ones((200, 200), np.float32), 0.125)
+        self.assertLess(v[100, 140], -0.08)
+        self.assertLess(abs(v[100, 60]), 0.012)
+
+    def test_a_second_run_starts_where_the_first_did(self) -> None:
+        """What was laid on the sides in one run is no longer there when the next one begins."""
+        rng = np.random.default_rng(3)
+        made = rng.integers(100, 156, (64, 64, 3), np.uint8)
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            Image.fromarray(made).save(home / "relief.webp", lossless=True)
+            about = {"relief_range_mm": 0.2, "relief_in_two": True, "shade_range_mm": 0.12, "face_shade": 0.013, "face_relief": "relief.webp"}
+            (home / "skin.json").write_text(json.dumps(about))
+
+            kind = C.Maps
+
+            def maps(_):
+                a = json.loads((home / "skin.json").read_text())
+                m = kind.__new__(kind)
+                m.home, m.window, m.about, m.relief = home, (0.0, 0.0, 0.4), a, np.asarray(Image.open(home / a["face_relief"]))
+                return m
+
+            with mock.patch.object(P.C, "Maps", maps):
+                first = P.Relief("x", ["cast"], afresh=True)
+                grey, height = first.grey.copy(), first.height.copy()
+                first.grey, first.height = grey + 0.05, height + 0.01
+                first.write()
+                after, again = P.Relief("x", ["cast"]), P.Relief("x", ["cast"], afresh=True)
+        self.assertGreater(float((after.grey - grey).mean()), 0.04)
+        np.testing.assert_allclose(again.grey, grey, atol=1e-6)
+        np.testing.assert_allclose(again.height, height, atol=1e-6)
+
     def test_her_skin_is_carried_on_as_strong_as_it_is_and_only_from_where_it_was_seen(self) -> None:
         n, texel = 900, 0.1
         v = np.random.default_rng(1).normal(0, 0.02, (n, n)).astype(np.float32)
