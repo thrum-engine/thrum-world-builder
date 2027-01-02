@@ -41,3 +41,28 @@ class ColourMotion(unittest.TestCase):
         quiet = performance.denoise(fields, samples*0.)
         self.assertGreater(float(quiet[1].max()), 1.)
         np.testing.assert_array_equal(performance.denoise(fields[:1], samples[:1]), fields[:1])
+
+    def test_one_colour_transition_has_one_location_for_different_seeds(self):
+        y = np.arange(120.)[:, None]
+        red = .5*(1.+erf((y-60.2)/2.))
+        border = np.array([142., 147., 201.]) + red[..., None]*[-18, -50, 0]
+        image = np.broadcast_to(border, (120, 110, 3)).copy()
+        seed = np.array([[30., 54.], [45., 60.], [62., 67.]])
+        result, response = colour.locate(image, seed, np.ones(3), 4.)
+        self.assertTrue(np.all(response > .04))
+        self.assertLess(float(np.ptp(result)), .15)
+        np.testing.assert_allclose(result, 60.2, atol=.5)
+
+    def test_slow_travel_has_no_half_pixel_jump(self):
+        y = np.arange(102.)[:, None]
+        positions = np.arange(38., 41., .0625)
+        for scale in (1.5, 2.8, 4.):
+            found = []
+            for pos in positions:
+                red = .5*(1.+erf((y-pos)/2.))
+                rgb = np.array([142., 147., 201.]) + red[..., None]*[-18, -50, 0]
+                bgr = np.broadcast_to(rgb, (102, 90, 3)).copy()
+                where, strength = colour.locate(bgr, np.array([[45., 41.]]), np.ones(1), scale)
+                found.append(where[0])
+                self.assertGreater(strength[0], .04)
+            np.testing.assert_allclose(np.diff(found), np.diff(positions), atol=.01)

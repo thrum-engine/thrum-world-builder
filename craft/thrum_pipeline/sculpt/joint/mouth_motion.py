@@ -109,6 +109,26 @@ def border(patch, exposure, initial, pigment_mm):
     return weight, target
 
 
+def material_border(patch, height, edge, i):
+    """Match the support around a colour transition to the transition itself.
+
+    Confidence belongs to the material stations that could be projected.
+    Interpolating confidence times displacement prevents a missing or
+    occluded neighbour from pulling this strip toward zero. Unobserved
+    strips retain the registered semantic boundary.
+    """
+    if edge is None or edge.rays is None:
+        return height
+    confidence = np.zeros(2*COUNT)
+    confidence[edge.rays] = edge.weight[i]
+    observed = np.zeros_like(confidence)
+    observed[edge.rays] = edge.down[i]
+    stations = np.arange(2*COUNT)
+    chart = np.interp(patch.p[:, 0], patch.seam[:, 0], np.arange(COUNT)) + COUNT*patch.lower
+    support = np.interp(chart, stations, confidence)
+    return (1.-support)*height + np.interp(chart, stations, confidence*observed)
+
+
 def profile(patch, measured, i, exposure, field):
     """Follow the outside contour, allowing teeth inside the open interval."""
     camera, curve = measured.camera[i], measured.curve[i]
@@ -171,6 +191,7 @@ def solve(patch, prior, measured, corners, cameras, i, pigment_mm):
     anchor[[0, COUNT-1, COUNT, -1]] = 2.
     strength = anchor[:, None] * np.array([1.5, 6.5, .15])
     skin, height = border(patch, exposure, initial, pigment_mm)
+    height = material_border(patch, height, measured.colour, i)
     load = .52 * exposure.outer_confidence * skin * patch.mass
     diagonal[:, 1] += load
     source[:, 1] += load*height

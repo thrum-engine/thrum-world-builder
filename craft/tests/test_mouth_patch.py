@@ -144,3 +144,17 @@ class VisibleSurface(unittest.TestCase):
         data["edge"][:, 2] = data["edge"][:, 1]
         with self.assertRaises(ValueError):
             patch.Patch(data, p)
+
+    def test_only_the_observed_roll_receives_colour_motion(self):
+        from types import SimpleNamespace
+        # The right neighbour is invisible. Its height must not be used
+        # even by a vertex between the two stations.
+        shape = SimpleNamespace(p=np.array([[15.], [15.5], [16.], [15.]]),
+                                lower=np.array([0, 0, 0, 1]),
+                                seam=np.arange(33.)[:, None])
+        edge = SimpleNamespace(rays=np.array([15, 16]), weight=np.array([[1., 0.]]),
+                               down=np.array([[2., 12.]]))
+        height = np.full(4, -1.)
+        np.testing.assert_allclose(motion.material_border(shape, height, edge, 0), [2., .5, -1., -1.])
+        np.testing.assert_array_equal(motion.material_border(shape, height, None, 0), height)
+        self.assertTrue(np.all(height == -1.))
