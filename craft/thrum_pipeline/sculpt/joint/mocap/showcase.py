@@ -135,9 +135,11 @@ def copy_item(web: Path, destination: Path, name: str, expected: str) -> str:
     return relative.as_posix()
 
 
-def activate(directory: Path, staged: Path, members: list, files: dict) -> dict:
+def activate(directory: Path, staged: Path, members: list, files: dict, reviewed: str | None = None) -> dict:
     version = json.dumps([members, files], sort_keys=True, allow_nan=False).encode()
     release = hashlib.sha256(version).hexdigest()
+    if reviewed is not None and release != reviewed:
+        raise ValueError("The animation package changed since review. Check the latest build before activation.")
     final = directory/release
     if final.exists():
         for key, sha in files.items():
@@ -150,7 +152,8 @@ def activate(directory: Path, staged: Path, members: list, files: dict) -> dict:
     return index
 
 
-def publish(build: Path, studio: Path, group: list, reports: list[dict]) -> dict:
+def publish(build: Path, studio: Path, group: list, reports: list[dict], *, reviewed: str | None = None) -> dict:
+    """Optionally pin publication to the exact package inspected on a staging viewer."""
     if build.resolve() == studio.resolve():
         raise ValueError("Build the fitted skeleton separately from the studio actors")
     # All subjects are compared by the pool before publication. Only
@@ -191,4 +194,4 @@ def publish(build: Path, studio: Path, group: list, reports: list[dict]) -> dict
         for (member, _), row in zip(offered, members, strict=True):
             if row["studio"] != match_sculpt(build, studio, member):
                 raise ValueError("Studio character changed during publication")
-        return activate(directory, staged, members, files)
+        return activate(directory, staged, members, files, reviewed)

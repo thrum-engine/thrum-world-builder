@@ -89,6 +89,20 @@ class LocalViewer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Damaged"):
             self.publish()
 
+    def test_a_fresh_but_unreviewed_rig_cannot_replace_the_reviewed_build(self):
+        old = self.publish()
+        with patch.object(showcase, "paths", return_value=self.files):
+            def promote():
+                return showcase.publish(self.build, self.studio, [self.member], [self.report], reviewed=old["release"])
+
+            self.assertEqual(promote(), old)
+            (self.web/self.source).write_bytes(b"new")
+            self.files[self.source] = showcase.digest(self.web/self.source)
+            with self.assertRaisesRegex(ValueError, "changed since review"):
+                promote()
+        self.assertEqual(json.loads((self.directory/"index.json").read_text()), old)
+        self.assertEqual({p.name for p in self.directory.iterdir()}, {"index.json", old["release"]})
+
     def test_publication_requires_the_same_face_calibration_but_allows_other_studies(self):
         def set_light(root, strength, hair):
             (root/"web/public/actors"/self.actor/"targets.json").write_text(json.dumps({

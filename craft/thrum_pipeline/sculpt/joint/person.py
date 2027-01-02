@@ -616,7 +616,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
     # with the same solver, vertex supports and corrective shapes as the page.
     steps += [
         replace(motion, after=("rig", "flesh") + (("expressions",) if sheets is not None else ()),
-                checks_only=tuple(source + "mocap/" + tool + ".py" for tool in ("verify", "receipt", "comparison", "check")),
+                checks_only=tuple(source + "mocap/" + tool + ".py" for tool in ("verify", "receipt", "comparison", "check", "showcase")),
                 incomplete=lambda v: verify.incomplete(ROOT, v["id"], v["performer"]),
                 reads=(*motion.reads, "{L}/softbody/{id}/flesh.json", "{L}/softbody/{id}/flesh.bin",
                        "{L}/softbody/body.json", "{L}/softbody/body.bin", "web/lab/softbody/flesh.rs",

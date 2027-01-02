@@ -272,7 +272,7 @@ class Continuation(unittest.TestCase):
         folder = "thrum_pipeline/sculpt/joint/mocap/"
         files = {folder+f+".py": "1" for f in ("verify", "stereo")}
         book = Mock(done={"motion": dict(ok=True, read=files)})
-        book.reading.return_value = {**files, **{folder+k+".py": "2" for k in ("verify","check","comparison","receipt")}}
+        book.reading.return_value = {**files, **{folder+k+".py": "2" for k in ("verify","check","comparison","receipt","showcase")}}
         self.assertEqual(person.stale(step, self.w, book), "")
         book.reading.return_value[folder+"stereo.py"] = "2"
         self.assertEqual(person.stale(step, self.w, book), "changed: "+folder+"stereo.py")
