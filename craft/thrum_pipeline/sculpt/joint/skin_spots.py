@@ -40,6 +40,9 @@ LEAVE = ("brows", "lips")
 LAYOUT = 916.0  # mm of a face to one width of the layout, which all people share
 BESIDE = 4.5  # mm round where a face has its brows: a brow in a picture is never quite where ours is, and its edge was laid down as spots
 BEFORE = 1.5  # mm beside an edge where one piece of skin stands before another
+YELLOW = 1.5, 2.2  # times as yellow for its lightness as her skin usually is: perhaps hair, and surely
+HEAD_OF_HAIR = 500.0  # mm2 of sure hair in one piece: more than a brow, far more than a freckle
+BESIDE_HAIR = 7.0  # mm beside it within which what may be hair is hair
 LASHES = 7.0  # mm round the opening of an eye in which lashes and their shade lie. The area called eyes reaches from the brow far down the cheek, where the freckles are
 
 
@@ -75,13 +78,21 @@ def spots(hers: np.ndarray, ours: np.ndarray, soft: tuple[np.ndarray, np.ndarray
 
 
 def no_hair(photo: np.ndarray, skin: np.ndarray, mm: float, keep: float = 3.0) -> np.ndarray:
-    """1 on open skin of the photograph, 0 on hair and up to `keep` millimetres beside it, where single hairs lie. Hair swallows far more blue, for its red, than any freckle."""
+    """1 on open skin of the photograph, 0 on hair and up to `keep` millimetres beside it, where single hairs lie. Hair swallows far more blue, for its red, than any freckle; and a head of it is yellower
+    for how light it is than skin is anywhere, in the light and in the shade. Taken for skin, its colour is painted on the neck and the shoulder it lies on."""
     c = cv2.GaussianBlur(colours(photo), (0, 0), 0.5 / mm)
     usual = np.median(c[skin > 0], 0)
     lab = cv2.cvtColor(cv2.GaussianBlur(photo, (0, 0), 0.5 / mm).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     dark = lab[..., 0] < 0.55 * np.median(lab[..., 0][skin > 0])
     hair = ((c[..., 2] < usual[2] - 0.75) | dark).astype(np.uint8)
     hair = cv2.morphologyEx(hair, cv2.MORPH_OPEN, np.ones((round(0.8 / mm) | 1,) * 2, np.uint8))
+    yellow = lab[..., 2] / np.maximum(lab[..., 0], 8)
+    yellow = yellow / max(float(np.median(yellow[skin > 0])), 0.1)
+    _, piece, size, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx((yellow > YELLOW[1]).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((round(1.0 / mm) | 1,) * 2, np.uint8)))
+    big = size[:, 4] * mm * mm > HEAD_OF_HAIR
+    big[0] = False
+    beside = cv2.distanceTransform(1 - big[piece].astype(np.uint8), cv2.DIST_L2, 5) * mm  # the shade beneath her chin is yellow too, but far from any
+    hair |= ((beside < BESIDE_HAIR) & (yellow > YELLOW[0])).astype(np.uint8)
     return np.clip(cv2.distanceTransform(1 - hair, cv2.DIST_L2, 5) * mm / keep - 1, 0, 1).astype(np.float32)
 
 

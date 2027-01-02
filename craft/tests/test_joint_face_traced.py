@@ -65,7 +65,7 @@ def shot(photo: np.ndarray, page: np.ndarray, mm: float, **more) -> f.Shot:
     s, light = object.__new__(f.Shot), lambda im: np.log(np.maximum(f.undone(im).astype(np.float32), 2e-3))
     at = np.dstack([0.2 + 0.0004 * x, 0.2 + 0.0004 * y])
     flat = lambda v: np.full((h, w), v, np.float32)
-    s.__dict__.update(photo=photo, ours=page, mm=mm, at=at, under=at, log=[light(photo), light(page)], bare=light(page), scalp=light(page), leans=flat(1), skin=flat(1), aslant=flat(1), zone=flat(0),
+    s.__dict__.update(photo=photo, ours=page, mm=mm, at=at, under=at, log=[light(photo), light(page)], bare=light(page), scalp=light(page), leans=flat(1), skin=flat(1), aslant=flat(1), open=flat(1), zone=flat(0),
                       around=flat(0), area=np.ones((h, w), int), lids=np.zeros((h, w), bool))
     s.__dict__.update(more)
     return s
@@ -90,6 +90,14 @@ class Hairline(unittest.TestCase):
         self.assertLess(w[120:, :].max(), 0.05)
         self.assertLess(w[:30].max(), 0.05)  # further in hair hides it
         np.testing.assert_allclose(want[97, 100], (s.log[0] - s.scalp)[97, 100], atol=0.03)
+
+    def test_a_scalp_seen_through_hair_is_brown_and_never_gold(self):
+        gold, shade = np.float32([0.0, -0.3, -1.2]), np.float32([-0.9, -1.0, -1.1])
+        brown = f.through_hair(gold)
+        self.assertLess(brown @ f.LIGHT, -0.4)
+        self.assertLess(brown[0] - brown[2], 0.8)
+        np.testing.assert_allclose(f.through_hair(shade) @ f.LIGHT, shade @ f.LIGHT, atol=1e-5)
+        np.testing.assert_allclose(f.through_hair(np.zeros(3, np.float32)), 0, atol=1e-6)
 
     def test_a_freckle_is_no_hair(self):
         photo = painted(260, 200, SKIN)

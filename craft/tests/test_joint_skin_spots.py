@@ -62,6 +62,17 @@ class Spots(unittest.TestCase):
         self.assertEqual(on[203, 203], 1)
         self.assertEqual(on[100, 150], 1)
 
+    def test_light_hair_on_a_shoulder_is_hair_and_the_shade_under_a_chin_is_skin(self):
+        mm = 0.25
+        im = np.full((400, 400, 3), (206, 166, 142), np.uint8)
+        im[:, :120] = (126, 80, 46)  # a lock in full light: for its red it swallows no more blue than a freckle
+        im[:, 120:132] = (158, 111, 78)  # where it gets thin
+        im[200:230, 160:] = (140, 98, 74)  # shade
+        on = S.no_hair(im, np.ones((400, 400), np.float32), mm, 1.0)
+        self.assertEqual(on[:, :134].max(), 0)
+        self.assertEqual(on[215, 300], 1)
+        self.assertEqual(on[100, 300], 1)
+
     def test_pixels_come_to_lie_on_their_place_of_the_face(self):
         at = np.dstack(np.meshgrid(np.linspace(0.1, 0.2, 200), np.linspace(0.2, 0.3, 200))).astype(np.float32)
         at[::3] = np.nan

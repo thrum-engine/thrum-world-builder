@@ -190,6 +190,7 @@ class Shot:
         place = np.nan_to_num(self.at)
         facing, self.leans = (np.nan_to_num(C.read(n, np.nan_to_num(at))) @ np.asarray(cam["back"], np.float32) for at in (self.at, self.under))
         skin = known(self.at).astype(np.float32)
+        self.open = no_hair(self.photo, skin, mm, 3.0)  # the shade of a lock, and the single strands beside it
         skin *= no_hair(self.photo, skin, mm, 1.0) * no_hair(self.ours, skin, mm, 1.0)
         self.skin, self.aslant = skin * ramp(facing, *TURNED), skin * ramp(facing, *SLANT)
         self.log = [np.log(np.maximum(undone(im).astype(np.float32), 2e-3)) for im in (self.photo, self.ours)]
@@ -247,7 +248,7 @@ class Shot:
     def hue(self) -> tuple[np.ndarray, np.ndarray]:
         """How much redder and bluer the picture is than the page, broadly, all over the skin one sees; lips, lids and brows have been seen to."""
         y = [log @ LIGHT for log in self.log]
-        w = self.aslant * (1 - self.zone) * (1 - self.around) * ~self.lids * (self.area != C.AREAS.index("lips") + 1) * (1 - self.line[1])
+        w = self.aslant * self.open * (1 - self.zone) * (1 - self.around) * ~self.lids * (self.area != C.AREAS.index("lips") + 1) * (1 - self.line[1])
         for v in y:
             w = w * (v > np.median(v[self.skin > 0.5]) + np.log(DEEP))
         d = self.log[0] - self.log[1] - np.subtract(*y)[..., None]
@@ -362,6 +363,14 @@ def put_on_skin(who: str, shot: Shot) -> None:
     saved(face, maps.home / a["face"])
 
 
+def through_hair(left: np.ndarray) -> np.ndarray:
+    """The stain of a scalp seen through hair, natural log: brown, never gold. A place as yellow as hair is as dark as hair in the shade, for the gloss of hair is not on the skin."""
+    line = np.minimum(left, 0.0)
+    y = (line @ LIGHT)[..., None]
+    line = y + 0.6 * (line - y)
+    return line + np.minimum(0.0, -0.6 * (line[..., 0] - line[..., 2]) - line @ LIGHT)[..., None]
+
+
 def put_on_brows(who: str, shot: Shot) -> None:
     home = C.WEB / "lab/eyes" / who
     about = json.loads((home / "lashes.json").read_text())
@@ -394,7 +403,7 @@ def put_on_brows(who: str, shot: Shot) -> None:
     want, sure_ = laid_down(shot.under, c, line, tuple(box), size)
     left += want * (sure_ * (sure_ > 0.02) * (brow + lid <= 0))[..., None]
     # Scalp in the shade of her hair would have to be made as bright as straw to look as light as the strands before it. That is their business, and it shone out at the temples as soon as she turned.
-    left = np.where(((sure_ > 0.02) & (brow + lid <= 0))[..., None], np.minimum(left, 0.0), left)
+    left = np.where(((sure_ > 0.02) & (brow + lid <= 0))[..., None], through_hair(left), left)
     # Skin of the lids that is tucked away now shows when they close.
     label = C.read(C.areas_on(2048), place, how=cv2.INTER_NEAREST) == C.AREAS.index("eyes") + 1
     seen = ramp(sure, 0.1, 0.5)[..., None]
