@@ -457,6 +457,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
              (HERE + 'actor {W} --tag {tag} --publish "{name}" --fit-rig',), 5),
         replace(original["flesh"], after=("rig",), reads=(*BODY, source + "softbody/*.py", source + "playground.py", "web/lab/softbody/flesh.rs")),
     ]
+    lid_steps = ()
     if sheets is not None:
         from .performance_refs import layout, selected
 
@@ -471,6 +472,16 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
                        for tail in (".png", "_half.png"))
         neutral = "{P}/{who}_neutral.png"
         cast = "{P}/{pictures}_cast.png"
+        if there(cast.format(**w)):
+            shut = "{P}/{pictures}_eyes_closed.png"
+            lid_steps = ("fitted lids",)
+            steps.append(Step(
+                "fitted lids", ("rig",),
+                (*BODY, *STAND, final, cast, shut, "{V}/onto_cast.json", "{V}/lids_short.json",
+                 "{V}/nails.npz", "{L}/skin/{id}/skin.json", "{L}/skin/{id}/pigment.webp",
+                 "{L}/skin/model.npz", source + "animation_lids.py", source + "eyelids.py"),
+                ("{L}/eyes/{id}/lids.bin", "{L}/eyes/{id}/lids.json"),
+                (HERE + "animation_lids {W} {tag} {id} " + cast + " " + shut,), 6))
         # A sharper redraw may be a different mouth. Use the same casting
         # for the line, pigment boundary, creases, corners and brightness.
         portraits = cast if there(cast.format(**w)) else " ".join(
@@ -615,7 +626,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
              "{L}/motion/{id}/clips.json", source + "clothing/*.py"),
              tuple("{L}/clothing/{id}/" + f for f in ("wardrobe.json", "base.bin", "base.json", "sport.bin", "sport.json")),
              tuple(HERE + "clothing {W} --tag {tag} --publish {id} --only " + k for k in ("base", "sport")), 4),
-        Step("check: animation files", ("clothing",) + (("crowns", "living") if sheets else ())
+        Step("check: animation files", ("clothing",) + lid_steps + (("crowns", "living") if sheets else ())
              + (("voice",) if voice and not captured else ()), (), ("{V}/person/animation/receipt.json",),
              (HERE + "mocap.verify {id} {performer}" + (" --performance" if sheets else "")
               + (" --captured --rest " + rest if captured else " --voice" if voice else "")

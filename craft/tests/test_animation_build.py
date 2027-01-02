@@ -24,6 +24,7 @@ class Performances(HeadArchive, unittest.TestCase):
             folder.mkdir(parents=True)
             redrawn = folder/"model_neutral.png"
             redrawn.touch()
+            self.assertNotIn("fitted lids", {s.name for s in person.animation_steps(w, self.root)})
             def step():
                 return next(s for s in person.animation_steps(w, self.root) if s.name == "mouth")
             self.assertIn("--portrait", step().run[-1])
@@ -37,9 +38,42 @@ class Performances(HeadArchive, unittest.TestCase):
             self.assertIn("workspace/studies/mouth/real/{id}/lips.json", step().makes)
             self.assertEqual(mouth_lips.portraits([folder]), [master])
             self.assertEqual(mouth_lips.portraits([redrawn, master]), [master])
+            graph = {s.name: s for s in person.animation_steps(w, self.root)}
+            lids = graph["fitted lids"]
+            self.assertEqual(lids.after, ("rig",))
+            self.assertIn("fitted lids", graph["check: animation files"].after)
+            self.assertIn("{V}/onto_cast.json", lids.reads)
+            self.assertIn("{P}/{pictures}_cast.png", lids.reads)
+            for path in ("{L}/skin/{id}/skin.json", "{L}/skin/{id}/pigment.webp", "{L}/skin/model.npz"):
+                self.assertIn(path, lids.reads)
+            self.assertIn("{L}/eyes/{id}/lids.bin", lids.makes)
+            self.assertIn(str(master.relative_to(self.root)), lids.run[0].format(**w))
             (folder/"other_cast.png").touch()
             with self.assertRaisesRegex(ValueError, "one casting"):
                 mouth_lips.portraits([folder])
+
+    def test_eyelid_motion_uses_only_the_matching_cast_camera(self):
+        from unittest.mock import patch
+        from thrum_pipeline.sculpt.joint import animation_lids, eyelids
+
+        version = self.root / "v1"
+        version.mkdir()
+        note = version / "onto_cast.json"
+        portrait = self.root / "different-name_cast.png"
+        shut = self.root / "different-name_eyes_closed.png"
+        camera = {"position": [0.0, 0.1, 0.6]}
+        args = (self.root, "v1", "model-v1", portrait)
+        with patch.object(eyelids, "build") as build:
+            note.write_text(json.dumps({"picture": "another_cast", "camera": camera}))
+            with self.assertRaisesRegex(ValueError, "face alignment"):
+                animation_lids.fit(*args, shut)
+            build.assert_not_called()
+            note.write_text(json.dumps({"picture": portrait.stem, "camera": camera}))
+            animation_lids.fit(*args, shut)
+            build.assert_called_once_with(*args, shut=shut, camera=camera)
+            note.unlink()
+            animation_lids.fit(*args, shut)
+            build.assert_called_with(*args, shut=shut, camera=None)
 
     def test_expression_geometry_matches_the_exported_rest(self):
         from unittest.mock import patch
