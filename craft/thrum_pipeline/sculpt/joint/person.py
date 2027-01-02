@@ -542,7 +542,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
             (*(archive + "/*." + suffix for suffix in ("json", "wav", "mp4")),
              archive+"/observations/*.npz", archive+"/observations/index.json", *originals,
              "{V}/detail_rest.npy", final, source+"speech/*.py", source+"lip_boundary.py", source+"film_reader.py",
-             source+"face_reader.py", source+"filmed.py", source+"mocap/recording.py"),
+             source+"face_reader.py", source+"filmed.py", source+"mouth_edges.py", source+"mocap/recording.py"),
             ("{L}/speech/{id}/speech.json", "{L}/speech/{id}", "web/.local-reference/{id}/index.json",
              *("web/.local-reference/{id}/" + name for name in movies)),
             (*measure, HERE + "speech.replay {who} --actor {id} --rest " + rest + " --measured-only",

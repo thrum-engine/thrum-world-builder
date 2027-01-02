@@ -139,6 +139,8 @@ class Performances(HeadArchive, unittest.TestCase):
             graph = person.animation_steps(w, self.root, voice=True)
         crowns = next(s for s in graph if s.name == "crowns")
         self.assertTrue(any("--master-library" in cmd for cmd in crowns.run))
+        capture = next(s for s in graph if s.name == "captured speech")
+        self.assertTrue(any(f.endswith("/mouth_edges.py") for f in capture.reads))
         for tool in ("mouth_motion", "mouth_folds", "mouth_roll", "mouth_performance",
                      "mouth_membrane", "lip_flow", "lip_capture", "mouth_teeth", "mouth_anatomy",
                      "mouth_contact", "mouth_occlusion", "mouth_gum", "mouth_data", "mouth_edges",

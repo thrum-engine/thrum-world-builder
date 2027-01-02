@@ -191,6 +191,58 @@ def extend(values: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return np.interp(np.arange(len(valid)), ids, values[ids]) if len(ids) else np.zeros(len(valid))
 
 
+def cutting_edges(image, mask, box, centre, pixels):
+    """Read both edges at common, unobstructed columns of the original film.
+
+    The colour of a shadowed lower incisor can resemble the inner lip. Its
+    length is still measurable if there is a clear dark gap above it. Use
+    the same optical boundaries as the rigid dental fit and require both
+    sides of the centre ray. An isolated glint cannot locate the jaw.
+    """
+    from ..mouth_edges import refine, visible
+
+    def edge(upper):
+        x, y = visible(mask, box, centre, pixels, upper=upper)
+        keep = abs(x) <= 3.+.5/pixels
+        return refine(image, centre, pixels, (x[keep], y[keep]), upper=upper)
+
+    x, top = edge(True)
+    if not len(x):
+        return None
+    y, bottom = edge(False)
+    common, a, b = np.intersect1d(x, y, assume_unique=True, return_indices=True)
+    gap = bottom[b] - top[a]
+    valid = (gap*pixels > 1.) & (abs(common) <= 3.)
+    if valid.sum() < max(4, 3*pixels):
+        return None
+    # More than half the central strip must resolve both edges, including
+    # a shared patch on either side of the inter-incisor contact.
+    support = common[valid]
+    if support.min() >= -1. or support.max() <= 1.:
+        return None
+    levels = np.stack((top[a[valid]], bottom[b[valid]]))
+    mid = np.median(levels, axis=1)
+    spread = np.median(abs(levels-mid[:, None]), axis=1)
+    if np.max(spread)*pixels > 1. or (mid[1]-mid[0])*pixels <= 1.:
+        return None
+    return mid
+
+
+def register_edges(middle, edges, pixels):
+    """Place measured tips between the corrected lips. Leave censored rows alone."""
+    out = middle.copy()
+    for row, tips, px in zip(out, edges, pixels, strict=True):
+        if tips is None:
+            continue
+        top, bottom = row[:2]
+        upper, lower = tips
+        visible = np.array([upper-top, bottom-lower])
+        if np.all(visible*px >= 1.):
+            row[2:4] = tips
+            row[4:] = visible
+    return out
+
+
 def exposures(centre: np.ndarray) -> np.ndarray:
     """An edge is informative only when it ends inside the mouth. In a slit
     filled by enamel we cannot tell where a hidden tooth actually ends.
@@ -295,7 +347,7 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
             raise ValueError("A calibrated multiview performance is required for lip landmarks")
         strips_rgb = [] if clearance is not None else None
         observed = lip_pixels.load(markers, len(gap), track["size"], fps)
-        changes = []
+        changes, edges = [], []
 
         def sample(i, image):
             if tuple(image.shape[:2]) != tuple(track["size"]):
@@ -306,6 +358,8 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
                 tongue.append(height > 0)
                 if heights is not None:
                     heights.append(height)
+            mid = points[i, :, CENTRE].mean(0)
+            edges.append(cutting_edges(image, parts[i], boxes[i], mid, mm[i]))
             changes.append(lip_pixels.observe(image, points[i], mm[i], observed[i], gap[i], centre[i]))
 
     tips = corners(clip, points, mm, marks, fps, strips=strips, boundary=sample)
@@ -320,6 +374,8 @@ def measure(clip: Path, track: dict, segmented, *, markers=None, tongue=None, he
         # the remaining tooth, never a second loss from the new lip edge.
         from . import rim_colour
         middle = rim_colour.measured(middle, strips)
+        if markers is not None:
+            middle = register_edges(middle, edges, mm)
     result = np.column_stack([down, exposures(middle), gap, line, right, tips])
     if markers is not None:
         centre_x = points[:, :, CENTRE, 0].mean(1)
