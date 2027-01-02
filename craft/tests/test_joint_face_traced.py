@@ -177,6 +177,37 @@ class Specks(unittest.TestCase):
         self.assertGreater((out[lash] @ f.LIGHT).min(), -0.2)
 
 
+class Lid(Specks):
+    def setUp(self):
+        super().setUp()
+        edge = 140 - 40 * np.sqrt(np.clip(1 - ((self.x - 200) / 110) ** 2, 0, 1))
+        self.fold = edge - 40  # 5 mm above the eye
+        self.at[..., 1] -= 0.003 * (self.y < self.fold)  # under it 3 mm of the layout are hidden
+        self.lid = (self.y > self.fold + 8) & (self.y < edge - 6) & (abs(self.x - 200) < 70)
+
+    def test_the_lid_takes_its_broad_colour_and_neither_the_gaps_between_lashes_nor_the_fold(self):
+        photo, page = painted(320, 400, SKIN), painted(320, 400, (190, 160, 150))
+        over = (self.y > self.fold) & (self.y < 140) & ~self.eye
+        photo[over & (self.x % 14 < 3)] = (70, 45, 38)  # lashes, as far up as the fold
+        photo[over & (self.x % 14 == 9)] = (250, 225, 205)
+        photo[abs(self.y - self.fold) < 3] = (120, 70, 55)
+        out, _ = shot(photo, page, 0.125, at=self.at, around=self.around).lid()
+        y = out @ f.LIGHT
+        want = float((shot(photo, page, 0.125).log[0][300, 5] - shot(photo, page, 0.125).log[1][300, 5]) @ f.LIGHT)
+        along = np.array([y[:, c][self.lid[:, c]].mean() for c in range(140, 260)])
+        self.assertLess(np.ptp(along - np.poly1d(np.polyfit(np.arange(120), along, 2))(np.arange(120))), 0.03, "no beads")
+        self.assertAlmostEqual(float(along.mean()), want, delta=0.12)
+        at_fold = np.array([y[int(self.fold[0, c]), c] for c in range(140, 260)])
+        self.assertGreater(at_fold.min(), want - 0.15, "the fold is not painted")
+
+    def test_what_lies_under_the_fold_is_told_from_what_lies_above(self):
+        off = np.maximum(140 - self.y, 0) * 0.125
+        on = f.under_fold(off, np.abs(self.y - 100) < 1)
+        self.assertTrue(on[104:140].all())
+        self.assertFalse(on[:98].any())
+        self.assertFalse(f.under_fold(off, np.zeros_like(off, bool)).any())
+
+
 class Pigment(unittest.TestCase):
     def test_what_a_freckle_takes_from_the_light_is_melanin(self):
         table = Table()

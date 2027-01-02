@@ -13,8 +13,10 @@ to be looked for or laid over: what a pixel of the picture has more or less of t
              rest of the body, or she has a pale face in a pink frame
     brows    all of it, as the stain of brows.png: how much of each colour is left where a stroke lies on the skin. The hairs that stand on it are drawn as they were read, and the stain is asked for with
              them in place, so together they are as dark as the picture, and the gaps between the strokes stay gaps
-    lids     all of it too, in the same stain: the colour of the lids and of the skin right round the eyes, the crease, the shade beneath. Lashes stand before them in the picture, and would be painted onto
-             the skin they only hide: so what counts there is the skin one sees between them, and the page is asked without its lashes. What the open lid keeps tucked away gets the colour of the rest
+    lids     all of it too, in the same stain: the colour of the lids and of the skin right round the eyes, the shade beneath. Lashes stand before them in the picture, and would be painted onto
+             the skin they only hide: so what counts there is the skin one sees between them, and the page is asked without its lashes. The lid itself
+             takes its broad colour and nothing finer, and so does what it keeps tucked away while she looks into the lens: taken point by point, the gaps between her lashes ran up the lid as a row of beads, seen
+             as soon as she looked elsewhere. The crease is not painted at all. It stays where the fold is, as the lid moves, so it is the page's own line (settle_face.py makes it as dark as hers)
 
 Left alone: eyes and lashes (settle_face.py), hair, glints, and whatever the picture sees at a slant. Needs the page (npm run dev) and the lamp of that picture in targets.json. About 20 seconds a
 round. The picture is read by the program alone; --look writes the face from its brows to its chin, beside the page. --check changes nothing and ends with 1 if page and picture are less alike than LIMIT.
@@ -31,6 +33,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy import ndimage
 from PIL import Image
 
 from . import brow_skin
@@ -50,6 +53,7 @@ EYES = 3.5, 0.5  # mm beyond the lids: no longer, and entirely, read as they are
 LASH = 0.5  # mm round a place of the lids within which there is skin between the lashes
 BETWEEN = 0.5, 0.9  # which share of what is seen there, from the darkest to the lightest, is that skin: what is darker is lash, and what is lighter a wet glint
 DENSE = 0.25, 0.35, 0.6  # natural logarithm: as much darker than round about, over more than this many mm, is a row of lashes; with its edge of so many mm
+LID = 1.6  # mm: of the lid between lashes and fold nothing finer than about this is taken
 CREASE = 0.7, 1.5  # mm from where the skin of the lid goes in under its fold, and from the open eye: there it is dark without any lashes
 FADE = 8.0  # mm before the edge of what the picture shows of her, over which her own fine skin goes over into that of the large heads
 BREAK = 1.0, 2.5  # mm beside a place where one piece of skin stands before another: nothing is read there, for the two never lie quite alike, and from there on everything
@@ -162,6 +166,14 @@ def as_pigment(want: np.ndarray, melanin: np.ndarray, blood: np.ndarray, table: 
     return out[:, 0], out[:, 1]
 
 
+def under_fold(off: np.ndarray, fold: np.ndarray) -> np.ndarray:
+    """1 on the lid itself, between the open eye and the fold over it. off: mm from the open eye; fold: where that fold is."""
+    if not fold.any():
+        return np.zeros(off.shape, bool)
+    _, (y, x) = ndimage.distance_transform_edt(~fold, return_indices=True)
+    return off < off[y, x]
+
+
 @functools.lru_cache(maxsize=1)
 def zones(who: str) -> tuple[np.ndarray, np.ndarray]:
     """On the layout: 1 where the brows are and round them, as far as single hairs of them may lie, fading; never on the lids. And 1 on the lids, fading round them."""
@@ -267,18 +279,23 @@ class Shot:
         d = hers - ours
         y = d @ LIGHT
         free = on & (off > np.where(above, *ROOTS))
-        crease = (cv2.distanceTransform(1 - leaps(self.at[cut], ok).astype(np.uint8), cv2.DIST_L2, 5) * mm < CREASE[0]) & (off > CREASE[1])
+        fold = leaps(self.at[cut], ok) & (off > CREASE[1]) & above
+        crease = cv2.distanceTransform(1 - fold.astype(np.uint8), cv2.DIST_L2, 5) * mm < CREASE[0]
         for _ in range(2):
             dark = (y < soft(y, free.astype(np.float32), 4 / mm) - DENSE[0]).astype(np.uint8) * free
             k = lambda v: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(1, round(v / mm)) + 1,) * 2)
-            free &= (cv2.dilate(cv2.morphologyEx(dark, cv2.MORPH_OPEN, k(DENSE[1])), k(DENSE[2])) == 0) | (crease & on)
+            free &= cv2.dilate(cv2.morphologyEx(dark, cv2.MORPH_OPEN, k(DENSE[1])), k(DENSE[2])) == 0
+        free &= ~crease
         w = free * cv2.GaussianBlur(free.astype(np.float32), (0, 0), 0.25 / mm)  # without a line where the one ends
         # Finer than that the page shows nothing but skin here, for its lashes are hidden: every dark speck it has is wrong if she has none. In her picture what is much darker is a lash.
         plain = (ok & (abs((a - hers) @ LIGHT) < 0.12)).astype(np.float32)
         here = (on & (off > np.where(above, *ROOTS))).astype(np.float32)
         fine = (a - soft(a, plain, LASH / 2 / mm)) * (plain * w)[..., None] - np.minimum(b - ours, 0.15) * here[..., None]
         near = filled(d, w, mm) + fine
-        free_ = ramp(off, *REACH)[..., None]  # and where no lash reaches she is read as she is
+        lid = cv2.GaussianBlur((under_fold(off, fold) & above | crease).astype(np.float32), (0, 0), 0.3 / mm)[..., None]
+        even, much = soft(d, w, LID / mm), cv2.GaussianBlur(w, (0, 0), LID / mm)[..., None]
+        near = near * (1 - lid) + np.where(much > 0.02, even, filled(d, w, mm)) * lid
+        free_ = ramp(off, *REACH)[..., None] * (1 - lid)  # and where no lash reaches she is read as she is
         out[cut] = np.clip(cv2.GaussianBlur((near * (1 - free_) + (a - b) * free_).astype(np.float32), (0, 0), FINE / 2.35 / mm), -DARKER, np.log(TOP))
         return out, self.around
 
@@ -435,11 +452,41 @@ def put_on_skin(who: str, shot: Shot, log=print) -> None:
     saved(face, maps.home / a["face"])
 
 
+def of_stain(im: np.ndarray, about: dict, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """How much light the stain of brows and lids leaves at these places of the layout, natural log. Nothing lies beside it."""
+    was = about["stain"]
+    there = [((a - was[k]) / was[k + 2] * im.shape[1 - k] - 0.5).astype(np.float32) for k, a in enumerate((u, v))]
+    return np.log(np.maximum(cv2.remap(im, *there, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(about.get("stain_top", 1.0) ** -0.5,) * 3), 0.05)) * np.float32(about.get("stain_depth", [2, 2, 2])) + np.log(about.get("stain_top", 1.0))
+
+
+def put_stain(home: Path, about: dict, left: np.ndarray, box: list[float]) -> None:
+    code = 255 * np.sqrt(np.clip(np.exp(left), 0.01, TOP) / TOP)
+    code += (np.random.default_rng(5).random(code.shape) - 0.5) * (np.abs(left).max(-1) > 0)[..., None]  # without steps between one value and the next
+    Image.fromarray(np.clip(np.rint(code), 0, 255).astype(np.uint8)).save(home / "brows.png")
+    about |= {"stain": [round(v, 6) for v in box], "stain_top": TOP, "stain_depth": [2.0, 2.0, 2.0], "picture": hashlib.sha256((home / "brows.png").read_bytes()).hexdigest()[:12]}
+    about["brows"]["traced"] = True
+    about.pop("hairline", None)
+    new = home / "lashes.json.new"
+    new.write_text(json.dumps(about, separators=(",", ":")))
+    os.replace(new, home / "lashes.json")
+
+
+def afresh(who: str) -> None:
+    """Takes off the lids what an earlier run has laid on them. A round only adds what is still missing, and so broadly that no small mark of an earlier one would ever go."""
+    home = C.WEB / "lab/eyes" / who
+    about = json.loads((home / "lashes.json").read_text())
+    im = (np.asarray(Image.open(home / "brows.png").convert("RGB")) / 255.0).astype(np.float32)
+    box, (h, w) = about["stain"], im.shape[:2]
+    u, v = np.meshgrid(box[0] + (np.arange(w) + 0.5) / w * box[2], box[1] + (np.arange(h) + 0.5) / h * box[3])
+    lid = C.read(zones(who)[1], np.dstack([u, v]).astype(np.float32))
+    put_stain(home, about, of_stain(im, about, u, v) * (1 - np.clip(np.nan_to_num(lid), 0, 1))[..., None], box)
+
+
 def put_on_brows(who: str, shot: Shot) -> None:
     home = C.WEB / "lab/eyes" / who
     about = json.loads((home / "lashes.json").read_text())
     im = (np.asarray(Image.open(home / "brows.png").convert("RGB")) / 255.0).astype(np.float32)
-    was, zone = about["stain"], np.maximum(*zones(who))
+    zone = np.maximum(*zones(who))
     y, x = np.nonzero(zone > 0)
     n = len(zone)
     ends = [np.array([x.min(), y.min()]) / n, np.array([x.max() + 1, y.max() + 1]) / n]
@@ -449,8 +496,7 @@ def put_on_brows(who: str, shot: Shot) -> None:
     step = np.nanmedian(np.linalg.norm(np.diff(shot.at, axis=1)[y, np.minimum(x, shot.at.shape[1] - 2)], axis=-1))
     size = tuple(int(round(v * shot.mm / step * PER_MM)) for v in box[2:])
     u, v = np.meshgrid(box[0] + (np.arange(size[0]) + 0.5) / size[0] * box[2], box[1] + (np.arange(size[1]) + 0.5) / size[1] * box[3])
-    there = [((a - was[k]) / was[k + 2] * im.shape[1 - k] - 0.5).astype(np.float32) for k, a in enumerate((u, v))]
-    left = np.log(np.maximum(cv2.remap(im, *there, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(about.get("stain_top", 1.0) ** -0.5,) * 3), 0.05)) * np.float32(about.get("stain_depth", [2, 2, 2])) + np.log(about.get("stain_top", 1.0))
+    left = of_stain(im, about, u, v)
     place = np.dstack([u, v]).astype(np.float32)
     brow, lid = (C.read(z, place) for z in zones(who))
     left *= (brow + lid > 0)[..., None]
@@ -461,15 +507,7 @@ def put_on_brows(who: str, shot: Shot) -> None:
     label = C.read(C.areas_on(2048), place, how=cv2.INTER_NEAREST) == C.AREAS.index("eyes") + 1
     seen = ramp(sure, 0.1, 0.5)[..., None]
     left = np.where(label[..., None], left * seen + (1 - seen) * soft(left, seen[..., 0] * (lid > 0.5), 1.5 * PER_MM), left)
-    code = 255 * np.sqrt(np.clip(np.exp(left), 0.01, TOP) / TOP)
-    code += (np.random.default_rng(5).random(code.shape) - 0.5) * (np.abs(left).max(-1) > 0)[..., None]  # without steps between one value and the next
-    Image.fromarray(np.clip(np.rint(code), 0, 255).astype(np.uint8)).save(home / "brows.png")
-    about |= {"stain": [round(v, 6) for v in box], "stain_top": TOP, "stain_depth": [2.0, 2.0, 2.0], "picture": hashlib.sha256((home / "brows.png").read_bytes()).hexdigest()[:12]}
-    about["brows"]["traced"] = True
-    about.pop("hairline", None)
-    new = home / "lashes.json.new"
-    new.write_text(json.dumps(about, separators=(",", ":")))
-    os.replace(new, home / "lashes.json")
+    put_stain(home, about, left, box)
 
 
 def laid_on(who: str) -> Path | None:
@@ -495,10 +533,8 @@ def main() -> int:
         raise SystemExit("[face] the face has to be laid onto the picture she was cast with first (onto_cast.py)")
     book = json.loads((C.WEB / "actors" / a.who / "targets.json").read_text())
     high, name = cv2.imread(str(picture)).shape[0], picture.stem
-    lids = C.WEB / "lab/eyes" / a.who / "lids.json"
-    if not a.check and a.only != "skin" and not a.skin and lids.is_file() and (form := json.loads(lids.read_text())).get("crease"):
-        form["crease"] = 0.0  # the page's own line of the fold is as wide everywhere; hers is in the stain
-        replaced(lids, json.dumps(form).encode())
+    if not a.check and a.only != "skin" and not a.skin:
+        afresh(a.who)
     for round_ in range(1 if a.check else a.rounds + 1):
         page = Front(a.who, a.skin, "targets", high, name)
         try:
