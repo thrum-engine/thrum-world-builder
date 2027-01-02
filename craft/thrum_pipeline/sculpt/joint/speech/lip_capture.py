@@ -191,4 +191,4 @@ def measure(source, data, position, patch, *, enamel=False):
     if enamel:
         from ..mouth_meter import observe
         measured.enamel = observe(source.track, *panels[0], p, px)
-    return measured, prior, poses
+    return measured, prior, poses, panels

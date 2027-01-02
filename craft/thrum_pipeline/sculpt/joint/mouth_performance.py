@@ -10,7 +10,7 @@ from scipy.ndimage import map_coordinates
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
-from . import filmed, mouth_motion
+from . import filmed, mouth_folds, mouth_motion
 from .mouth_membrane import largest_slope
 from .mouth_patch import Patch
 from .speech import lip_capture
@@ -129,7 +129,9 @@ def denoise(result, samples):
 
 def fit(data, position, patch, contact, source, pigment, *, meter=None):
     """Solve in the original camera clock, before any voice retiming."""
-    measured, prior, poses = lip_capture.measure(source, data, position, patch, enamel=meter is not None)
+    measured, prior, poses, panels = lip_capture.measure(
+        source, data, position, patch, enamel=meter is not None
+    )
     result = np.empty_like(prior)
     for i, sample in enumerate(source.samples):
         result[i] = mouth_motion.solve(
@@ -137,11 +139,17 @@ def fit(data, position, patch, contact, source, pigment, *, meter=None):
         )
     motion = denoise(result, source.samples)
     motion -= np.median(motion[filmed.REST], axis=0)
-    for i, delta in enumerate(motion):
-        motion[i] = contact.settle(delta, source.samples[i])
+
+    def settle(poses):
+        return np.stack([contact.settle(pose, row)
+                         for pose, row in zip(poses, source.samples, strict=True)])
+
+    motion, shade = mouth_folds.recover(
+        patch, pigment, data["left"], measured, panels, poses, motion, settle(motion), settle
+    )
     if meter is not None:
         meter.add(patch, motion, contact, source.samples, measured.enamel)
-    return motion, measured.pressure
+    return motion, measured.pressure, shade
 
 
 def encode(patch, ids, motion):
@@ -184,8 +192,9 @@ def bind(pack, about, data, position, sources, tables, log=print, *, meter=None)
     try:
         cv2.setNumThreads(1)
         for i, (key, source) in enumerate(sorted(sources.items())):
-            motion, pressure = fit(data, position, patch, contact, source, pigment, meter=meter)
+            motion, pressure, shade = fit(data, position, patch, contact, source, pigment, meter=meter)
             pack.add(f"tissue_contact_{i}", pressure)
+            pack.add(f"tissue_shade_{i}", np.rint(255.*shade[:, ids]).astype(np.uint8))
             field, decoded = encode(patch, ids, motion)
             rim = np.stack([patch.rim_map @ frame for frame in decoded])
             pack.add(f"tissue_pose_{i}", field)
