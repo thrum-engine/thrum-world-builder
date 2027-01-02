@@ -130,3 +130,12 @@ test('incomplete or incorrectly encoded crease data fails at load time',()=>{
     assert.throws(()=>target(data),/recorded lip/)
   }
 })
+
+test('jaw limits reject stale dimensions and invalid support',()=>{
+  for(const field of [new Float32Array(2),new Uint16Array(4),
+    ...[[NaN,1,0,0],[1,1.1,0,0],[0,0,-.1,.7],[1,0,0,Infinity]].map(x=>new Float32Array(x))]){
+    const data=pack()
+    data.tissue_limit_0=field
+    assert.throws(()=>target(data),/recorded lip/)
+  }
+})

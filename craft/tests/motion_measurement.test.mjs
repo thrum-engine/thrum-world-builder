@@ -3,7 +3,7 @@ import {Filmed} from '../web/lab/speech/filmed.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Matrix3,Vector3} from 'three'
-import {readJaw,readLips,silhouette} from '../web/lab/mouth/capture.js'
+import {readJaw,readLips,silhouette,observation,SAMPLE_WIDTH} from '../web/lab/mouth/capture.js'
 import {shoulders,addShoulders} from '../web/lab/presence/shoulders.js'
 
 
@@ -171,3 +171,42 @@ test('filmed shoulders scale to new anatomy and keep exposure times',()=>{
   assert.equal(shoulders(null,.5),null)
 })
 
+test('hidden lower incisors bound the opening only on the matching exposure',()=>{
+  const edge=[0,0,0,0]
+  const limits=new Float32Array([10,1,0,0])
+  const lips={axis:[0,0],data:{edge_upper:edge,edge_lower:edge},
+    cutting:[new Vector3(),new Vector3()],
+    recordings:{takes:new Map([['test',{frames:2,limit:limits}]])}}
+  const jaw={turn:new Matrix3(),move:new Vector3(),pose(a){this.move.y=-a*.001}}
+  const rows=[0,1].map(t=>{
+    const row=new Float32Array(SAMPLE_WIDTH)
+    row[0]=t;row[2]=-1;row[104]=1
+    return row
+  })
+  rows[0][8]=21 // no observed edge, arbitrary interpolation
+  rows[1][5]=rows[1][7]=rows[1][9]=1
+  rows[1][8]=4
+  const buffer=new Float32Array(SAMPLE_WIDTH)
+  function check(t,start,expect,weight=1,key='test'){
+    const d=observation(rows,t,weight,buffer,key)
+    const actual=readJaw(lips,jaw,{open:start,forward:0,side:0},d)
+    assert.ok(Math.abs(actual-expect)<1e-6,actual+' != '+expect)
+  }
+  check(0,6,10)
+  check(0,12,12)
+  check(0,6,7,.25)
+  check(.25,6,8.5)
+  check(.5,6,7)
+  check(1,6,4)
+  check(0,6,6,1,'other')
+  // An upper incisor and tissue behind the lip describe one constraint.
+  rows[0][5]=1;rows[0][4]=2;rows[0][26]=10
+  check(0,6,10)
+  rows[0][26]=14
+  check(0,6,12)
+  limits[1]=.5
+  rows[0][5]=0
+  check(0,6,8)
+  lips.recordings.takes.get('test').frames=3
+  assert.throws(()=>check(0,6,8),/recorded lip/)
+})

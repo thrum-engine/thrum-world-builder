@@ -25,11 +25,27 @@ export function recordings(data,capacity,points){
     const contact=data['tissue_contact_'+slot]
     if(contact!==undefined)requireField(contact instanceof Float32Array&&contact.length===2*points*frames&&
       contact.every(v=>Number.isFinite(v)&&v>=0&&v<=2))
+    const limit=data['tissue_limit_'+slot]
+    if(limit!==undefined)requireField(limit instanceof Float32Array&&limit.length===2*frames&&
+      limit.every((v,i)=>Number.isFinite(v)&&v>=0&&(!(i%2)||v<=1)))
     const shade=data['tissue_shade_'+slot]
     if(shade!==undefined)requireField(shade instanceof Uint8Array&&shade.length===n*frames)
-    takes.set(key,{frames,pose,rim,contact,shade,scale:packed?1e-6:.001})
+    takes.set(key,{frames,pose,rim,contact,limit,shade,scale:packed?1e-6:.001})
   }
   return {vertex,mix,takes,hasShade:[...takes.values()].some(t=>t.shade),contact:new Float32Array(2*points),rim:new Float32Array(6*points)}
+}
+
+function checkExposure(take,at){
+  const {i,j,u,count}=at
+  requireField(count===take.frames&&Number.isInteger(i)&&Number.isInteger(j)&&i>=0&&j>=i&&j<count&&u>=0&&u<=1)
+}
+
+export function biteLimits(lips,d){
+  const at=d?.surface
+  const take=at&&lips.recordings?.takes.get(at.source)
+  if(!take?.limit)return null
+  checkExposure(take,at)
+  return take.limit
 }
 
 export function follow(lips,d){
@@ -45,8 +61,8 @@ export function follow(lips,d){
     }
     return
   }
-  const {i,j,u,count}=at
-  requireField(count===take.frames&&i>=0&&j>=i&&j<count&&u>=0&&u<=1)
+  checkExposure(take,at)
+  const {i,j,u}=at
   const {vertex,mix,rim}=table,{pose,scale}=take,field=lips.tissue
   // Linear interpolation is a convex combination of two bounded
   // displacement gradients. A separate cubic at each vertex can turn

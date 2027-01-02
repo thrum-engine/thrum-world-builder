@@ -12,8 +12,8 @@ from scipy.sparse.linalg import splu
 
 from . import filmed, mouth_folds, mouth_motion, mouth_roll
 from .mouth_membrane import largest_slope
-from .mouth_patch import Patch
-from .speech import lip_capture
+from .mouth_patch import Patch, front_edge
+from .speech import aperture, lip_capture
 
 
 class ArchContact:
@@ -158,6 +158,68 @@ def fit(data, position, patch, contact, source, pigment, *, meter=None):
     return motion, measured.pressure, shade
 
 
+def concealed(labels, box, centre, px):
+    """Measure how often the tongue, with no tooth, reaches the lower lip.
+
+    A missing cutting edge alone says nothing. Require a resolved strip
+    of interior tissue in contact with the lip, and both lip labels on
+    that ray. Sample the same six millimetres as the incisor observation.
+    """
+    if (labels.ndim != 2 or labels.shape[0] != labels.shape[1] or box[2] <= 0 or px <= 0
+            or not np.isfinite(box).all() or not np.isfinite([centre, px]).all()):
+        raise ValueError("Invalid segmentation crop for the jaw")
+    factor = len(labels)/box[2]
+    x = (centre-box[0]+.5)*factor-.5
+    scale = px*factor
+    a, b = round(x-3*scale), round(x+3*scale)
+    if a < 0 or b >= labels.shape[1] or b-a < 3:
+        return 0.
+    strip = labels[:, a:b+1]
+    upper = strip == filmed.UPPER_LIP
+    lower = strip == filmed.LOWER_LIP
+    top = len(strip)-np.argmax(upper[::-1], axis=0)
+    bottom = np.argmax(lower, axis=0)
+    width = max(1, int(np.ceil(scale)))
+    opened = (bottom-top >= width) & upper.any(0) & lower.any(0)
+    if not opened.any():
+        return 0.
+    above = bottom-1-np.arange(width)[:, None]
+    behind = strip[np.maximum(0, above), np.arange(len(opened))]
+    none = opened & ~(strip == filmed.LOWER_TEETH).any(0)
+    return float(np.mean(none & (behind == filmed.TONGUE).all(0)))
+
+
+def lower_limit(source, patch, contact, motion):
+    """Minimum projected bite separation when the lower crown is hidden.
+
+    The upper edge is rigid in the head even when it too is hidden.
+    Derive the bound in that frame from the fitted lower surface. This
+    preserves the observed movement of the lip independently of the jaw.
+    """
+    stem = source.track.name.removesuffix("_clean.npz")
+    with np.load(source.track) as f:
+        points, px, *_ = aperture.registered_projection(f, source.projection)
+    with np.load(source.track.with_name(stem+"_seen.npz")) as f:
+        boxes, labels = f["parts_box"], f["parts"]
+    result = np.zeros((len(motion), 2), dtype=np.float32)
+    centre = points[:, :, aperture.CENTRE, 0].mean(1)
+    records = zip(labels, boxes, centre, px, motion, source.samples, strict=True)
+    for i, (mask, box, x, scale, pose, row) in enumerate(records):
+        if row[7] > 0.:
+            continue
+        support = concealed(mask, box, x, scale)
+        if support <= .5:
+            continue
+        eye = mouth_motion.Exposure(row)
+        samples = eye.dx+np.linspace(-3., 3., 25)
+        p = patch.p+pose
+        _, edge = front_edge(p @ eye.axes.T, patch.bands[1], samples, True)
+        if len(edge) > len(samples)//2:
+            fixed = (contact.cut[0]-patch.center) @ eye.down
+            result[i] = max(0., np.median(edge)-fixed), support
+    return result
+
+
 def encode(patch, ids, motion):
     """Prefer signed micrometres in the existing uint16 array format.
 
@@ -202,6 +264,9 @@ def bind(pack, about, data, position, sources, tables, log=print, *, meter=None)
             pack.add(f"tissue_contact_{i}", pressure)
             pack.add(f"tissue_shade_{i}", np.rint(255.*shade[:, ids]).astype(np.uint8))
             field, decoded = encode(patch, ids, motion)
+            limits = lower_limit(source, patch, contact, decoded)
+            if np.any(limits[:, 1]):
+                pack.add(f"tissue_limit_{i}", limits)
             rim = np.stack([patch.rim_map @ frame for frame in decoded])
             pack.add(f"tissue_pose_{i}", field)
             pack.add(f"tissue_rim_{i}", rim.astype(np.float32))

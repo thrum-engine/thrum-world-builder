@@ -1,3 +1,5 @@
+import {biteLimits} from './tissue.js'
+
 // Shape-preserving cubic interpolation on the time map of this performance. Samples
 // are camera down, exposure of each row, space between biting edges and
 // the measured opening along the lips. Heights are in millimetres.
@@ -17,7 +19,7 @@ export function observation(rows,t,strength,out,source=null){
   const a=rows[i],b=rows[j],u=b[0]>a[0]?bound((t-a[0])/(b[0]-a[0])):0
   out[0]=bound(strength)
   if(source&&a.length===SAMPLE_WIDTH&&b.length===SAMPLE_WIDTH&&a[104]>0&&b[104]>0){
-    out.surface={source,i,j,u,count:rows.length}
+    out.surface={source,i,j,u,count:rows.length,a,b}
   }else if(out.surface)out.surface=null
   // Older recordings have no observation of the lip/enamel boundary.
   // Never reuse a previous reading's contact when the buffer is shared.
@@ -243,11 +245,24 @@ function incisors(lips,jaw){
   pair[1].applyMatrix3(jaw.turn).add(jaw.move)
   return pair
 }
+function correction(d,g,limits=null,k=0){
+  // A pair yields a gap. Seeing just one row provides a lower bound.
+  // A strip of tongue reaching the lower lip can strengthen that bound,
+  // even when the upper row is hidden too. It must never close the jaw.
+  const aperture=d[26],both=d[9]
+  const upper=Math.max(0,d[5]-both),lower=Math.max(0,d[7]-both)
+  const missing=upper*Math.max(0,aperture-d[4]-g)+lower*Math.max(0,aperture-d[6]-g)
+  const hidden=limits?limits[2*k+1]*Math.max(0,limits[2*k]-g):0
+  return both*(d[8]-g)+Math.max(missing,hidden)
+}
 // Project the lower incisor at the inferred jaw angle. When both edges
 // are actually visible in this frame, the film also measures their gap.
 // Return the jaw angle represented in the tracked face, before constraints.
 export function readJaw(lips,jaw,asked,d){
-  if(!d||!(d[5]||d[7]))return asked.open
+  const limits=biteLimits(lips,d),surface=d?.surface
+  const i=surface?.i,j=surface?.j
+  const hidden=limits&&(limits[2*i+1]||limits[2*j+1])
+  if(!d||!(d[5]||d[7]||hidden))return asked.open
   const projected=a=>{
     jaw.pose(a,asked.forward,asked.side)
     const [u,l]=incisors(lips,jaw)
@@ -255,13 +270,15 @@ export function readJaw(lips,jaw,asked,d){
   }
   const start=asked.open,g=projected(start),slope=projected(start+1)-g
   if(!(slope>0))return start
-  // Both rows give an equality. With an opposing edge hidden behind
-  // the lip, we only have a lower bound. Keep any greater opening that
-  // the chin requested. The three observations are mutually exclusive.
-  const aperture=d[26],both=d[9]
-  const upper=Math.max(0,d[5]-both),lower=Math.max(0,d[7]-both)
-  const missing=upper*Math.max(0,aperture-d[4]-g)+lower*Math.max(0,aperture-d[6]-g)
-  asked.open+=d[0]*(both*(d[8]-g)+missing)/slope
+  let change
+  if(hidden){
+    // Solve each camera sample before mixing. A hidden tooth has no
+    // observed height, so using its interpolated height on the next
+    // sample would briefly invent a second cutting edge.
+    const {a,b,u}=surface
+    change=(1-u)*correction(a,g,limits,i)+u*correction(b,g,limits,j)
+  }else change=correction(d,g)
+  asked.open+=d[0]*change/slope
   return asked.open
 }
 // A closed mouth, an f or v, or the end of a word still needs the
