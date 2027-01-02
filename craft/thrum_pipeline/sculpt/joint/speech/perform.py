@@ -358,7 +358,7 @@ def performance(clip: Path, take: dict, to: Path, before: float = BEFORE, until:
     closure = []
     mine, at, psi, turns, late, shut = timed_frames(data, take, before, until, name or clip.stem, log, registered=registration, camera_clock=camera_clock, markers=markers, closure=closure)
     eyes = eye_motion(data["gaze"], REST, [mine[i] for i in shut])
-    measurements, tongue, heights = aperture.observed(clip, folder=folder if folder is not None else KEEP)
+    measurements, tongue, heights, clearance = aperture.tracking(clip, folder=folder if folder is not None else KEEP)
     if measurements is not None and len(measurements) != len(data["psi"]):
         raise ValueError(f"{clip.name} has different frame counts for the face and the lips")
     if basis is not None and measurements is not None:
@@ -370,6 +370,10 @@ def performance(clip: Path, take: dict, to: Path, before: float = BEFORE, until:
     if tongue is not None:
         from . import lingual
         mouth.update(lingual.pack(at, tongue[mine], heights=heights[mine] if heights is not None else None))
+        if clearance is not None and np.any(clearance[mine] != tongue[mine]):
+            spans = lingual.pack(at, clearance[mine])
+            if "tongueLow" in spans:
+                mouth["tongueClear"] = spans["tongueLow"]
     if basis is not None:
         mouth["projection"] = dict(actorScale=scale, headToActor=rotation.tolist())
         mouth["skull"] = posture.skull_path(travel, mine, at, turns)

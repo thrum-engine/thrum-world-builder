@@ -127,3 +127,56 @@ class VisibleTongue(unittest.TestCase):
             np.savez(target,values=values,version=aperture.VERSION,tongue=seen[:-1])
             with self.assertRaisesRegex(ValueError, "tongue"):
                 aperture.observations(clip,folder=Path(d))
+
+    def test_narrow_red_strip_rules_out_contact_without_inventing_a_height(self):
+        image, mask, *view = panel()
+        strips, heights = [], []
+        for _ in range(3):
+            heights.append(lingual.blade(image, mask, *view, strips=strips))
+        mask[18:31] = 26
+        for colour in ([55, 60, 110], [11, 12, 21], [128, 128, 128]):
+            image[16] = colour
+            heights.append(lingual.blade(image, mask, *view, strips=strips))
+        image[16] = [55, 60, 110]
+        mask[14] = 0
+        heights.append(lingual.blade(image, mask, *view, strips=strips))
+        self.assertEqual(heights[3:], [0.]*4)
+        np.testing.assert_array_equal(lingual.clearance(heights, strips),
+                                      [True, True, True, True, False, False, False])
+        # Without three resolved views there is no reference colour.
+        np.testing.assert_array_equal(lingual.clearance(heights[1:], strips[1:]),
+                                      [True, True, False, False, False, False])
+        with self.assertRaises(ValueError):
+            lingual.clearance(heights, strips[1:])
+
+    def test_thin_strips_follow_their_own_exposures_with_no_blade_samples(self):
+        from thrum_pipeline.sculpt.joint.speech import aperture
+        at = np.arange(6)/20
+        source = {"film": "line", **aperture.pack(np.zeros((6,aperture.COLUMNS)), at),
+                  "tongueClear": [[.05, .15]]}
+        timing = (np.array([.1,.2,.6]), np.array([0.,.1,.3]))
+        other = aperture.transfer(source, {"film":"line"}, timing)
+        self.assertEqual(other["tongueClear"], [[.15, .3]])
+        self.assertNotIn("tongueBlade", other)
+        self.assertNotIn("tongueClear", aperture.transfer(source, {"film":"else"}, timing))
+
+    def test_older_cameras_and_inconsistent_clearance_flags(self):
+        from pathlib import Path
+        import tempfile
+        from thrum_pipeline.sculpt.joint.speech import aperture
+        with tempfile.TemporaryDirectory() as d:
+            clip = Path(d)/"word.mov"
+            clip.touch()
+            clean, _, target = aperture.files(clip, Path(d))
+            clean.touch()
+            seen = np.arange(8)>5
+            values = np.ones((8,aperture.COLUMNS))
+            np.savez(target, values=values, version=7, tongue=seen, blade=seen*.41)
+            self.assertIsNone(aperture.tracking(clip, folder=Path(d))[3])
+            for broken in (seen.astype(float), seen[:4], ~seen):
+                np.savez(target, values=values, version=aperture.VERSION, tongue=seen, clearance=broken)
+                with self.assertRaisesRegex(ValueError, "clearance"):
+                    aperture.tracking(clip, folder=Path(d))
+            clear = np.arange(8)>3
+            np.savez(target, values=values, version=aperture.VERSION, tongue=seen, clearance=clear)
+            np.testing.assert_array_equal(aperture.tracking(clip, folder=Path(d))[3], clear)
