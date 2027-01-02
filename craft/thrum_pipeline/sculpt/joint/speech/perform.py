@@ -432,7 +432,8 @@ def perform(who: str, only: list[str] | None = None, log=print, *, output: Path 
     # The acceptance manifest takes precedence over legacy single-camera
     # captures, including when a take with the same name was replaced.
     bound = set()
-    archive = HOME / "capture" / who
+    from . import capture
+    archive = capture.library(who, HOME)
     if (archive / "takes.json").is_file():
         from . import replay
         bound = replay.apply(book, archive, out, only=only, strict=False, log=log)

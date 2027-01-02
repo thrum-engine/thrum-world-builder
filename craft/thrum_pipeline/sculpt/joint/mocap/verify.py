@@ -298,7 +298,7 @@ def face_files(actor: str, captured: bool, *, public: Path | None = None, rest: 
             raise ValueError(f"Empty expression data {path.name}")
     result = dict(expressions=sorted(labels), face=face_hash, mouth=teeth_hash)
     if captured:
-        from ..speech import binding, observations, replay, perform
+        from ..speech import binding, capture, observations, replay
         from ..speech.__main__ import check_recordings
         from .recording import digest
 
@@ -310,7 +310,7 @@ def face_files(actor: str, captured: bool, *, public: Path | None = None, rest: 
         if versioned:
             binding.check(book, actor, rest)
         check_recordings(book, page)
-        folder = perform.HOME/"capture"/person
+        folder = capture.library(person)
         refs = replay.files(person, folder, json.loads((folder/"takes.json").read_text()))
         seen = set()
         dialogue = result["dialogue"] = {}

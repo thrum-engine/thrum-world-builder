@@ -79,7 +79,7 @@ def measured(person: str, folder: Path, cache: Path) -> bool:
 def prepare(person: str, key: str, folder: Path | None = None, log=print):
     """Measure just one named camera pair in its own queue reservation."""
     person = capture.safe(person)
-    folder = folder if folder is not None else perform.HOME/"capture"/person
+    folder = folder if folder is not None else capture.library(person)
     manifest = folder/"takes.json"
     initial = digest(manifest)
     info = json.loads(manifest.read_text())
@@ -198,7 +198,7 @@ def rebuild(person: str, rest: Path, folder: Path | None = None, page: Path | No
     from .posture import correspondences
 
     person = capture.safe(person)
-    folder = folder if folder is not None else perform.HOME/"capture"/person
+    folder = folder if folder is not None else capture.library(person)
     key = binding.location(person, actor)
     page = page if page is not None else perform.PAGE/key
     manifest = folder/"takes.json"

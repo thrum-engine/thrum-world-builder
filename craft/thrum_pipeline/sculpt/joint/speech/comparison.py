@@ -198,5 +198,5 @@ if __name__ == "__main__":
     p.add_argument("--actor", help="An actor-specific playback directory")
     args = p.parse_args()
     key = binding.location(args.person, args.actor)
-    prepare(args.person, perform.HOME / "capture" / args.person, perform.PAGE / key,
+    prepare(args.person, capture.library(args.person), perform.PAGE / key,
             Path("web/.local-reference") / key, actor=args.actor)

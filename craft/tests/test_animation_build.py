@@ -125,6 +125,29 @@ class Performances(HeadArchive, unittest.TestCase):
             with self.assertRaises(ValueError):
                 person.animation_steps(w, None)
 
+    def test_master_library_drives_lips_and_crowns_even_if_legacy_takes_exist(self):
+        from unittest.mock import patch
+        from thrum_pipeline.sculpt.joint.speech import replay
+
+        home = self.root/"workspace/studies/speech"
+        who = "test-student"
+        old = home/"capture"/who
+        old.mkdir(parents=True)
+        (old/"takes.json").write_text("legacy library must remain untouched")
+        source = home/"from-master"/who
+        source.mkdir(parents=True)
+        row = dict(slate_sha256="b"*64, movie_sha256="c"*64)
+        (source/"takes.json").write_text(json.dumps(dict(format="multiview-1", character=who,
+            lines=dict(keys=row), master="cast-v2")))
+        with patch.object(person, "ROOT", self.root), patch.object(replay, "pending", return_value=[]):
+            w = person.words(Path("workspace/joint")/who, "v1", who+"-v1", who, "", "model")
+            graph = {s.name:s for s in person.animation_steps(w, self.root, voice=True)}
+        folder = "workspace/studies/speech/from-master/{who}"
+        self.assertIn(folder+"/master/cast-v2/profile.png", graph["captured speech"].reads)
+        self.assertTrue(any(c.endswith(folder+"/master/cast-v2/head.png") for c in graph["mouth"].run))
+        self.assertTrue(any(c.endswith("--master-library "+folder) for c in graph["crowns"].run))
+        self.assertFalse(any("/speech/capture/" in name for s in graph.values() for name in s.reads))
+
     def test_master_fit_tracks_changes_to_the_deformation_solver(self):
         from unittest.mock import patch
         from thrum_pipeline.sculpt.joint.speech import replay

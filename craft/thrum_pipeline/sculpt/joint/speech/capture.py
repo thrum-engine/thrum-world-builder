@@ -53,9 +53,31 @@ def safe(name: str) -> str:
     return name
 
 
+def library(person: str, home: Path | None = None) -> Path:
+    """Choose one complete actor archive for the entire animation build.
+
+    Keep the old recording sessions intact. Freezing a reviewed master
+    pair in from-master opts the actor into that source for fitting, the
+    comparison films and playback. A partial replacement is an error.
+    """
+    base = perform.HOME if home is None else home
+    folder = base / "from-master" / safe(person)
+    if not folder.exists() and not folder.is_symlink():
+        return base / "capture" / person
+    manifest = folder / "takes.json"
+    if folder.is_symlink() or not manifest.is_file() or manifest.is_symlink():
+        raise ValueError(f"Missing master speech archive for {person}")
+    data = json.loads(manifest.read_text())
+    if (not isinstance(data, dict) or data.get("character") != person
+            or data.get("format") != "multiview-1" or not data.get("master") or not data.get("lines")):
+        raise ValueError(f"Expected a master pair for {person} in {manifest}")
+    safe(data["master"])
+    return folder
+
+
 def catalogue(person: str, folder: Path | None = None):
     """Absence means an older library. An invalid or partial capture cannot fall back to a lone camera."""
-    folder = folder if folder is not None else perform.HOME / "capture" / safe(person)
+    folder = folder if folder is not None else library(person)
     path = folder / "takes.json"
     if not path.is_file():
         return None

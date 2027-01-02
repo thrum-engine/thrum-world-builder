@@ -13,6 +13,34 @@ from thrum_pipeline.sculpt.joint.speech import agreement, delivery, direct, mast
 
 
 class Master(unittest.TestCase):
+    def test_select_whole_master_library_without_replacing_older_dialogue(self):
+        import json
+        from thrum_pipeline.sculpt.joint.speech import capture, perform
+
+        with TemporaryDirectory() as d, patch.object(perform, "HOME", Path(d)):
+            old = Path(d)/"capture"/"speaker"
+            old.mkdir(parents=True)
+            (old/"takes.json").write_text("legacy")
+            self.assertEqual(capture.library("speaker"), old)
+            new = Path(d)/"from-master"/"speaker"
+            new.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "Missing master"):
+                capture.library("speaker")
+            data = dict(format="multiview-1", character="speaker", master="plate-v5",
+                        lines={"line": {"film":"line-v5"}})
+            manifest = new/"takes.json"
+            for change in (dict(master=None), dict(master=".."), dict(character="another"),
+                           dict(lines={}), dict(format="unknown")):
+                manifest.write_text(json.dumps(data | change))
+                with self.assertRaises(ValueError):
+                    capture.library("speaker")
+            manifest.write_text(json.dumps(data))
+            self.assertEqual(capture.library("speaker"), new)
+            self.assertEqual(capture.library("other"), old.parent/"other")
+            self.assertEqual((old/"takes.json").read_text(), "legacy")
+            with self.assertRaises(ValueError):
+                capture.library("../speaker")
+
     def test_directions_keep_true_profile_in_a_pair(self):
         import json
         from PIL import Image

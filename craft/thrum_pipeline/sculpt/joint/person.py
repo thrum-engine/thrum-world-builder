@@ -507,8 +507,10 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         ])
     # A signed capture library supplies the original rehearsal recordings.
     # Rebuilding those voices would invalidate the films' exposure clocks.
-    archive = "workspace/studies/speech/capture/{who}"
-    captured = (ROOT / archive.format(**w) / "takes.json").is_file()
+    from .speech import capture
+    folder = capture.library(w["who"], ROOT / "workspace/studies/speech")
+    archive = str(folder.parent.relative_to(ROOT) / "{who}")
+    captured = (folder / "takes.json").is_file()
     if captured:
         if sheets is None:
             raise ValueError("A captured performance needs the actor's face and expression sheets (--sheets)")
@@ -517,7 +519,6 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         idx = next(i for i,s in enumerate(steps) if s.name == "crowns")
         from .speech import binding, comparison
         from .speech.replay import pending
-        folder = ROOT / archive.format(**w)
         movies = comparison.outputs(folder)
         cold = pending(w["who"], folder, ROOT / "workspace/filmed")
         # A recorded performance can carry the original pair that supplied

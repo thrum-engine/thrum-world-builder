@@ -121,7 +121,10 @@ This preserves the film and derives the WAV and word times from the recorded voi
 
 When a paired slate was made from the master, include the original directory containing `head.png` and `profile.png`. Its name must be the master ID on the slate. For example, after measuring the accepted films, archive the camera readings with the two source portraits in a fresh directory.
 
+Choose `workspace/studies/speech/from-master/<subject>` to keep a previous recording session in place. The actor build, speech playback export, comparison films and verification all read this directory when it exists. An incomplete archive stops the build. Actors without this directory continue to read `workspace/studies/speech/capture/<subject>`.
+
 ```sh
+destination="workspace/studies/speech/from-master/$subject"
 THRUM_OFFLINE=1 .venv/bin/python workspace/studies/tools/turn.py --gb 4 --name freeze-dialogue -- \
   .venv/bin/python -m thrum_pipeline.sculpt.joint.speech.archive \
   --new "$subject" "$choices" "$destination" --with-measurements --master "$master"
