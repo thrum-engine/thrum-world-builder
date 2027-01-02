@@ -123,6 +123,27 @@ class Eased(unittest.TestCase):
         far = np.abs(v[:, 0]) > 0.0065
         np.testing.assert_allclose(out[far], v[far], atol=2e-5)
 
+    def test_what_the_camera_cannot_see_only_follows(self):
+        """A flap in front of the cheek, as the wing of a nose is before the inside of a nostril."""
+        from thrum_pipeline.sculpt.joint import shaded
+        from thrum_pipeline.sculpt.joint.onto_cast import project
+
+        u = np.r_[np.arange(0, 20, 0.4), np.arange(20, 4, -0.4), np.arange(4, 24, 0.4)]  # from the left to x = 10, back behind itself to -6, and on to the right, 9 mm deeper each way
+        x = np.r_[np.arange(-10, 10, 0.4), np.arange(10, -6, -0.4), np.arange(-6, 14, 0.4)]
+        z = np.interp(np.arange(len(u)), [0, 49, 52, 88, 91, len(u) - 1], [0, 0, -9, -9, -18, -18])
+        y = np.arange(-8, 8.1, 0.4)
+        v, T = woven(np.tile(x, (len(y), 1)), np.tile(y[:, None], (1, len(x))), np.tile(z, (len(y), 1)))
+        uv, _ = project(v, FRONT, 480)
+        row = np.abs(v[:, 1]) < 1e-4
+        mm = 20.0 / np.ptp(uv[row & (v[:, 2] > -1e-4), 0])
+        line = np.column_stack([np.full(40, uv[row & (v[:, 2] > -1e-4), 0].max()), np.linspace(uv[:, 1].min(), uv[:, 1].max(), 40)])
+        out, many = shaded.eased(v, T, FRONT, 480, [line], np.ones((480, 480), bool), np.zeros(len(v)), mm, say=lambda _: None)
+        moved = np.linalg.norm(out - v, axis=1)
+        self.assertGreater(many, 10)
+        self.assertLess(moved.max(), 0.0021)
+        e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+        self.assertLess(np.abs(moved[e[:, 0]] - moved[e[:, 1]]).max(), 0.0014, "nothing tears")
+
     def test_where_the_picture_shows_the_line_and_where_lips_and_lids_are_held_nothing_moves(self):
         from thrum_pipeline.sculpt.joint import shaded
 

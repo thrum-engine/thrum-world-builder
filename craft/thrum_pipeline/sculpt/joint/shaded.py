@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
+from scipy.spatial import cKDTree
 
 LIGHT = np.array([0.2126, 0.7152, 0.0722])
 SOFT = 0.7  # mm over which the picture is read: pores are relief.py's
@@ -32,6 +33,7 @@ DARK = 0.3  # of the usual light of the face: a hole or a deep shadow
 SHADOW = 0.35  # natural logarithm: a place that is so much darker on the page than its lean explains lies in a shadow there
 LINE = 0.15  # natural logarithm: a picture that dips by more than that between the two sides of a fold shows the fold
 SLOPE = 1.9  # mm toward the camera to a mm of the picture: steeper than that a wing of the nose shades itself
+EASED = 2.0  # mm: no such step takes more
 REACH = 3.0, 5.5  # mm beside that line: changed in full, and no more
 SQUARE = (0.35, 0.75)  # cosine: what faces the camera moves toward it and keeps its place in the picture, what stands across to it moves along its own normal
 LOOKS = (0.06, 0.2)  # cosine from which on a place is asked at all
@@ -226,9 +228,8 @@ def unlined(shot, lines: list[np.ndarray]) -> np.ndarray:
 def eased(x: np.ndarray, T: np.ndarray, cam: dict, high: int, lines: list[np.ndarray], plain: np.ndarray, hold: np.ndarray, mm: float, say=print) -> tuple[np.ndarray, int]:
     """The skin x without the steps that the picture does not show: along these lines, where nothing dark is seen (`plain`, from `unlined`), it rises toward the camera no faster than SLOPE. Nose wings came out
     of the heads that were drawn again standing off the cheek by four millimetres within half a millimetre of the picture. Such a wall lies in its own shade, and round the nose stood a thin dark line,
-    as in a drawing. Every point only goes nearer to the camera or away from it, so the picture from the front keeps all its places. Returns how many points moved, too."""
-    from scipy.spatial import cKDTree
-
+    as in a drawing. Every point only goes nearer to the camera or away from it, so the picture from the front keeps all its places. What the camera cannot see is no such wall: it only follows the skin it
+    hangs on, or nostrils are turned inside out. Nothing goes further than EASED. Returns how many points moved, too."""
     from .onto_cast import project
 
     if not lines or not plain.any():
@@ -249,20 +250,34 @@ def eased(x: np.ndarray, T: np.ndarray, cam: dict, high: int, lines: list[np.nda
     w = share[j[some]] * np.clip((REACH[1] - d[some]) / (REACH[1] - REACH[0]), 0, 1) * (1 - np.clip(hold[some] / 0.05, 0, 1))
     w = w * w * (3 - 2 * w)
     p, q = uv[some] * mm, z[some]
+    here = np.full(len(x), -1)
+    here[some] = np.arange(len(some))
+    t = here[T]
+    t = t[(t >= 0).all(1)]
+    hidden = ~seen(x[some], t, cam, high)[1]
+    w, open_ = np.where(hidden, 0, w), ~hidden
     far, near = q.copy(), q.copy()  # the two slopes that just touch the skin from either side; half way between them lies the one that changes least
     for a, b in enumerate(cKDTree(p).query_ball_point(p, 6.0)):
         if w[a] > 0:
+            b = np.array(b)[open_[b]]
             e = np.linalg.norm(p[b] - p[a], axis=1) * SLOPE
             far[a], near[a] = (q[b] + e).min(), (q[b] - e).max()
     flat = q + w * (0.5 * (far + near) - q)
     by, tree = np.zeros(len(q)), cKDTree(p)  # without the kinks where such a slope sets in: each point on the plane through what lies within a millimetre of it
     for a in np.flatnonzero(w > 0):
         b = np.array(tree.query_ball_point(p[a], 1.2))
+        b = b[open_[b]]
         r = p[b] - p[a]
         k = np.exp(-0.5 * (r**2).sum(1) / 0.45**2)
         M = np.column_stack([np.ones(len(b)), r])
         by[a] = np.linalg.solve(M.T @ (M * k[:, None]) + np.diag([0, 1e-3, 1e-3]), M.T @ (k * flat[b]))[0] - flat[a]
-    by = flat - q + w * by
+    by = np.clip(flat - q + w * by, -EASED, EASED)
+    if hidden.any():
+        e = np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+        A = sp.csr_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(some), len(some)))
+        many = np.maximum(np.asarray(A.sum(1)).ravel(), 1)
+        for _ in range(60):
+            by = np.where(hidden, 0.97 * (A @ by) / many, by)
     eye, out, far_ = np.asarray(cam["position"], float), x.copy(), np.abs(by) > 0.02
     out[some] = eye + (x[some] - eye) * ((q + by) / q)[:, None]
     if far_.any():
