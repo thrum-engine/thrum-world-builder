@@ -7,11 +7,17 @@ export {displayName,family,selectActor} from '../cast.js'
 // A face is compared with the picture it was built from, the one somebody was cast with. Pictures of the hair were drawn again from that one, and each time the face came out a little different:
 // where there is a casting picture they are there for the hair alone, and say so.
 export function portraits(id,book){
-  const of=key=>[key,family(id)+'_'+key,id+'_'+key].find(k=>book[k]?.lamp&&book[k].picture&&book[k].camera),hair=!!of('cast')
-  return [['cast','Casting picture'],['hair_front',hair?'Hair, front':'Front'],['face','Close'],['head','In a room'],['hair_front_west',hair?'Hair, left':'Her left'],['hair_front_east',hair?'Hair, right':'Her right']].flatMap(([key,name])=>{
-    const found=of(key)
-    return found?[{id:found,name}]:[]
-  })
+  const usable=k=>book[k]?.lamp&&book[k].picture&&book[k].camera
+  const of=key=>[key,family(id)+'_'+key,id+'_'+key].find(usable)
+  const cast=of('cast'),side=family(id)+'_side'
+  // Only the paired profile published by the face fit belongs here.
+  // A generic side view can refer to an unrelated turnaround.
+  const profile=cast&&usable(side)&&book[side].view==='side'&&book[side].picture==='targets/'+side+'.jpg'
+  return [
+    [cast,'Casting picture'],[profile&&side,'Profile'],
+    [of('hair_front'),cast?'Hair, front':'Front'],[of('face'),'Close'],[of('head'),'In a room'],
+    [of('hair_front_west'),cast?'Hair, left':'Her left'],[of('hair_front_east'),cast?'Hair, right':'Her right']
+  ].flatMap(([id,name])=>id?[{id,name}]:[])
 }
 
 // A target can be indexed before its picture arrives. Never give the

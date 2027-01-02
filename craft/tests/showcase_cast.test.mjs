@@ -42,6 +42,22 @@ test('the front is first with either portrait naming scheme, and no unrelated sh
   assert.deepEqual(portraits('one-two-v4',book).map(x=>x.name),['Casting picture','Hair, front','Hair, right'])
 })
 
+test('the casting picture and its calibrated face profile precede any hair references',()=>{
+  const front={lamp:{},picture:'targets/first-last_cast.jpg',camera:{}}
+  const profile={...front,picture:'targets/first-last_side.jpg',view:'side'}
+  const book={side:profile,other_side:profile,'first-last_side':profile}
+  const choices=()=>portraits('first-last-v3',book)
+  assert.deepEqual(choices(),[])
+  book['first-last_cast']=front
+  book.hair_front={...front,picture:'hair.jpg'}
+  assert.deepEqual(choices().map(x=>x.id),['first-last_cast','first-last_side','hair_front'])
+  assert.equal(choices()[1].name,'Profile')
+  for(const change of [{picture:'unrelated.jpg'},{camera:null},{lamp:null},{view:'body'}]){
+    book['first-last_side']={...profile,...change}
+    assert.deepEqual(choices().map(x=>x.id),['first-last_cast','hair_front'])
+  }
+})
+
 test('missing packages are skipped while genuine failures are surfaced',async()=>{
   const read=async(url,{method,cache})=>{
     assert.equal(method,'HEAD')
