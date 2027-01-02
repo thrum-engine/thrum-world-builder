@@ -1,6 +1,6 @@
 ---
 name: minimax-h3-image
-description: "Photorealistic still-image generation, multi-reference editing, and multi-view character turnarounds with MiniMax H3 Image in ComfyUI and Character Playground. Use when writing H3 Image prompts, diagnosing plastic or crunchy skin, configuring high-resolution downscale workflows, or running multi-view character captures. Not for MiniMax H3 video-with-audio or post-sculpt mesh checks (thrum-visual-inspection)."
+description: "Photorealistic still-image generation, multi-reference editing, and multi-view character turnarounds with MiniMax H3 Image in ComfyUI and Character Playground. Use when writing H3 Image prompts, diagnosing plastic or crunchy skin, configuring high-resolution downscale workflows, or running multi-view character captures. Not for MiniMax H3 video-with-audio or post-sculpt mesh checks (inspect-3d)."
 ---
 
 # MiniMax H3 Image

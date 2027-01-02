@@ -17,17 +17,16 @@ Read [VISION.md](VISION.md) first, then follow the subproject instructions for t
 | **Buildings & Street Assets** *(walkable shop houses, interiors, hinged doors, Thrum packages — Rook & Reed / Ivy Loom)* | [`craft/docs/asset-production.md`](craft/docs/asset-production.md) · `craft/thrum_pipeline/buildings/` · `craft/thrum_pipeline/asset/` | `craft/.venv/bin/python craft/thrum.py asset plan ...` (cached builds live in gitignored `craft/workspace/city/production/`) |
 | **Landscapes, Biomes & PNW Botanicals** *(terrain, `blueprint`, `edit`, `embed`, species → `thrum-assets`)* | [`landscapes/AGENTS.md`](landscapes/AGENTS.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · `landscapes/factory/scripts/grove/` | `node landscapes/factory/scripts/grove/cli.mjs describe` · `npm --prefix landscapes test` |
 
-## Unified `skills/` (13 Active Skills)
+## Unified `skills/`
 
 All skills live at the repository root under [`skills/`](skills/) (and are symlinked into `.agents/skills/` when mounted inside [`thrum-studio`](https://github.com/thrum-engine/thrum-studio)):
 
 | Domain | Skill | Purpose |
 | --- | --- | --- |
+| Any | [`skills/inspect-3d/SKILL.md`](skills/inspect-3d/SKILL.md) | Inspect any 3D model. A copy of the one in [`ryannel/skills`](https://github.com/ryannel/skills); change it there first |
 | Landscapes | [`skills/build-game-world/SKILL.md`](skills/build-game-world/SKILL.md) | Shape terrain, plan routes, embed GLBs, populate biomes, revisit edits |
 | Landscapes | [`skills/build-asset-family/SKILL.md`](skills/build-asset-family/SKILL.md) | Author species/props/variants and publish kits to `thrum-assets` |
-| Landscapes | [`skills/review-game-asset/SKILL.md`](skills/review-game-asset/SKILL.md) | Inspect 6-view macro sheets, collars, wind motion, and LODs |
 | Craft | [`skills/thrum-sculpt-build/SKILL.md`](skills/thrum-sculpt-build/SKILL.md) | Build/debug GNM pure-quad Catmull-Clark & shell sculpts |
-| Craft | [`skills/thrum-visual-inspection/SKILL.md`](skills/thrum-visual-inspection/SKILL.md) | Run `audit_cli` and multi-angle bare-clay visual inspection |
 | Craft | [`skills/thrum-surface-review/SKILL.md`](skills/thrum-surface-review/SKILL.md) | Evaluate skin surface, microdetail, pores, and delit response |
 | Craft | [`skills/thrum-likeness-pass/SKILL.md`](skills/thrum-likeness-pass/SKILL.md) | Bring a finished head as close to its reference pictures as it goes, area by area, and mend the step that causes each difference |
 | Craft | [`skills/minimax-h3-image/SKILL.md`](skills/minimax-h3-image/SKILL.md) | Draw photorealistic stills, sheets and turnarounds with MiniMax H3 Image |
@@ -35,7 +34,6 @@ All skills live at the repository root under [`skills/`](skills/) (and are symli
 | Craft | [`skills/thrum-hair-review/SKILL.md`](skills/thrum-hair-review/SKILL.md) | Review hair cards, strand roots, silhouette, and wind inertia |
 | Craft | [`skills/thrum-motion-inspection/SKILL.md`](skills/thrum-motion-inspection/SKILL.md) | Inspect oral seals, jaw articulation, and motion deformation |
 | Craft | [`skills/thrum-building-build/SKILL.md`](skills/thrum-building-build/SKILL.md) | Author architectural shop houses/streets from concept to package |
-| Craft | [`skills/thrum-building-review/SKILL.md`](skills/thrum-building-review/SKILL.md) | Independent visual & access verification for building packages |
 
 ## Runtimes & Local Viewers
 

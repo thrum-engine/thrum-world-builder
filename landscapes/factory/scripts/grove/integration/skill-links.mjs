@@ -9,7 +9,7 @@ export function skillLinks(root,manifest){
   const headings=new Set([...read('.grove/guide.md').matchAll(/^#+ (.+)$/gm)]
     .map(([,s])=>s.toLowerCase().replace(/[^a-z0-9 -]/g,'').replaceAll(' ','-')))
   const files=Object.keys(manifest).filter(p=>p.startsWith('.agents/skills/')&&p.endsWith('.md'))
-  assert.equal(files.length,6)
+  assert.equal(files.length,5)
   for(const file of files)for(const [,link] of read(file).matchAll(/\]\(([^)]+)\)/g)){
     if(/^https?:/.test(link))continue
     const [path,anchor]=link.split('#')

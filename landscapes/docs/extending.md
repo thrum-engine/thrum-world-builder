@@ -39,7 +39,7 @@ Every species owns one self-contained module under `factory/scripts/grove/specie
    ```sh
    node factory/scripts/grove/verify-species.mjs <id> --out tmp/evidence/<id>
    ```
-   Inspect `<id>-v0.png`, `<id>-v1.png`, and `<id>-atlas.png` side-by-side against [docs/references/](references/README.md) following [skills/review-game-asset/SKILL.md](../../skills/review-game-asset/SKILL.md).
+   Inspect `<id>-v0.png`, `<id>-v1.png`, and `<id>-atlas.png` side-by-side against [docs/references/](references/README.md) following [skills/inspect-3d/SKILL.md](../../skills/inspect-3d/SKILL.md).
    Add `--all-variants` for a sheet and continuity test per form. Geometry checks always run on every level. Sheets read back the exported LOD 0. Put the three most important details first in `tags.inspect`. Each sheet records three full silhouettes, three details and their field widths at the target. Check `sheets[].misses` for empty authored views replaced with a measured surface detail. A fallback cannot prove that the intended joint looks right.
 4. **Publish ready-to-use kit to `thrum-assets`** (once reviewed):
    ```sh

@@ -68,7 +68,7 @@ node('install',...install)
 assert.deepEqual(JSON.parse(node('reinstall',...install)).files,[])
 const revision=read(join(game,'.grove/installed.json')).revision
 skillLinks(game,read(join(source,'manifest.json')).game)
-for(const name of ['build-game-world','build-asset-family','review-game-asset']){
+for(const name of ['build-game-world','build-asset-family','inspect-3d']){
   const path=join(game,'.agents/skills',name,'SKILL.md')
   const md=readFileSync(path,'utf8')
   assert(md.includes('name: '+name+'\n'))

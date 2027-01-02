@@ -48,7 +48,7 @@ Extend `SPECIES-PIPELINE`'s dynamic discovery from built-in `factory/scripts/gro
 - **Game-local plugins (`world/` extensions)**: Drop custom `world/species/*.mjs`, `world/biomes/*.json`, `world/materials/*.json`, or `world/props/*.glb` inside a game repo and have `grove` discover, budget (`planPalette`), verify, cache, and deliver them with zero edits to `thrum-environments`.
 - **Generalized asset studio (`grove craft` + `verify-asset.mjs`)**: Unify procedural species, Nano Banana organ/material studies (`extractBotanicalSheet`, `prepareBarkStudy`), and imported Blender/Tripo prop meshes behind one deterministic verification gate (topology, bearing, LODs, 6-panel macro sheets, MIT provenance) and `publish-asset.mjs` into `../thrum-assets`.
 - **Verification gates**: End-to-end test in a temporary game checkout adding a custom game-local species, biome, and prop GLB without touching `thrum-environments`, plus `verify-asset.mjs` + `npm test`.
-- **Docs & skills**: Update `skills/build-asset-family/SKILL.md`, `skills/review-game-asset/SKILL.md`, `docs/extending.md`, and `AGENTS.md`.
+- **Docs & skills**: Update `skills/build-asset-family/SKILL.md`, `skills/inspect-3d/SKILL.md`, `docs/extending.md`, and `AGENTS.md`.
 
 ---
 

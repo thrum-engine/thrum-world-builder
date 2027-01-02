@@ -1,6 +1,6 @@
 # Visual references
 
-Asset craft and reviews use two distinct reference tiers (see [skills/review-game-asset/SKILL.md](../../../skills/review-game-asset/SKILL.md)):
+Asset craft and reviews use two distinct reference tiers (see [skills/build-asset-family/SKILL.md](../../../skills/build-asset-family/SKILL.md)):
 
 1. **Real-world photographic references (ground truth for anatomy, silhouette, colour, and weathering):** Gathered per subject into temporary runs (`tmp/runs/` or `.orchestrate/evidence/`) during building and review so candidates are compared directly against reality, not just against earlier procedural assets. Do **not** commit third-party or web-fetched reference photos to this folder or feed them into texture builders unless they carry verified MIT/CC0 provenance recorded in `factory/environments/grove/sources/rights.json`.
 2. **Committed internal gold sheets (ground truth for Thrum's technical bar):** Deterministic macro sheets committed here (referenced by `ORCHESTRATE.md` `References: docs/references`) that anchor cutout sharpness, collared wood joins, texel density, and 3D sculpted organ craft in our renderer.

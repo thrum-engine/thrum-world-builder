@@ -84,7 +84,7 @@ On failure, the zero-based path `visit/2/2` identifies the third stop's radius. 
 
 ## What a fresh chat can do
 
-In a chat at the game root, ask for a location, show a reference or specify a change. The installed skills are `build-game-world`, `build-asset-family` and `review-game-asset`. For example, “I want to hear the water before I see it. Keep the old leaning fir and open a view to the opposite bank when I come around it.” Inspect the game’s camera height, handling, speed, art and texture scale. `doctor` suggests local evidence and reports tool availability. Check actual controller and art sources before adopting any sample values.
+In a chat at the game root, ask for a location, show a reference or specify a change. The installed skills are `build-game-world`, `build-asset-family` and `inspect-3d`. For example, “I want to hear the water before I see it. Keep the old leaning fir and open a view to the opposite bank when I come around it.” Inspect the game’s camera height, handling, speed, art and texture scale. `doctor` suggests local evidence and reports tool availability. Check actual controller and art sources before adopting any sample values.
 
 | Intention | Useful entry point |
 | --- | --- |

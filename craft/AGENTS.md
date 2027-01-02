@@ -6,7 +6,7 @@ our licensing and provenance rules, and how we prove capabilities.
 
 Apply the `prompting-agents` skill before you hand a prompt to another agent.
 Use `thrum-sculpt-build` when building or debugging static sculpts, and
-`thrum-visual-inspection` before reporting any sculpt, reference map, or viewer
+`inspect-3d` before reporting any sculpt, reference map, or viewer
 build as ready.
 
 ## How we build
@@ -54,7 +54,7 @@ repository root. For scripts inside `scripts/`, run `.venv/bin/python -P` so
 
 ## Key references
 
-- **Resume building and street assets** with [docs/asset-production.md](docs/asset-production.md). It records the two briefs, offline replay, Thrum engine proof, known fidelity gaps and next experiment. Use [thrum-building-build](../skills/thrum-building-build/SKILL.md) for concept to package and [thrum-building-review](../skills/thrum-building-review/SKILL.md) for independent inspection.
+- **Resume building and street assets** with [docs/asset-production.md](docs/asset-production.md). It records the two briefs, offline replay, Thrum engine proof, known fidelity gaps and next experiment. Use [thrum-building-build](../skills/thrum-building-build/SKILL.md) for concept to package and [inspect-3d](../skills/inspect-3d/SKILL.md) to inspect the result.
 - **Resume Character Creation Playground** with [docs/handoff-playground.md](docs/handoff-playground.md) (`thrum_pipeline/playground/` & `web/playground.{html,css,js}`, launched via `.venv/bin/python -m thrum_pipeline.playground` on `http://127.0.0.1:5210`). Records the blank-slate prompt-first UX/IA decisions, pluggable providers (Nano Banana 3, MiniMax H3 via RunPod v2 + SSH tunnel, OpenAI ImageGen, Custom HTTP, offline Studio Simulator), RunPod spend/quota & `stopAt` safety leases, 10-point Wave 1→2 compiler, 3D handoff export (`workspace/sculpt-ready/<id>/`), holdout guards (`sanaa`/`lev`), and next live-test steps.
 - [docs/handoff-mara-stage0.md](docs/handoff-mara-stage0.md) — **Active sculpt resume handoff:** Mara 10-view MakeHuman Stage 0 (`GNM v12` pure-quad Catmull-Clark on `MAIN`), current metrics, open items, exact resume commands, and ruled-out pitfalls.
 - [docs/sculpt-architecture.md](docs/sculpt-architecture.md) — shared sculpting backbone, people fork, and exit gates.

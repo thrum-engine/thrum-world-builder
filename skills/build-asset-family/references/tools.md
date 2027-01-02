@@ -9,3 +9,9 @@ Fix a recurring issue in the source or recipe so all placements benefit. The kit
 Use local geometry, Blender and the game’s existing assets where they fit. Nano Banana can supply a pigment study, transparent silhouette or reference variation. Tripo can provide a useful starting mesh from text or images. Generated surfaces need scale, material and geometry checks. Estimated relief is a visual approximation.
 
 `doctor` reports local capabilities. Connected Tripo Studio access depends on this session. Keep paid generation intentional, private inputs local unless authorised, and selected outputs with their prompt, provider, rights and job identity. A rebuild should reuse them without credentials.
+
+## Looking closely
+
+- `factory/scripts/grove/macro-inspect.mjs` renders whole views, bare-wood joins and every `model.tags.inspect` close-up offline from the generated meshes and textures, and counts detached pieces.
+- Its sheets show base colour, tint and cutouts only. Judge normals, wind and grounding in the game.
+- For something suspect in Thrum, `trace` turns a frame and a point into an ID estimate and suggested views, `retakes` separates review and stress cameras for comparing builds, and `footing` finds a tree at risk of floating on a slope.

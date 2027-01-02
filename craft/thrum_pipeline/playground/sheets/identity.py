@@ -124,6 +124,40 @@ def standing(rgb: np.ndarray) -> tuple[int, int, int, int]:
     return tuple(int(v / k) for v in st[1 + int(np.argmax(st[1:, 4])), :4])
 
 
+def size_of(portrait: np.ndarray, figure: np.ndarray, mm: float) -> float | None:
+    """Millimetres a pixel of a portrait, or nothing if it cannot be read. The same head stands on the whole figure seen from the same side, whose size is known (`mm`): the face of the portrait is laid
+    over it at one size after another, and where its edges fit best it is as large as there. Faces from the front agree with their points to 1.5 %; a profile has no points to go by."""
+    def head(rgb: np.ndarray) -> tuple | None:  # the classes, how small they are, the lips and the crown
+        k = 1024 / max(rgb.shape[:2])
+        parts = K.reader().read(cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC), fine=False)
+        y, x = np.nonzero(np.isin(parts, K.LIPS))
+        return (parts, k, x.mean() / k, y.mean() / k, np.flatnonzero(np.isin(parts, [IS["hair"], IS["face_neck"]]).any(1))[0] / k) if len(y) > 8 else None
+
+    def edges(rgb: np.ndarray, k: float) -> np.ndarray:  # between one and four millimetres wide
+        g = cv2.cvtColor(cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC), cv2.COLOR_RGB2GRAY).astype(np.float32)
+        return cv2.GaussianBlur(g, (0, 0), 1 / .6) - cv2.GaussianBlur(g, (0, 0), 4 / .6)
+    x, y, w, h = standing(figure)
+    figure = figure[max(0, y - int(20 / mm)): y + int(330 / mm)]
+    a, b = head(portrait), head(figure)
+    if not a or not b or a[3] <= a[4] or b[3] <= b[4]:
+        return None
+    parts, k, x, y, crown = a
+    about = mm * (b[3] - b[4]) / (y - crown)  # by the height from the lips to the crown, where hair may lie higher on one of the two
+    face = np.flatnonzero(np.isin(parts[int(max(0, y - 110 / about) * k): int((y + 45 / about) * k)], [IS["face_neck"], *K.LIPS]).any(0)) / k
+    if not len(face):
+        return None
+    part = portrait[int(max(0, y - 110 / about)): int(y + 45 / about), int(max(0, face.min() - 12 / about)): int(face.max() + 12 / about)]
+    there, sizes, like = edges(figure, mm / .6), np.arange(.84, 1.18, .01), []
+    for s in sizes:
+        here = edges(part, about * s / .6)
+        like.append(float(cv2.matchTemplate(there, here, cv2.TM_CCOEFF_NORMED).max()) if here.shape[0] <= there.shape[0] and here.shape[1] <= there.shape[1] else -1.0)
+    i = int(np.argmax(like))
+    if like[i] < .4 or not 0 < i < len(sizes) - 1:
+        return None
+    bend = like[i - 1] - 2 * like[i] + like[i + 1]
+    return float(about * (sizes[i] + (.005 * (like[i - 1] - like[i + 1]) / bend if bend else 0)))
+
+
 @lru_cache(maxsize=2)
 def facts(paths: tuple, tall: float) -> dict:
     """What the casting sheet says: of every photograph the millimetres a pixel and one point to lay it over a view by, and of face and hair what they are compared by."""
@@ -136,8 +170,9 @@ def facts(paths: tuple, tall: float) -> dict:
     small = K.face(K.head_of(cast["front"]))
     mm = out["front"]["mm"] * np.ptp(small["points"][:, 1]) / np.ptp(face["points"][:, 1])  # the portrait is as large as the same face on the whole figure says
     out["head"] = {"mm": float(mm), "at": lips(cast["head"]), "size": cast["head"].shape[1::-1]}
-    if "profile" in cast:  # both portraits are drawn at one size
-        out["profile"] = {"mm": float(mm), "at": lips(cast["profile"]), "size": cast["profile"].shape[1::-1]}
+    if "profile" in cast:  # not drawn as large as the portrait beside it: .91 to 1.13 of that on sixteen casting sheets (2 January 2027)
+        own = size_of(cast["profile"], cast["side"], out["side"]["mm"]) if "side" in out else None
+        out["profile"] = {"mm": own or float(mm), "measured": own is not None, "at": lips(cast["profile"]), "size": cast["profile"].shape[1::-1]}
     out["who"], out["points"], out["cheek"] = face["who"], face["points"], cheek(cast["head"], face["points"])
     out["hair"] = {n: hair(cast[n], out[n]["mm"]) for n in ("back", "side") if n in cast}
     return out

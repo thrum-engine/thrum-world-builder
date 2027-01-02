@@ -4,7 +4,7 @@ For a playable timber landing, a furnished storm shelter, a two-storey chandlery
 
 Paused 27 December 2026. **Working candidate, design fidelity still open.** The goal is a repeatable path from one concept to an editable master, portable models and a playable Thrum package. The agent chooses what needs evidence and judges the result. Scripts own the repeatable work. The current supported family is attached English shop houses with two or three bays and three or four storeys. Keep the people pipeline independent.
 
-Read [vision](../vision.md), [building creation](../../skills/thrum-building-build/SKILL.md) and [building review](../../skills/thrum-building-review/SKILL.md). The latest entry point is [thrum.py](../thrum.py) `asset`. The earlier [building](buildings.md), [street](streets.md), [street photography](street-photos.md), [transfer studies](street-studies.md) and [quarter](quarters.md) tools remain available for other scales.
+Read [vision](../vision.md), [building creation](../../skills/thrum-building-build/SKILL.md) and [inspection](../../skills/inspect-3d/SKILL.md). The latest entry point is [thrum.py](../thrum.py) `asset`. The earlier [building](buildings.md), [street](streets.md), [street photography](street-photos.md), [transfer studies](street-studies.md) and [quarter](quarters.md) tools remain available for other scales.
 
 ## First five minutes
 

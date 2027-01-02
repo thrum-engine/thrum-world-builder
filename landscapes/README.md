@@ -81,7 +81,7 @@ Open a fresh chat in the game and describe the place or attach a reference. Star
 | --- | --- |
 | [Build a game world](../skills/build-game-world/SKILL.md) | Shape terrain, plan routes, populate a biome and revisit a change. |
 | [Build an asset family](../skills/build-asset-family/SKILL.md) | Create variants and optimize the family for the intended camera. |
-| [Review a game asset](../skills/review-game-asset/SKILL.md) | Inspect close details, attachment points, motion and transitions. |
+| [Inspect a 3D model](../skills/inspect-3d/SKILL.md) | Find what is wrong with a model and what it still needs for the game. |
 
 ## Engine support
 

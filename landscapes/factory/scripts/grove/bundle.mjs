@@ -86,14 +86,13 @@ export function bundle(out,sample=join(repo,'examples'),archive=true){
     copy('game','.grove/soundscapes.md',join(tools,'soundscapes.md'))
     add('game','.grove/.gdignore','')
     add('game','.grove/.gitignore','runtime/\n')
-    for(const skill of ['build-game-world','build-asset-family','review-game-asset']){
+    for(const skill of ['build-game-world','build-asset-family']){
       const prefix='.agents/skills/'+skill+'/'
       const dir=join(own,skill)
       // Links inside an installed skill must resolve in the receiving
       // game even when it has no docs directory or network connection.
       const guide='../../../.grove/guide.md'
-      const topic=skill==='review-game-asset'?'inspect-an-asset-offline':
-        skill==='build-asset-family'?'grow-a-game-local-species':'share-a-biome-and-its-materials'
+      const topic=skill==='build-asset-family'?'grow-a-game-local-species':'share-a-biome-and-its-materials'
       const instructions=text(join(dir,'SKILL.md'))
         .replaceAll('../../landscapes/factory/scripts/grove/README.md',guide)
         .replaceAll('../../factory/scripts/grove/README.md',guide)
@@ -108,6 +107,8 @@ export function bundle(out,sample=join(repo,'examples'),archive=true){
         .replaceAll('../../../landscapes/factory/scripts/grove/README.md','../../../../.grove/guide.md')
         .replaceAll('../../../factory/scripts/grove/README.md','../../../../.grove/guide.md'))
     }
+    // This one is generic. It links to nothing in this repository.
+    copy('game','.agents/skills/inspect-3d/SKILL.md',join(own,'inspect-3d/SKILL.md'))
     const revision=manifest.revision=stamp([manifest.runtime,manifest.game])
     save(join(partial,'manifest.json'),manifest)
     const name='grove-'+revision+'-'+manifest.installer.slice(0,8),dir=resolve(out,name)
