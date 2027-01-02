@@ -96,7 +96,7 @@ def unpack(index, raw):
     }
 
 
-def recordings(actor, rest, library, page, cache):
+def recordings(actor, rest, library, page, cache, *, sources=None):
     """One calibrated camera pair per master, with all independent readings."""
     from .speech import binding, capture, master, observations, registration, replay
 
@@ -107,18 +107,25 @@ def recordings(actor, rest, library, page, cache):
     pair = library / "master" / capture.safe(manifest["master"])
     book = json.loads((page / "speech.json").read_text())
     binding.check(book, actor, rest)
-    by_source = {capture.key_for(m, s): s for m, s in refs.values()}
+    by_source = {capture.key_for(m, s): (m, s) for m, s in refs.values()}
     rows = {}
     mounts = []
     for take in book["takes"]:
         face = take.get("face", {})
         meta = face.get("capture", {})
         key = meta.get("source")
-        if not key or key in rows:
+        if not key:
+            continue
+        if key in rows:
+            here = np.asarray(face["mouth"])
+            first = np.asarray(rows[key])
+            if here.shape != first.shape or not np.array_equal(here[:, 1:], first[:, 1:]):
+                raise ValueError("Retimed voice changed recorded lip samples")
             continue
         if key not in by_source or not meta.get("registered"):
             raise ValueError("Unregistered reading or unknown master film")
-        slate = json.loads(by_source[key].read_text())
+        movie, camera = by_source[key]
+        slate = json.loads(camera.read_text())
         master.verify(pair, slate)
         track = observations.root(cache, meta) / (capture.safe(face["film"]) + "_clean.npz")
         views = registration.calibrated(track, rest, meta["projection"])
@@ -127,6 +134,12 @@ def recordings(actor, rest, library, page, cache):
         ):
             raise ValueError("Camera dimensions do not match the master panels")
         rows[key] = face["mouth"]
+        if sources is not None:
+            from .speech import lip_capture
+            panels = tuple(tuple(view["panel"]) for view in slate["views"])
+            sources[key] = lip_capture.Source(
+                movie, track, panels, meta["projection"], np.asarray(face["mouth"], float), rest
+            )
         # The same two source images open every take. Prefer the least
         # reprojection error on rigid landmarks and make ties deterministic.
         score = sum(v.error**2 for v in views)
@@ -148,6 +161,7 @@ class Master:
     matrices: np.ndarray
     readings: list
     report: dict
+    sources: dict | None = None
 
     @classmethod
     def load(cls, ch, library, lines):
@@ -157,13 +171,16 @@ class Master:
         from .motion_check import Glb
 
         page = ROOT / "web/public/lab/speech" / ch.name
-        pair, slate, matrices, readings, key = recordings(ch.name, shown(ch.home), library, page, KEEP)
+        sources = {}
+        pair, slate, matrices, readings, key = recordings(
+            ch.name, shown(ch.home), library, page, KEEP, sources=sources
+        )
         photo = photograph(pair, slate, json.loads(lines.read_text()))
         body = Glb(ROOT / "web/public/actors" / ch.name / "character.glb")
         primitive = body.mesh("Body")["primitives"][0]
         x = body.read(primitive["attributes"]["POSITION"]).astype(float) * 1e3
         tri = body.read(primitive["indices"]).reshape(-1, 3)
-        return cls(ch.name, x, tri, photo, matrices, readings, dict(master=pair.name, exposure=key))
+        return cls(ch.name, x, tri, photo, matrices, readings, dict(master=pair.name, exposure=key), sources)
 
     def fit(self, raw, arrays, count):
         if len(self.position) != count:
@@ -192,11 +209,18 @@ class Master:
         from .mouth_field import binding
 
         count = about["vertices"]
-        d, p, stats = self.fit(b"".join(pack.parts), pack.index, count)
+        blob = b"".join(pack.parts)
+        d, p, stats = self.fit(blob, pack.index, count)
         result = geom.shape(d, p, self.actor, count) | geom.border(d, self.matrices, p)
         ends = geom.arc(d, p).mean(0)[[0, -1]]
         row, weights = binding(d["vertex"], d["faces"], p * 0.001, d["follow"], ~d["inside"], ends * 0.001)
         pack.add("lip_anchor", row)
         pack.add("lip_field", weights)
+        if self.sources:
+            from .mouth_performance import bind
+            tables = {k: np.frombuffer(blob, a["type"], int(np.prod(a["shape"])), a["at"])
+                      for k, a in pack.index.items()
+                      if k in {"reach_upper", "reach_lower", "edge_upper", "edge_lower"}}
+            bind(pack, about, d, p, self.sources, tables)
         about["registration"] = self.report | stats
         return result

@@ -1,0 +1,177 @@
+"""Bind recorded speech to the actual lip vertices after seating both arches.
+
+This pass runs in the generator. The browser only needs the measured
+material field at the two surrounding exposures and contact with the moving
+jaw. The immutable dental atlas uses metres. The fit uses millimetres.
+"""
+import cv2
+import numpy as np
+from scipy.ndimage import gaussian_filter1d, map_coordinates
+from scipy.sparse import diags
+from scipy.sparse.linalg import splu
+
+from . import filmed, mouth_motion
+from .mouth_membrane import largest_slope
+from .mouth_patch import Patch
+from .speech import lip_capture
+
+
+class ArchContact:
+    """Distribute contact with the seated teeth through the lip wall."""
+
+    def __init__(self, patch, thickness, about, tables):
+        atlas = about["reach"]
+        self.height, self.width = atlas["heights"], atlas["angles"]
+        self.span = float(about["span"])
+        self.axis = 1000.*np.asarray(about["axis"])
+        self.base = 1000.*np.asarray(atlas["base"])
+        self.step = 1000.*atlas["step"]
+        self.radius = [1000.*tables["reach_"+arch].reshape(self.height, self.width)
+                       for arch in ("upper", "lower")]
+        self.pivot = 1000.*np.asarray(about["pivot"])
+        self.cut = []
+        for arch in ("upper", "lower"):
+            edges = tables["edge_"+arch].reshape(-1, 2)
+            centre = len(edges)//2
+            y, r = (1000.*edges[centre-1:centre+1].astype(float)).mean(0)
+            self.cut.append(np.array([self.axis[0], y, self.axis[1]+r]))
+        self.rest = patch.p + patch.center
+        self.patch = patch
+        self.active = (thickness > 0) & (patch.coverage > .05)
+        # A corner must never be driven outward by the rest pose itself.
+        self.pad = [np.minimum(thickness, self.room(self.rest, k)[0]) for k in (0, 1)]
+        self.weight = 5.*patch.mass
+        system = diags(patch.mass+self.weight) + 4.*patch.penalty
+        self.factor = splu(system.tocsc())
+
+    def room(self, posed, arch):
+        """Uncompressed distance and the local outward direction."""
+        dx = posed[:, [0, 2]]-self.axis
+        radius = np.linalg.norm(dx, axis=1)
+        angle = np.degrees(np.arctan2(dx[:, 0], dx[:, 1]))
+        column = (angle+self.span)*.5*self.width/self.span-.5
+        row = (posed[:, 1]-self.base[arch])/self.step
+        surface = map_coordinates(self.radius[arch], [row-.5, column], order=1, mode="nearest")
+        gap = radius - np.where((row >= 0.) & (row <= self.height), surface, 0.)
+        return gap, dx/np.maximum(radius[:, None], 1.e-6)
+
+    def hinge(self, row):
+        """Pitch of the mandible from the two observed cutting edges.
+
+        The angle here sets the support for the elastic fit. The player
+        still has the final say on lateral excursion, slide and bite.
+        """
+        down = row[1:4]
+        fixed, tooth = self.cut
+        arm = tooth-self.pivot
+        angle = 0.
+        for _ in range(4):
+            c, s = np.cos(angle), np.sin(angle)
+            y, z = c*arm[1]-s*arm[2], s*arm[1]+c*arm[2]
+            residual = row[8] - down @ (self.pivot+[arm[0], y, z]-fixed)
+            slope = down[2]*y-down[1]*z
+            if slope <= 0.:
+                raise ValueError("Degenerate incisor projection")
+            angle = np.clip(angle + residual/slope, 0., np.deg2rad(34.))
+        c, s = np.cos(angle), np.sin(angle)
+        return np.array([[1., 0., 0.], [0., c, -s], [0., s, c]])
+
+    def settle(self, delta, row):
+        """Solve a unilateral radial load on the connected surface.
+
+        Radial displacement leaves the atlas coordinates unchanged. Solve
+        the sparse elastic part and the one-sided condition alternately.
+        At the exterior, the tissue can still compress locally. Recheck
+        orientation here and actual enamel clearance in the player.
+        """
+        world = self.rest+delta
+        distance, normal = self.room(world, 0)
+        minimum = self.pad[0]-distance
+        if row[9] > 0.:
+            rotation = self.hinge(row)
+            local = (world-self.pivot) @ rotation + self.pivot
+            gap, outward = self.room(local, 1)
+            # Convert the lower arch load to the radial coordinate of
+            # the patch. A hidden cutting edge supplies no depth cue.
+            projection = (outward*normal*[1., rotation[2, 2]]).sum(1)
+            lower = row[9]*(self.pad[1]-gap)/np.maximum(projection, .5)
+            minimum = np.maximum(minimum, lower)
+        if not np.any(minimum[self.active] > 0):
+            return delta
+        minimum[~self.active] = -np.inf
+        field = np.maximum(minimum, 0.)
+        multiplier = np.zeros_like(field)
+        for _ in range(18):
+            load = self.factor.solve(self.weight*(field-multiplier))
+            field = np.maximum(minimum, load+multiplier)
+            multiplier += load-field
+        posed = delta.copy()
+        posed[:, [0, 2]] += normal*load[:, None]
+        return self.patch.constrain(posed)
+
+
+def fit(data, position, patch, contact, source, pigment):
+    """Solve in the original camera clock, before any voice retiming."""
+    measured, prior, poses = lip_capture.measure(source, data, position, patch)
+    result = np.empty_like(prior)
+    for i, sample in enumerate(source.samples):
+        result[i] = mouth_motion.solve(
+            patch, prior[i], measured, sample, poses[i], i, pigment
+        )
+    motion = gaussian_filter1d(result, .46, axis=0, mode="nearest")
+    motion -= np.median(motion[filmed.REST], axis=0)
+    for i, delta in enumerate(motion):
+        motion[i] = contact.settle(delta, source.samples[i])
+    return motion
+
+
+def encode(patch, ids, motion):
+    """Prefer signed micrometres in the existing uint16 array format.
+
+    Reject quantisation if it removes the local orientation guarantee
+    from a thin triangle. The fallback keeps positions in float mm.
+    """
+    if motion.ndim != 3 or motion.shape[1:] != patch.p.shape or not np.isfinite(motion).all():
+        raise ValueError("Invalid recorded lip motion")
+    compact = np.rint(motion*1000.)
+    if np.max(np.abs(compact)) <= 32767:
+        compact = compact.astype(np.int16)
+        decoded = compact.astype(float)*.001
+        if all(largest_slope(patch.slope @ frame) < 1. for frame in decoded):
+            return compact[:, ids].view(np.uint16), decoded
+    decoded = motion.astype(np.float32)
+    if any(largest_slope(patch.slope @ frame) >= 1. for frame in decoded):
+        raise ValueError("Recorded lip field lost local orientation")
+    return decoded[:, ids], decoded
+
+
+def bind(pack, about, data, position, sources, tables, log=print):
+    """Store one contiguous block per archived performance in body order."""
+    patch = Patch(data, position)
+    thickness = np.maximum(0., data["follow"][patch.v, 3].astype(float)*1000.)
+    contact = ArchContact(patch, thickness, about, tables)
+    selected = patch.emit[patch.coverage[patch.local[patch.emit]] > .0005]
+    ids = patch.local[selected]
+    if not len(ids):
+        raise ValueError("No body vertices on the filmed mouth")
+    pack.add("tissue_vertex", data["vertex"][selected].astype(np.uint32))
+    pack.add("tissue_mix", patch.coverage[ids].astype(np.float32))
+    # Measure pigment in the pixels of the portrait used for the fit.
+    start, end = data["want"][[0, -1], 0]
+    width = patch.seam[-1, 0]-patch.seam[0, 0]
+    pigment = data["red"] * (width/(end-start))
+    index = {}
+    threads = cv2.getNumThreads()
+    try:
+        cv2.setNumThreads(1)
+        for i, (key, source) in enumerate(sorted(sources.items())):
+            motion = fit(data, position, patch, contact, source, pigment)
+            field, decoded = encode(patch, ids, motion)
+            rim = np.stack([patch.rim_map @ frame for frame in decoded])
+            pack.add(f"tissue_pose_{i}", field)
+            pack.add(f"tissue_rim_{i}", rim.astype(np.float32))
+            index[key] = dict(slot=i, frames=len(motion))
+            log("Recorded lip surface", key, len(motion), "exposures", len(ids), "vertices", field.dtype)
+    finally:
+        cv2.setNumThreads(threads)
+    about["tissue"] = dict(version=1, recordings=index)
