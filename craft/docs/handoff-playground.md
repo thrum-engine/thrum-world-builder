@@ -134,9 +134,9 @@ It needs Sheet 1 with its normals and depth, Sheet 6 (skin) and Sheet 2 (hair), 
 | heads, tents, white | the same with `--book close_ups`, `white.py --noted` | The same for the six large heads of Sheet 6, which show the skin best. What tint their lamps share goes into the skin. |
 | shine | `skin_shine.py` | How strongly the skin mirrors, whole and place by place; lips and upper lids by themselves. |
 | down | `down.py` | Peach fuzz: how it lies and how strong it is, read from the large heads. |
-| tone | `skin_meter.py` | The page as a light meter: what all large heads ask for alike, place by place, goes into the colour of the skin, and pores are set as strong as in the pictures, the ready-made ones for skin that no picture shows as well. |
+| tone | `skin_meter.py` | Begins with the colours the sheets gave. The page as a light meter: what all large heads ask for alike, place by place, goes into the colour of the skin, and pores are set as strong as in the pictures, the ready-made ones for skin that no picture shows as well. |
 | mirror, colours | `eye_mirror.py`, `settle_face.py` | The lamp in the eyes; then irises, whites, brows, lashes and lids are corrected until photograph and character agree. On the lids each picture is asked by itself what the skin between its own lashes looks like. |
-| traced | `face_traced.py` | Freckles, fine lines, lids, hairline and every stroke of the brows, pixel by pixel from the casting picture. Skin under a brow goes on from the skin round it (`brow_skin.py`); the strokes lie in a stain of their own. |
+| traced | `face_traced.py` | Freckles, fine lines, lids and every stroke of the brows, pixel by pixel from the casting picture. Where hair hides her skin there, the large heads go on, with their freckles made as strong as hers are right beside. Skin under a brow goes on from the skin round it (`brow_skin.py`); the strokes lie in a stain of their own. |
 | dyed | `hair_groom.py --colour` | The colour of every strand in the light as it is now. |
 | loose, lustre, count | `hair_stray.py`, `hair_shine.py` | Only for somebody without a casting picture in the page's own light: loose single hairs, pigment and shine of the laid locks. |
 
