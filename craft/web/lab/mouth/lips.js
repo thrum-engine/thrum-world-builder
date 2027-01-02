@@ -2,6 +2,7 @@
 // skin along with them and keeps every point of lips, cheeks and lining outside the teeth.
 
 import * as T from 'three'
+import {follow as tissueFollow,recordings} from './tissue.js'
 import {readLips,readBorder,TOUCH_MM} from './capture.js'
 import {ridge,softest} from './jaw.js'
 import {Pressure,reachSurface} from './pressure.js'
@@ -27,6 +28,9 @@ export class Lips{
     const {about}=data,high=face.high
     Object.assign(this,{renderer,data,face,jaw,high})
     const picture=(a,w,h,f,type,filter=T.NearestFilter)=>{const t=new T.DataTexture(a,w,h,f,type);t.minFilter=t.magFilter=filter;t.unpackAlignment=1;t.needsUpdate=true;return t}
+    this.recordings=recordings(data,WIDE*high,N)
+    this.tissue=new Float32Array(4*WIDE*high)
+    this.tissueMap=picture(this.tissue,WIDE,high,T.RGBAFormat,T.FloatType)
     this.follow=new Float32Array(4*WIDE*high);this.shift=new Float32Array(4*WIDE*high)
     for(let i=0;i<this.follow.length;i+=4)this.follow[i+3]=-1 // not ours. -.05 is ours but free of the teeth
     data.vertex.forEach((v,i)=>{for(let k=0;k<4;k++){this.follow[4*v+k]=data.follow[4*i+k];this.shift[4*v+k]=data.shift[4*i+k]}})
@@ -291,6 +295,7 @@ export class Lips{
 
   // extra: what the jaw does beyond what the face already shows (closing on the teeth, sliding), as a turn and a shift.
   solve(psi,want,extra,dt,coverage=null){
+    if(!coverage)tissueFollow(this,want.measured)
     this.psi=psi;for(let j=0;j<this.motion.n;j++)this.u.low.value[j]=psi[this.motion.row+j]
     const {rest,now,move,motion:{edges,row,n},hold,gap0,peel,axis}=this,flat=this.flat??=new Float32Array(2*N*3),v=this.v??=new T.Vector3(),e=this.e??=[0,0]
     this.beyond(flat) // a person's own folds and film shapes move the lips as well
@@ -369,10 +374,10 @@ export class Lips{
   passes(){
     const {face,renderer}=this,kind=face.move.texture.type
     this.target=new T.WebGLRenderTarget(WIDE,this.high,{type:kind,format:T.RGBAFormat,minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthBuffer:false,generateMipmaps:false})
-    this.u={moved:{value:face.move.texture},rest:{value:face.restMap},follow:{value:this.followMap},shift:{value:this.shiftMap},reach:{value:this.reachMap},carry:{value:this.carryMap},calm:{value:this.calmMap},twin:{value:this.twinMap},low:{value:new Float32Array(this.motion.n)},jawTurn:{value:new T.Matrix3()},jawMove:{value:new T.Vector3()},
+    this.u={tissue:{value:this.tissueMap},moved:{value:face.move.texture},rest:{value:face.restMap},follow:{value:this.followMap},shift:{value:this.shiftMap},reach:{value:this.reachMap},carry:{value:this.carryMap},calm:{value:this.calmMap},twin:{value:this.twinMap},low:{value:new Float32Array(this.motion.n)},jawTurn:{value:new T.Matrix3()},jawMove:{value:new T.Vector3()},
       moreTurn:{value:new T.Matrix3()},moreMove:{value:new T.Vector3()},upper:{value:this.move[0]},lower:{value:this.move[1]},brimAt:{value:this.brimMap},brim:{value:this.brim},goneU:{value:this.gone[0]},goneL:{value:this.gone[1]},touch:{value:this.touch},line:{value:null},lined:{value:0},axis:{value:new T.Vector2(...this.axis)},base:{value:new T.Vector2(...this.base)},bite:{value:0},still:{value:1}}
     this.material=new T.RawShaderMaterial({glslVersion:T.GLSL3,uniforms:this.u,vertexShader:FULL,depthTest:false,depthWrite:false,fragmentShader:`precision highp float;precision highp int;precision highp sampler2D;out vec4 result;
-uniform sampler2D moved,rest,follow,shift,reach,carry,calm,twin,brimAt;uniform highp sampler2DArray line;uniform vec2 brim[${N}];uniform float low[${this.motion.n}];uniform float touch[${N}],lined;uniform mat3 jawTurn,moreTurn;uniform vec3 jawMove,moreMove,upper[${N}],lower[${N}],goneU[${N}],goneL[${N}];uniform vec2 axis,base;uniform float bite,still;
+uniform sampler2D moved,rest,follow,shift,reach,carry,calm,twin,brimAt,tissue;uniform highp sampler2DArray line;uniform vec2 brim[${N}];uniform float low[${this.motion.n}];uniform float touch[${N}],lined;uniform mat3 jawTurn,moreTurn;uniform vec3 jawMove,moreMove,upper[${N}],lower[${N}],goneU[${N}],goneL[${N}];uniform vec2 axis,base;uniform float bite,still;
 ${reachSurface(this)}
 void main(){
   ivec2 here=ivec2(gl_FragCoord.xy);vec4 d=texelFetch(moved,here,0),f=texelFetch(follow,here,0),r=texelFetch(rest,here,0);
@@ -391,7 +396,10 @@ void main(){
   float hang=own.g; // lining goes where its lip goes, and so does the skin beside the line while the lips touch: two soft rolls stay pressed together
   if(lined>.5){vec4 q=texelFetch(line,ivec3(here,0),0);if(q.w>.35)hang=max(hang,mix(touch[i],touch[i+1],t)*(1.-smoothstep(.0010,.0032,abs(q.z/q.w))));}
   if(hang>0.)p=mix(p,r.xyz+s.xyz+(f.y*mix(goneU[i],goneU[i+1],t)+f.z*mix(goneL[i],goneL[i+1],t))/max(.001,f.y+f.z),hang);
+  vec4 surface_=texelFetch(tissue,here,0);
+  p=mix(p,r.xyz+s.xyz+surface_.xyz,surface_.w);
   float thick=f.w>0.?f.w*(1.-.9*bite*f.z):f.w;     // a lower lip that rests on the teeth gives way (found by the speech study)
+  thick=mix(thick,min(thick,.0009),surface_.w);
   float before=length(p.xz-axis);
   for(int k=0;k<2;k++){                            // out of the teeth
     vec2 out_=p.xz-axis;float far=length(out_);vec3 q=transpose(jawTurn)*(p-jawMove);
@@ -448,7 +456,14 @@ void main(){
       const [U,L]=this.gone,y=F[o+1]/Math.max(.001,F[o+1]+F[o+2]),z=F[o+2]/Math.max(.001,F[o+1]+F[o+2]),g=k=>R[o+'xyz'.indexOf(k)]+S[o+'xyz'.indexOf(k)]+y*(U[i][k]*(1-t)+U[i+1][k]*t)+z*(L[i][k]*(1-t)+L[i+1][k]*t)
       p.x+=hang*(g('x')-p.x);p.y+=hang*(g('y')-p.y);p.z+=hang*(g('z')-p.z)
     }
-    const thick=F[o+3]>0?F[o+3]*(1-.9*this.u.bite.value*F[o+2]):F[o+3]
+    const mm=this.tissue,b0=mm[o+3]
+    if(b0>0){
+      p.x+=b0*(R[o]+S[o]+mm[o]-p.x)
+      p.y+=b0*(R[o+1]+S[o+1]+mm[o+1]-p.y)
+      p.z+=b0*(R[o+2]+S[o+2]+mm[o+2]-p.z)
+    }
+    const depth=F[o+3]>0?F[o+3]*(1-.9*this.u.bite.value*F[o+2]):F[o+3]
+    const thick=depth-b0*Math.max(0,depth-.0009)
     for(let k=0;k<2;k++){
       const x=p.x-axis[0],z=p.z-axis[1],far=Math.hypot(x,z)
       q.copy(p).sub(jaw.move).applyMatrix3((this.B??=new T.Matrix3()).copy(jaw.turn).transpose())
@@ -458,5 +473,5 @@ void main(){
     return p
   }
 
-  dispose(){this.pressure.dispose();for(const t of [this.followMap,this.shiftMap,this.inkMap,this.carryMap,this.calmMap,this.twinMap,this.reachMap,this.brimMap,this.target,this.material,this.quad.geometry])t.dispose()}
+  dispose(){this.pressure.dispose();for(const t of [this.tissueMap,this.followMap,this.shiftMap,this.inkMap,this.carryMap,this.calmMap,this.twinMap,this.reachMap,this.brimMap,this.target,this.material,this.quad.geometry])t.dispose()}
 }

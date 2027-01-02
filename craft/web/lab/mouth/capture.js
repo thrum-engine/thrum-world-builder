@@ -3,8 +3,11 @@
 // the measured opening along the lips. Heights are in millimetres.
 export const SAMPLE_WIDTH=160 // clock or weight, measured rays and registered motion
 const bound=u=>Math.max(0,Math.min(1,u))
-export function observation(rows,t,strength,out){
-  if(!rows?.length||!(strength>0))return null
+export function observation(rows,t,strength,out,source=null){
+  if(!rows?.length||!(strength>0)){
+    if(out?.surface)out.surface=null
+    return null
+  }
   let i=0,j=rows.length-1
   while(j-i>1){
     const k=(i+j)>>1
@@ -13,6 +16,9 @@ export function observation(rows,t,strength,out){
   }
   const a=rows[i],b=rows[j],u=b[0]>a[0]?bound((t-a[0])/(b[0]-a[0])):0
   out[0]=bound(strength)
+  if(source&&a.length===SAMPLE_WIDTH&&b.length===SAMPLE_WIDTH&&a[104]>0&&b[104]>0){
+    out.surface={source,i,j,u,count:rows.length}
+  }else if(out.surface)out.surface=null
   // Older recordings have no observation of the lip/enamel boundary.
   // Never reuse a previous reading's contact when the buffer is shared.
   if(out.length>104&&a.length<SAMPLE_WIDTH)out[104]=0
@@ -69,6 +75,7 @@ export function contact(d,goal,out={},capture=null){
 // surface after correcting the two inner edges. Do not prescribe a lip
 // thickness or transfer this speaker's shape to an uncaptured syllable.
 export function readBorder(lips,d,extra,cover,limit){
+  if(lips.recordedRim)return
   if(d?.[104]>0)return followBorder(lips,d,extra,cover,limit)
   if(!cover||!lips.borderRing||!d||d.length<102||!(d[83]>0&&d[0]>0&&d[2]<-.5&&d[76]>.5))return
   const [U,L]=lips.now,N=U.length,mid=N>>1,axis=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
@@ -137,6 +144,19 @@ export function readBorder(lips,d,extra,cover,limit){
 // lift is particularly conspicuous around the two peaks of the bow.
 function followLine(lips,d,cover){
   const {rest,now,pre}=lips, n=rest[0].length, m=n>>1
+  if(lips.recordedRim){
+    // Use the two edges of the same fitted field for the contact solve.
+    const rim=lips.recordedRim
+    for(let i=0;i<n;i++)for(let k=0;k<2;k++){
+      const c=3*(k*n+i),p=now[k][i],r=rest[k][i],w=d[0]
+      const dy=w*(r.y+rim[c+1]*.001-p.y)
+      p.x+=w*(r.x+rim[c]*.001-p.x)
+      p.y+=dy
+      p.z+=w*(r.z+rim[c+2]*.001-p.z)
+      pre[i][7]+=k?-dy:dy
+    }
+    return
+  }
   const side=p=>d[76]*p.x+d[77]*p.y+d[78]*p.z
   const at=(v,i)=>.5*(side(v[0][i])+side(v[1][i]))
   const mid=at(rest,m)+.001*d[105],x=at(now,m)

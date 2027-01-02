@@ -1,0 +1,61 @@
+// The same exposure indices drive the measured lip contours and the
+// interior of the fitted lip patch. The pack is keyed by source film,
+// so a second voice can use a different clock with the very same field.
+function requireField(ok){
+  if(!ok)throw new Error('Invalid recorded lip surface. Rebuild the fitted mouth from its master recordings.')
+}
+
+export function recordings(data,capacity,points){
+  const archive=data.about.tissue
+  if(!archive)return null
+  const {tissue_vertex:vertex,tissue_mix:mix}=data
+  requireField(archive.version===1&&archive.recordings&&vertex instanceof Uint32Array&&mix instanceof Float32Array)
+  const n=vertex.length,allowed=new Set(data.vertex)
+  requireField(n>0&&mix.length===n&&mix.every(w=>w>0&&w<=1)&&vertex.every(v=>v<capacity&&allowed.delete(v)))
+  const takes=new Map()
+  for(const [key,{slot,frames}] of Object.entries(archive.recordings)){
+    requireField(key&&Number.isSafeInteger(slot)&&slot>=0&&Number.isSafeInteger(frames)&&frames>0)
+    const raw=data['tissue_pose_'+slot],rim=data['tissue_rim_'+slot]
+    requireField(rim instanceof Float32Array&&rim.length===6*points*frames&&rim.every(Number.isFinite))
+    const packed=raw instanceof Uint16Array
+    requireField((packed||raw instanceof Float32Array&&raw.every(Number.isFinite))&&raw.length===3*n*frames)
+    // Signed micrometres share the existing uint16 transport. A thin
+    // triangle can require the full-precision field in millimetres.
+    const pose=packed?new Int16Array(raw.buffer,raw.byteOffset,raw.length):raw
+    takes.set(key,{frames,pose,rim,scale:packed?1e-6:.001})
+  }
+  return {vertex,mix,takes,rim:new Float32Array(6*points)}
+}
+
+export function follow(lips,d){
+  const table=lips.recordings,at=d?.surface
+  const take=table&&at&&table.takes.get(at.source)
+  if(!take||!(d[0]>0)){
+    if(lips.recordedRim){
+      lips.tissue.fill(0)
+      lips.recordedRim=null
+      lips.tissueMap.needsUpdate=true
+    }
+    return
+  }
+  const {i,j,u,count}=at
+  requireField(count===take.frames&&i>=0&&j>=i&&j<count&&u>=0&&u<=1)
+  const {vertex,mix,rim}=table,{pose,scale}=take,field=lips.tissue
+  // Linear interpolation is a convex combination of two bounded
+  // displacement gradients. A separate cubic at each vertex can turn
+  // a triangle over between two safe exposures.
+  for(let n=0,v=vertex.length,x=3*i*v,y=3*j*v;n<v;n++){
+    const o=4*vertex[n]
+    for(let k=0;k<3;k++){
+      const a=pose[x++],b=pose[y++]
+      field[o+k]=scale*(a+u*(b-a))
+    }
+    field[o+3]=mix[n]*d[0]
+  }
+  for(let n=0,x=i*rim.length,y=j*rim.length;n<rim.length;n++){
+    const a=take.rim[x++],b=take.rim[y++]
+    rim[n]=a+u*(b-a)
+  }
+  lips.recordedRim=rim
+  lips.tissueMap.needsUpdate=true
+}

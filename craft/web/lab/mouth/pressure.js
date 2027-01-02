@@ -105,7 +105,7 @@ ${body}`})
 // An affine displacement field on the connected skin, applied before contact.
 // Rest points include the measured change of shape from the portrait.
 const prepare=lips=>`
-uniform sampler2D lipPatch,lipStencil,reach;
+uniform sampler2D lipPatch,lipStencil,reach,tissue;
 uniform vec2 base;
 uniform float bite;
 ${reachSurface(lips)}
@@ -132,9 +132,15 @@ void main(){
   }
   // Re-evaluate the unilateral constraint at the actual location,
   // including the hinge and the thickness of the loaded tissue.
-  vec3 start=now.xyz+adjust,p=start;
+  // The recorded patch has already been smoothed in the metric of
+  // this very surface and seated on the upper arch.
+  float fit=texelFetch(tissue,id,0).w;
+  vec3 start=now.xyz+(1.-fit)*adjust,p=start;
   vec4 f=texelFetch(follow,id,0),s=texelFetch(shift,id,0);
   float thick=f.w>0.?f.w*(1.-.9*bite*f.z):f.w;
+  // The recorded displacement already includes outer wall contact.
+  // Keep the inner lining clear as the lower arch moves (metres).
+  thick=mix(thick,min(thick,.0009),fit);
   float before=length(p.xz-axis);
   for(int k=0;k<2;k++){
     vec2 out_=p.xz-axis;float far=length(out_);vec3 q=transpose(jawTurn)*(p-jawMove);
@@ -205,7 +211,7 @@ export class Pressure{
     const {patch,links}=contactField(lips.data,rows,slot)
     sheets.push(table(patch,WIDTH,2,T.RGFormat),table(links,WIDTH,2,T.RGFormat))
     const params=this.params={rest:u.rest,jawTurn:u.jawTurn,jawMove:u.jawMove,axis:u.axis,shift:u.shift,follow:u.follow,
-      lipPatch:{value:sheets[3]},lipStencil:{value:sheets[4]},reach:u.reach,base:u.base,bite:u.bite,
+      tissue:u.tissue,lipPatch:{value:sheets[3]},lipStencil:{value:sheets[4]},reach:u.reach,base:u.base,bite:u.bite,
       bodyWidth:{value:target.width},rows:{value:sheets[0]},links:{value:sheets[1]},slot:{value:sheets[2]},
       coarse:{value:this.coarse.texture},freePose:{value:this.free.texture},previous:{value:null},first:{value:true}}
     const pass=source=>shader(lips.material.vertexShader,params,source)

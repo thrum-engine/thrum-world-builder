@@ -72,7 +72,7 @@ export async function attach(stage){
     addShoulders(tail.film.about?.shoulders,at,weight,now.shoulder)
     addSkull(tail.film.about?.skull,at,weight,now.skull)
     now.blink=clamp(now.blink+weight*(tail.film.blink?.(at)??0))
-    if(!now.mouth)now.mouth=observation(tail.film.about?.mouth,at,weight,now.rim??=new Float32Array(SAMPLE_WIDTH))
+    if(!now.mouth)now.mouth=observation(tail.film.about?.mouth,at,weight,now.rim??=new Float32Array(SAMPLE_WIDTH),tail.film.about?.capture?.source)
     return share*l
   }
   function relax(dt){
@@ -227,7 +227,7 @@ export async function attach(stage){
     addShoulders(film.about.shoulders,t,l,now.shoulder)
     addSkull(film.about.skull,t,l,now.skull)
     now.blink=film.blink(t)*l
-    now.mouth=observation(film.about.mouth,t,l*how,now.rim??=new Float32Array(SAMPLE_WIDTH))
+    now.mouth=observation(film.about.mouth,t,l*how,now.rim??=new Float32Array(SAMPLE_WIDTH),film.about.capture?.source)
     if(playing?.lets&&a>.3){playing.lets=false;ex.feelings.giveWay()}
     for(let k=0;k<raw.length;k++)raw[k]=l*(k<first?1:how)*all[k]
     // What the face was doing before goes as this comes in, and not a moment sooner.
