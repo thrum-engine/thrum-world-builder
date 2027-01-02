@@ -567,7 +567,7 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
         # since these modules only run when binding the finished bite.
         lip_fit = tuple(source+name+".py" for name in (
             "mouth_master", "mouth_registration", "mouth_seating", "mouth_field", "mouth_closure", "mouth_meter",
-            "mouth_membrane", "mouth_patch", "mouth_motion", "mouth_performance",
+            "mouth_membrane", "mouth_patch", "mouth_motion", "mouth_folds", "mouth_roll", "mouth_performance",
             "speech/lip_prior", "speech/lip_flow", "speech/lip_capture", "speech/lip_colour",
         )) if originals else ()
         steps[idx+1] = replace(old, after=(*old.after, "captured speech"),

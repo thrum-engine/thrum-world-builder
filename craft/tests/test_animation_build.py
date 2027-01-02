@@ -139,7 +139,8 @@ class Performances(HeadArchive, unittest.TestCase):
             graph = person.animation_steps(w, self.root, voice=True)
         crowns = next(s for s in graph if s.name == "crowns")
         self.assertTrue(any("--master-library" in cmd for cmd in crowns.run))
-        for tool in ("mouth_motion", "mouth_performance", "mouth_membrane", "lip_flow", "lip_capture"):
+        for tool in ("mouth_motion", "mouth_folds", "mouth_roll", "mouth_performance",
+                     "mouth_membrane", "lip_flow", "lip_capture"):
             self.assertTrue(any(f.endswith("/"+tool+".py") for f in crowns.reads), tool)
 
     def test_partial_capture_reserves_a_new_slot_only_for_missing_pairs(self):
