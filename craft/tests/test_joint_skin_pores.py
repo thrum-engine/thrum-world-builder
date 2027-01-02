@@ -39,6 +39,21 @@ class Pores(unittest.TestCase):
         self.assertLess(np.abs(P.detail(slope, w, mm)[40:-40, 40:-40]).max(), 0.004)
         self.assertLess(P.detail(slope + pore, w, mm)[150, 150], -0.1)
 
+    def test_at_a_slant_fine_detail_is_no_stronger_than_hers(self) -> None:
+        # The left half her picture looks at squarely, the right half at a slant, and there it is a third as strong as on the page.
+        high, wide, rng = 400, 800, np.random.default_rng(4)
+        yy, xx = np.mgrid[:high, :wide].astype(np.float32)
+        at = np.dstack([0.1 + 0.001 * xx, 0.1 + 0.001 * yy])
+        ours = rng.normal(0, 0.05, (high, wide)).astype(np.float32)
+        hers = rng.normal(0, 0.05, (high, wide)).astype(np.float32) * np.where(xx < 400, 1.0, 1 / 3)
+        got = {"fine": (hers, ours), "there": np.ones((high, wide), np.float32), "at": at, "sure": (xx < 400).astype(np.float32), "mm": 0.125}
+        k, sure, own = P.strength(got, (0.0, 0.0, 1.0), 1024)
+        out = P.quieter(k, sure, own, 1.2)
+        inside = lambda x, y: out[round((0.1 + 0.001 * y) * 1024), round((0.1 + 0.001 * x) * 1024)]
+        self.assertAlmostEqual(float(inside(600, 200)), 1 / 3, delta=0.06)
+        self.assertAlmostEqual(float(inside(200, 200)), 1, delta=0.02)
+        self.assertLess(float(out[round(0.3 * 1024), round(0.93 * 1024)]), 0.5)  # nobody sees that place: as strong as at the nearest one seen at a slant
+
     def test_what_is_written_is_read_again_and_stands_as_the_page_showed_it(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             folder = Path(home) / "lab/skin/her"

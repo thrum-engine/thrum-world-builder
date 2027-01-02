@@ -9,10 +9,12 @@ two differ in light, pixel by pixel, the grey of the skin (the second colour of 
 dark because little light finds its way in. So the same picture says how the surface rises and falls, and a lamp from the side and the shine on top find her pores too.
 
 Where that camera does not see her, round the sides of face and neck, no picture of hers shows pores at all. There her own skin is carried on: pieces of it from the nearest place that the picture does show.
+How strong they are the picture still says a good way round, for it sees the sides of a nose at a slant: too slanted to tell one pore from the next, and plain enough to tell smooth skin from rough. As strong as
+on the cheek they came from they lay on the nose like the strokes of a brush.
 
 Freckles are no pores: their colour has been laid down before (skin_spots), and what is asked here is only what the page still lacks. Brows, lashes, eyes and hair before the forehead are left alone.
 
-    .venv/bin/python -m thrum_pipeline.sculpt.joint.skin_pores <id> [pictures, joined by commas] [--check] [--look file.jpg]
+    .venv/bin/python -m thrum_pipeline.sculpt.joint.skin_pores <id> [pictures, joined by commas] [--check] [--sides] [--look file.jpg]
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ GREY = 0.055  # natural log of light for a hundredth of a mm in the second colou
 DEPTH = 0.12  # mm deep for a natural log of 1 in darkness
 LASHES = 4.5  # mm round the opening of an eye
 TURNED = 0.5, 0.78  # cosine of the angle between skin and camera. On skin turned further a pore is so narrow in the picture that it comes out drawn into a dash, and along the jaw the dashes look like stubble
+SLANT = 0.12, 0.3  # the same, as far round as a picture can tell how strong the pores are, though no longer which
+ROUND = 2.0  # mm over which that is asked
 IN_LIGHT = 0.25  # of the relief, that a lamp sees as light and shade (relief_in_light). With more, pores are pits wherever light grazes the skin
 HEADS = 1.7  # times as strong as the large heads show it: the grey of folds and lines where nothing better is known. Drawn again they have so much less of it than the picture they belong to
 PIECE = 5.0  # mm from the middle of one carried piece of skin to the next
@@ -89,12 +93,13 @@ def asked(page: C.Close, who: str, name: str, about: dict, faces: np.ndarray, le
     edge = np.maximum(*(cv2.GaussianBlur(np.abs(detail(v, skin, mm, 0.5, 1.6)), (0, 0), 0.6 / mm) for v in both))
     sure = skin * np.clip((facing - TURNED[0]) / (TURNED[1] - TURNED[0]), 0, 1) * told * np.clip(2 - edge / (0.5 * EDGE), 0, 1)
     a, b = (np.clip(detail(v, skin, mm), -MOST, MOST) for v in both)
+    there = skin * np.clip((facing - SLANT[0]) / (SLANT[1] - SLANT[0]), 0, 1) * told * np.clip(2 - edge / (0.5 * EDGE), 0, 1)
     on, said = sure > 0.6, []
     for lo, hi in BANDS:
         p, q = (detail(v, skin, mm, lo / 2.35, hi / 2.35)[on] for v in both)
         said.append((float(q.std() / p.std()), float(np.corrcoef(p, q)[0, 1])))
     lean = [float((v[on] ** 3).mean() / v[on].std() ** 3) for v in (a, b)]
-    return {"d": a - b, "at": at, "sure": sure, "told": said, "lean": lean, "cm2": float(on.sum()) * mm * mm / 100, "photo": photo, "ours": ours, "mm": mm}
+    return {"d": a - b, "fine": (a, b), "there": there.astype(np.float32), "at": at, "sure": sure, "told": said, "lean": lean, "cm2": float(on.sum()) * mm * mm / 100, "photo": photo, "ours": ours, "mm": mm}
 
 
 def carried(v: np.ndarray, cover: np.ndarray, need: np.ndarray, texel: float, seed: int = 5) -> np.ndarray:
@@ -122,6 +127,30 @@ def carried(v: np.ndarray, cover: np.ndarray, need: np.ndarray, texel: float, se
     return out / np.sqrt(np.maximum(much, 1e-6))
 
 
+def strength(got: dict, window: tuple, size: int = 1024) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """How strong fine detail is in the picture beside the page, round about every texel; how surely that is known; and how surely the picture says itself what lies there."""
+    (a, b), m, s = got["fine"], got["there"], ROUND / got["mm"]
+    near = lambda v: cv2.GaussianBlur(v.astype(np.float32), (0, 0), s)
+    much = near(m)
+    k = np.sqrt(near(a * a * m) / np.maximum(near(b * b * m), 1e-9))
+    take = lambda v, w: (lambda to, w_: (cv2.remap(v.astype(np.float32), to[..., 0], to[..., 1], cv2.INTER_LINEAR, borderValue=0), w_))(*places(got["at"], w.astype(np.float32), window, size))
+    (k, sure), (_, own) = take(k, m * (much > 0.2)), take(k, got["sure"])
+    return np.minimum(k, 1.5), sure, own
+
+
+def quieter(k: np.ndarray, sure: np.ndarray, own: np.ndarray, texel: float) -> np.ndarray:
+    """What to multiply fine detail with: 1 where the picture says itself what lies there; else no stronger than it is round about there, and where nothing is seen as at the nearest place that is."""
+    out, have = np.zeros_like(k), np.zeros_like(k)
+    w = sure * (1 - own)
+    for mm in (1.5, 5.0, 15.0, 50.0):
+        b = cv2.GaussianBlur(w, (0, 0), mm / texel)
+        take = np.clip(b * 8, 0, 1) * (1 - have)
+        out += take * cv2.GaussianBlur(k * w, (0, 0), mm / texel) / np.maximum(b, 1e-6)
+        have += take
+    usual = float((k * w).sum() / max(float(w.sum()), 1e-6)) if w.sum() > 50 else 1.0
+    return 1 - (1 - np.clip(out + usual * (1 - have), 0, 1)) * (1 - own)
+
+
 class Relief:
     """The relief of a head as the page reads it: height and grey, in millimetres and as natural log of light."""
 
@@ -134,6 +163,14 @@ class Relief:
         self.height = maps.height()
         # As the large heads show it. Made as strong as hers by one number, 13 times as strong for the first person it was done to, it was grit.
         self.grey = (maps.relief[..., 1].astype(np.float32) - 128) / 127 * a["shade_range_mm"] * 100 * (a["face_shade"] if a.get("pores_from") else SHADE * HEADS)
+
+    def calmed(self, k: np.ndarray) -> None:
+        """Fine detail times k."""
+        k = cv2.resize(k.astype(np.float32), (self.size, self.size), interpolation=cv2.INTER_LINEAR)
+        for name in ("grey", "height"):
+            v = getattr(self, name)
+            broad = cv2.GaussianBlur(v, (0, 0), BROAD / 2 / self.texel)
+            setattr(self, name, broad + (v - broad) * k)
 
     def write(self) -> None:
         a = self.maps.about
@@ -150,8 +187,8 @@ class Relief:
         (self.home / "skin.json").write_text(json.dumps(about, indent=1))
 
 
-def settle(who: str, book: dict, names: list[str], skin: str | None = None, name: str = "targets", rounds: int = 5, take: float = 0.8, look: Path | None = None, log=print) -> list:
-    """Round by round until the face has her pores. Returns what was told of every picture, before and after."""
+def settle(who: str, book: dict, names: list[str], skin: str | None = None, name: str = "targets", rounds: int = 5, take: float = 0.8, look: Path | None = None, log=print, sides: bool = True) -> list:
+    """Round by round until the face has her pores. Returns what was told of every picture, before and after. `sides`: and last no stronger at a slant than her picture has them there; with no rounds only that."""
     b = C.body()
     faces = b.paint(b.n, 1024).astype(np.float32)
     faces /= np.maximum(np.linalg.norm(faces, axis=-1, keepdims=True), 1e-6)
@@ -164,6 +201,7 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
     fade = cv2.resize(S.faded(relief.window), (n, n), interpolation=cv2.INTER_LINEAR)
     rest, old, hers, seen = relief.grey, relief.height, np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
     for turn in range(rounds + 1):
+        said = []
         page, total, much = C.Close(who, skin, name, max(C.own_height(book[k]) or 2200 for k in names), names[0]), 0, 0
         try:
             for k in names:
@@ -172,6 +210,8 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
                 w = w * fade
                 v = cv2.remap(got["d"].astype(np.float32), to[..., 0], to[..., 1], cv2.INTER_CUBIC, borderValue=0)
                 total, much = total + v * w, much + w
+                if turn == rounds and sides:
+                    said.append(strength(got, relief.window))
                 out.append((turn, k, got["told"], got["lean"]))
                 log(f"[pores] {'round ' + str(turn) if turn else 'as it is'}, {k}, {got['cm2']:.0f} cm2 of the face: fine detail is " + ", ".join(f"{s:.2f} times hers and {r:.2f} alike at {lo:g} to {hi:g} mm" for (s, r), (lo, hi) in zip(got["told"], BANDS))
                     + f"; it leans to the dark by {-got['lean'][0]:.2f} in the picture and {-got['lean'][1]:.2f} here", flush=True)
@@ -180,6 +220,14 @@ def settle(who: str, book: dict, names: list[str], skin: str | None = None, name
         finally:
             page.close()
         if turn == rounds:
+            if said:
+                w = sum(s for _, s, _ in said)
+                strong, own = sum(k * s for k, s, _ in said) / np.maximum(w, 1e-4), np.clip(sum(o for *_, o in said), 0, 1)
+                aside = np.clip(w, 0, 1) * (1 - own) > 0.5
+                relief.calmed(quieter(strong, np.clip(w, 0, 1), own, texel * n / strong.shape[0]))
+                relief.write()
+                log(f"[pores] where she is seen at a slant her fine detail was {np.median(strong[aside]) if aside.any() else 1:.2f} times as strong as on the page (from {np.percentile(strong[aside], 10) if aside.any() else 1:.2f} to "
+                    f"{np.percentile(strong[aside], 90) if aside.any() else 1:.2f}); it is no stronger there now", flush=True)
             break
         sure = np.clip(much, 0, 1)
         if turn == 0:
@@ -218,6 +266,7 @@ def main() -> None:
     a.add_argument("--skin", help="another bake than the live one: it is changed instead")
     a.add_argument("--rounds", type=int, default=5)
     a.add_argument("--check", action="store_true")
+    a.add_argument("--sides", action="store_true", help="only make them as weak as hers where her picture sees the skin at a slant")
     a.add_argument("--look", type=Path)
     o = a.parse_args()
     from .skin_meter import sharp
@@ -227,7 +276,7 @@ def main() -> None:
     if not names:
         raise SystemExit("[pores] no picture of her with hair shows an eighth of a millimetre: pores stay as the heads gave them")
     signal.alarm(300 * (o.rounds + 1))  # a browser that has lost the graphics card never answers
-    settle(o.id, book, names, o.skin, o.book, 0 if o.check else o.rounds, look=o.look)
+    settle(o.id, book, names, o.skin, o.book, 0 if o.check or o.sides else o.rounds, look=o.look, sides=not o.check)
 
 
 if __name__ == "__main__":

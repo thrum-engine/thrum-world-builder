@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -921,6 +922,9 @@ def bake(ws: Path, tag: str, run: Path, name: str, *, grown: Path | None = None,
         has, shine, more = relief_files(h, seen_there, flay, body, x[:n], still_dark, shade * (1 - still_dark), out, log)
         extra |= more
     save_picture(byte(enc(fgot[..., 0], table.m), enc(fgot[..., 1], table.b), 255 * has, 255 * shine), out / "face.webp", exact=True)
+    (out / "baked").mkdir(exist_ok=True)  # what is measured on the page and painted onto it later holds for one shape of the face only: onto_cast.py begins with these again
+    for name in ("pigment.webp", "face.webp"):
+        shutil.copy2(out / name, out / "baked" / name)
 
     # ---- what else the page asks of a skin
     thin = thin_parts(body, x[:n])

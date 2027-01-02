@@ -132,9 +132,10 @@ export class Down{
       this.skin=skin
       for(const m of this.meshes)for(const k of ['skinSeen','skinSky','skinWindow','skinSize','skinReady'])m.material.uniforms[k]=skin?.[k]??u[k]
     }
-    // The skin's shader has a layer of down of its own, which shows a hard bright line where the skin turns away. This takes its place.
-    const fuzz=skin?.skinMore?.value
-    if(fuzz){if(this.on&&fuzz.w!==0){this.fuzz=fuzz.w;fuzz.w=0}else if(!this.on&&this.fuzz!==undefined){fuzz.w=this.fuzz;this.fuzz=undefined}}
+    // The skin's shader has a layer of down of its own: all the hairs that are too fine to be drawn, which light up where the skin turns away. How much there is of it beside these is read from the
+    // picture somebody was cast with (skin_down.py): without any the edge of a cheek was a third too dark and too red, like a drawn outline. Where nobody has read it, these take its place.
+    const fuzz=skin?.skinMore?.value,least=fuzz?.down??0
+    if(fuzz){if(this.on&&fuzz.w!==least){this.fuzz=fuzz.w;fuzz.w=least}else if(!this.on&&this.fuzz!==undefined){fuzz.w=this.fuzz;this.fuzz=undefined}}
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(M.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     for(const m of this.meshes){
