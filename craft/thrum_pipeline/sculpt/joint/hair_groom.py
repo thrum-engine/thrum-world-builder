@@ -42,6 +42,7 @@ from .hair_outline import LO, ease, unit
 from .onto_cast import project
 
 ALONG, STEP = 129, 2.5  # points of a hair while it is made, and mm from one to the next while it is combed
+BACK = tuple(round(mm / STEP) for mm in (40, 80, 160))  # steps in which a hair has to have come half as far
 RECIPE = {
     "comb": {"parting": -14.0, "leans": 8.0, "waver": 1.6, "crown": 8.0, "away": 0.5},  # see hair_brush.combed
     "cut": {"layers": 0.30, "ends": 0.20},  # how much shorter the shortest section is than the line of the cut, and a hair than its section
@@ -140,6 +141,11 @@ def ways(F: brush.Brushed, root: np.ndarray, out_of: np.ndarray, rng: np.random.
         far = np.linalg.norm(y - x[i], axis=1)
         stop = ((b[:, 12] < until[i]) & (so_far[i] > 60)) | (far < 0.2 * STEP) | (b[:, 0] < -9)
         before[i], x[i], so_far[i], went[k + 1, i], count[i] = unit(y - x[i]), y, so_far[i] + far, y, k + 1
+        # Where the combing leads round and round, as it may below the last of her hair, a whole section went on to its full length in one place and lay there as a ball.
+        for back in (b for b in BACK if b <= k + 1):
+            round_ = ~stop & (np.linalg.norm(y - went[k + 1 - back, i], axis=1) < 0.5 * back * STEP)
+            count[i[round_]] = k + 1 - back
+            stop |= round_
         go[i[stop]] = False
     P, long = np.zeros((n, ALONG, 3), np.float32), np.zeros(n)
     for q in range(n):
@@ -468,8 +474,8 @@ def main() -> None:
     got = dressed(a.character, with_, g, M, {k: w.astype(np.float32) for k, w in f.items()}, told["recipe"])
     told |= {"colour": got["colour"], "strong": got["strong"], "ours": outline.curls(M, got["shown"])}
     (home / "groom.json").write_text(json.dumps(told, indent=1, default=float))
-    check(told)
     print(f"[groom] done in {time.time() - t0:.0f} s", flush=True)
+    raise SystemExit(min(1, check(told)))
 
 
 def check(told: dict) -> int:

@@ -144,5 +144,25 @@ class Roots(unittest.TestCase):
                 groom.h.ROOT = was
 
 
+class Circling(unittest.TestCase):
+    def test_hair_that_is_led_round_and_round_ends_where_that_begins(self) -> None:
+        class Eddy:
+            """Straight down, and 200 mm below round a point for ever: the cut is never reached."""
+
+            def at(self, x: np.ndarray) -> np.ndarray:
+                a = np.zeros((len(x), 13))
+                a[:, 0], a[:, 1], a[:, 12] = -5, 20, 50
+                a[:, 6:9], a[:, 9:12] = (1, 0, 0), (1, 0, 0)
+                from_ = x - [0, -200, 0]
+                turning = np.stack([np.zeros(len(x)), -from_[:, 2], from_[:, 1]], 1) - 0.4 * from_
+                a[:, 3:6] = np.where(x[:, 1:2] < -170, unit(turning), np.array([0.0, -1, 0]))
+                return a
+
+        root = np.array([[0.0, 0, 8], [0, 0, 20]])
+        P, long, _ = groom.ways(Eddy(), root, np.tile([0.0, 0, 1], (2, 1)), np.random.default_rng(1))
+        self.assertTrue((long > 150).all() and (long < 330).all(), long)
+        self.assertTrue((P[:, -1, 1] < -140).all())
+
+
 if __name__ == "__main__":
     unittest.main()

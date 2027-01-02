@@ -485,7 +485,7 @@ def main() -> int:
                 print(f"[meter] the ready-made pattern, where no picture shows the skin, was {np.exp(off[0]):.2f} times as strong; at {off[1]:.2f} of its usual strength it is {np.exp(off[2]):.2f} times", flush=True)
         if o.check or turn == o.rounds:
             print("[meter] GOOD" if good else f"[meter] beyond the limits {LIMIT}")
-            return 0 if good else int(o.check)
+            return int(not good)
         book_of = C.WEB / "lab/skin" / (o.skin or o.id) / "toned.npy"
         so_far = np.load(book_of).astype(np.float32) if book_of.is_file() else np.zeros((HEAD, HEAD), np.float32)
         step = like_skin(TAKE * filled(common, sure) * ends()[..., None], so_far, SHADE_ALL + (LIPS_ALL - SHADE_ALL) * mouth)
