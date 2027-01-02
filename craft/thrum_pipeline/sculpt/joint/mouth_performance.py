@@ -13,7 +13,7 @@ from scipy.sparse.linalg import splu
 from . import filmed, mouth_folds, mouth_motion, mouth_roll
 from .mouth_membrane import largest_slope
 from .mouth_patch import Patch, front_edge
-from .speech import aperture, lip_capture
+from .speech import aperture, lip_capture, lip_colour
 
 
 class ArchContact:
@@ -136,13 +136,27 @@ def fit(data, position, patch, contact, source, pigment, *, meter=None):
         shifts = mouth_motion.registration(
             patch, contact.cut[0], source.samples, measured.pixels_per_mm, float(file["fps"])
         )
-    result = np.empty_like(prior)
-    for i, sample in enumerate(source.samples):
-        result[i] = mouth_motion.solve(
-            patch, prior[i], measured, sample, poses[i], i, pigment, shift=shifts[i]
+
+    def solve_motion():
+        result = np.empty_like(prior)
+        for i, sample in enumerate(source.samples):
+            result[i] = mouth_motion.solve(
+                patch, prior[i], measured, sample, poses[i], i, pigment, shift=shifts[i]
+            )
+        motion = denoise(result, source.samples)
+        motion -= np.median(motion[filmed.REST], axis=0)
+        return motion
+
+    motion = solve_motion()
+    if measured.colour is not None:
+        # The first projected positions are a prior. On a slope, even a
+        # small horizontal movement changes the vertical colour target.
+        # Measure the original frames again at the recovered positions.
+        measured.colour = lip_colour.measure(
+            data, position, patch, poses, motion, *panels[0],
+            measured.pixels_per_mm, source.samples, filmed.REST
         )
-    motion = denoise(result, source.samples)
-    motion -= np.median(motion[filmed.REST], axis=0)
+        motion = solve_motion()
 
     def settle(poses):
         return np.stack([contact.settle(pose, row)
