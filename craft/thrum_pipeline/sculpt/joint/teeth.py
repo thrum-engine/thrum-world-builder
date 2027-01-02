@@ -80,6 +80,7 @@ class Shot:
     together: bool = False  # teeth closed: all such pictures share one place of the lower row
     uv: np.ndarray = None
     sigma: np.ndarray = None
+    occluded: np.ndarray | None = None
 
     def read(self) -> "Shot":
         def seen() -> dict:
@@ -231,8 +232,12 @@ class Fit:
             cv2.fillConvexPoly(img, poly, k)
         return img, uv
 
-    def opening(self, shot: Shot) -> np.ndarray:
-        """Distance in crop pixels from each pixel to the lips' inner edge as the detector sees it; 0 outside the opening."""
+    def opening(self, shot: Shot, *, teeth: bool = False) -> np.ndarray:
+        """Distance to the inner lip in pixels, zero outside the opening.
+
+        When searching for enamel, treat intervening tissue as another
+        boundary. Lip and expression measurements need the whole opening.
+        """
         p = (shot.uv[self.slot][self.is_lip] - shot.corner) * shot.scale - 0.5
         up = (np.asarray(self.dental.adapter.vertex_groups["upper_lip"]) > 0.5)[self.at[self.is_lip]]
         c = (np.median(p[up], 0) + np.median(p[~up], 0)) / 2
@@ -248,6 +253,8 @@ class Fit:
         m = np.zeros(shot.crop.shape[:2], np.uint8)
         poly = np.vstack([np.stack([xs[ok], top[ok]], 1), np.stack([xs[ok], bottom[ok]], 1)[::-1]])
         cv2.fillPoly(m, [np.rint(poly).astype(np.int32)], 1)
+        if teeth and shot.occluded is not None:
+            m[shot.occluded] = 0
         return cv2.distanceTransform(m, cv2.DIST_L2, 5)
 
     def enamel(self, shot: Shot, tooth: np.ndarray, other: np.ndarray, view: View, mm: float) -> np.ndarray:
@@ -288,12 +295,13 @@ class Fit:
             return None
         tooth, H, W = lab > 0, *lab.shape
         box = cv2.dilate(tooth.astype(np.uint8), np.ones((int(8 * mm),) * 2, np.uint8)) > 0
-        e = self.enamel(shot, tooth, ~tooth & box, view, mm)
+        clear_tooth = tooth if shot.occluded is None else tooth & ~shot.occluded
+        e = self.enamel(shot, clear_tooth, ~tooth & box, view, mm)
         if e is None:
             return None
         grey = cv2.GaussianBlur(shot.crop, (0, 0), 0.7).astype(float)[..., 1] / 255
         skin = cv2.dilate((lab == -2).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        far = np.minimum(cv2.distanceTransform((~skin).astype(np.uint8), cv2.DIST_L2, 3), self.opening(shot))
+        far = np.minimum(cv2.distanceTransform((~skin).astype(np.uint8), cv2.DIST_L2, 3), self.opening(shot, teeth=True))
         clear = lambda q: far[np.clip(np.rint(q[:, 1]).astype(int), 0, H - 1), np.clip(np.rint(q[:, 0]).astype(int), 0, W - 1)] > 0.7 * mm
         out = {k: [] for k in ("quad", "n", "off", "w", "kind", "px", "number", "asked", "rim", "rim_number")}
         T = np.arange(-reach_mm * mm - 4, reach_mm * mm + 4.01, 0.5)
@@ -535,6 +543,31 @@ class Fit:
     PLANS = {"midline first": ((1.6, 3, 1), (1.6, 3, 2), (1.6, 3, 3), (1.4, 3, 4), (1.4, 3, 5), (1.4, 3, 6)), "all at once": ((1.6, 5), (1.0, 4))}
 
     def search(self, shots: list[Shot], log=None, **k) -> list[View]:
+        """Use visible rows to solve the bite before posing obstructed views.
+
+        The landmark detector reports positions for hidden lower teeth
+        too. That prior can help place a free jaw. It must not move any
+        crown in the shared cast. The later contour fit still has the
+        unobstructed pixels in these photographs.
+        """
+        visible = [s for s in shots if s.occluded is None]
+        if len(visible) == len(shots) or not any(s.together for s in visible):
+            return self._search(shots, log, **k)
+        clear = iter(self._search(visible, log, **k))
+        information = self.H
+        result = []
+        lens = {"lens_sd": k["lens_sd"]} if "lens_sd" in k else {}
+        for s in shots:
+            if s.occluded is None:
+                result.append(next(clear))
+                continue
+            v = self.run([s], plan=((None, 6),), teeth_sd=(1.5, 1.5), frozen=True, **lens)[0]
+            v = self.place_jaw(s, v, log)
+            result.extend(self.run([s], plan=((0.8, 3), (0.6, 2)), views=[v], frozen=True, **k))
+        self.H = information
+        return result
+
+    def _search(self, shots: list[Shot], log=None, **k) -> list[View]:
         """Runs from two placements and with two ways of matching, and keeps what the pictures support best."""
         closed = [i for i, s in enumerate(shots) if s.together] or list(range(len(shots)))
         A = [shots[i] for i in closed]
@@ -577,7 +610,7 @@ class Fit:
                 v = self.run([s], plan=((None, 6),), teeth_sd=(1.5, 1.5), frozen=True, **lens)[0]
                 done[i] = self.place_jaw(s, v, log)
         views = [done[i] for i in range(len(shots))]
-        # An open mouth shows the lower front teeth that the upper ones cover when the teeth are together, so it may now correct them.
+        # Visible contours in open views can now correct the two rows.
         plan = ((2.4, 2), (1.6, 2), (0.8, 2), (0.5, 3)) if len(A) < len(shots) else ((0.8, 2), (0.5, 3))
         views = self.run(shots, plan=plan, views=views, settled=True, **k)
         if not A[0].together:

@@ -27,6 +27,7 @@ from ...contract import ROOT
 from .model import Skin
 from .mouth import Arches, Dental, landmarks, spin, turned
 from .mouth_data import Character
+from .mouth_foreground import foreground
 from .teeth import SEEN, Fit, Moves, Shot, View, outline
 
 USED = (("bared_front", True), ("bared_left45", True), ("bared_right45", True), ("bared_below", True), ("open_front", False))  # shot, teeth together
@@ -79,6 +80,8 @@ def picture(fit: Fit, path: Path, together: bool, margin: float = 0.35) -> Shot:
     x0, y0 = np.maximum(0, np.floor(a - m)).astype(int)
     x1, y1 = np.ceil(b + m).astype(int)
     s.corner, s.crop = (float(x0), float(y0)), s.whole[y0:y1, x0:x1].copy()
+    if not s.together:
+        s.occluded = foreground(s.crop, fit.opening(s))
     return s
 
 
@@ -106,10 +109,13 @@ def overlay(fit: Fit, s: Shot, v: View, path: Path, zoom: int = 2) -> None:
     small error hides: 1 middle incisor, 2, 3 canine, 4 and 5 premolars, 6 first molar; 10 and 20 above, 40 and 30 below."""
     big = cv2.resize(s.crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
     fine = fit.rows(v)
-    e = cv2.resize(outline(fit, v, s, fine).astype(np.uint8), None, fx=zoom, fy=zoom, interpolation=cv2.INTER_NEAREST) > 0
+    visible = outline(fit, v, s, fine).copy()
+    if s.occluded is not None:
+        visible[s.occluded] = 0
+    e = cv2.resize(visible.astype(np.uint8), None, fx=zoom, fy=zoom, interpolation=cv2.INTER_NEAREST) > 0
     big[e] = (20, 80, 255)
     number = np.r_[fit.arches.number, np.full(len(fit.lip_q), -2), [-1]][fit.paint(v, s, fine)[0]]
-    number[fit.opening(s) <= 0] = -1  # behind the lips
+    number[fit.opening(s, teeth=True) <= 0] = -1  # behind lips or tongue
     for t in np.unique(number[number > 0]):
         y, x = np.nonzero(number == t)
         if len(y) > 150:
@@ -241,7 +247,7 @@ def fit_person(skin: Skin, dental: Dental, arches: Arches, moves: Moves, ch: Cha
 
     def note(s: Shot, v: View, where: str, sure: float) -> None:
         e = miss(fit, s, v)
-        report[where][s.name] = e | {"support": sure, "failed": sure > FAILED}
+        report[where][s.name] = e | {"support": sure, "failed": sure > FAILED, "lower_obscured": s.occluded is not None}
         overlay(fit, s, v, out / f"{s.name}.png")
         crops.append(s.crop)
         rows.append({

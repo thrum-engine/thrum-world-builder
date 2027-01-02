@@ -54,7 +54,7 @@ def stills(fit: Fit, source, views):
         obs = dict(name=key, picture=row["picture"], size=row["size"], corner=list(shot.corner),
                    R=view.R.tolist(), t=view.t.tolist(), f=float(view.f), low_R=r.tolist(), low_t=t.tolist(),
                    together=bool(row["together"]), used=row["used"], support=support)
-        yield obs, fit.opening(shot)
+        yield obs, fit.opening(shot, teeth=True)
 
 
 def filmed(fit: Fit, manifest: Path):
@@ -136,4 +136,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
