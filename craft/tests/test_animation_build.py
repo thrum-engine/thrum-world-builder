@@ -147,6 +147,7 @@ class Performances(HeadArchive, unittest.TestCase):
             self.assertIn("{L}/speech/{id}/speech.json",crowns.reads)
             self.assertTrue(any("--edge-library {id}" in cmd for cmd in crowns.run))
             self.assertIn("--rest ",graph[-1].run[0])
+            self.assertIn("{L}/speech/lips.json", graph[-1].makes)
             self.assertIn("crowns", person.builds_on("captured speech", graph))
             self.assertIn("captured speech", person.before("crowns", graph))
             self.assertIn("captured speech", person.before("speech folds", graph))
@@ -262,6 +263,12 @@ class Continuation(unittest.TestCase):
     def setUp(self):
         self.w = person.words(Path("workspace/joint/long-name"), "v9", "long-name-v9", "long-name", "", "actor")
         self.plan = person.animation_steps(self.w, None)
+
+    def test_only_speaking_builds_write_the_contact_table(self):
+        path = "{L}/speech/lips.json"
+        self.assertNotIn(path, self.plan[-1].makes)
+        spoken = person.animation_steps({**self.w, "about": "test voice"}, None, voice=True)
+        self.assertIn(path, spoken[-1].makes)
 
     def test_motion_checks_do_not_force_another_fit(self):
         from unittest.mock import Mock

@@ -637,7 +637,8 @@ def animation_steps(w: dict, sheets: Path | None, *, voice: bool = False) -> tup
              tuple("{L}/clothing/{id}/" + f for f in ("wardrobe.json", "base.bin", "base.json", "sport.bin", "sport.json")),
              tuple(HERE + "clothing {W} --tag {tag} --publish {id} --only " + k for k in ("base", "sport")), 4),
         Step("check: animation files", ("clothing",) + lid_steps + (("crowns", "living") if sheets else ())
-             + (("voice",) if voice and not captured else ()), (), ("{V}/person/animation/receipt.json",),
+             + (("voice",) if voice and not captured else ()), (),
+             ("{V}/person/animation/receipt.json",) + (("{L}/speech/lips.json",) if captured or voice else ()),
              (HERE + "mocap.verify {id} {performer}" + (" --performance" if sheets else "")
               + (" --captured --rest " + rest if captured else " --voice" if voice else "")
               + " --receipt {V}/person/animation/receipt.json",),
