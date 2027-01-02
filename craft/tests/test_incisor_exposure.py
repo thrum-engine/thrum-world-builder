@@ -55,3 +55,35 @@ class IncisorExposure(unittest.TestCase):
         old = np.array([[-2., 2., 0., 1., 1., 1.]]*3)
         tips = [None, [-2., 1.], [-1., 2.5]]
         np.testing.assert_equal(old, aperture.register_edges(old, tips, [self.px]*len(old)))
+
+    def shadow(self):
+        # Even the brighter edge here is below the green-channel level
+        # of an ordinarily lit incisor. The gap is redder than enamel.
+        self.image[:] = [12, 14, 48]
+        self.image[36:53] = [41, 47, 75]
+        self.image[63:75] = [29, 34, 62]
+
+    def test_dark_teeth_above_and_below_the_same_cavity(self):
+        self.shadow()
+        np.testing.assert_allclose(self.detect(), [-.75, 1.75], atol=.05)
+        # The same narrow, shadowed pair on a scaled mask.
+        self.labels = self.labels.repeat(2, axis=0).repeat(2, axis=1)
+        np.testing.assert_allclose(self.detect(), [-.75, 1.75], atol=.05)
+
+    def test_segmentation_cannot_replace_both_optical_edges(self):
+        self.shadow()
+        self.image[63:75] = self.image[56]
+        self.assertIsNone(self.detect())
+        self.shadow()
+        self.image[36:53] = self.image[56]
+        self.assertIsNone(self.detect())
+
+    def test_a_change_in_red_illumination_alone_cannot_locate_the_teeth(self):
+        self.shadow()
+        self.image[63:75] = self.image[56]*2
+        self.assertIsNone(self.detect())
+
+    def test_shadow_needs_support_on_both_sides_of_the_centre(self):
+        self.shadow()
+        self.labels[36:53, 56:] = 0
+        self.assertIsNone(self.detect())

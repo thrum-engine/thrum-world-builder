@@ -240,3 +240,19 @@ class ApertureTests(unittest.TestCase):
                     face["mouth"][1][k] = v
                     check_recordings(book, root)
                 face["mouth"][1][k] = .1 if k == 0 else 0
+
+    def test_narrow_corner_opening_survives_uneven_marker_spacing(self):
+        # A strip width in the image is independent of the vertex spacing.
+        x = np.linspace(0., 1., cap.COUNT)
+        points = np.full((2, cap.COUNT, 2), 95.5)
+        points[:, :, 0] = 16.+160.*x**2
+        mask = np.zeros((192, 192), np.uint8)
+        mask[76:96] = filmed.UPPER_LIP
+        mask[96:120] = filmed.LOWER_LIP
+        mask[96:104, 158:165] = 0
+        marks = cap.observe(mask, np.array([0., 0., 192.]), points, 4.)
+        self.assertEqual(len(marks), 1+cap.COUNT)
+        gap, mid = cap.profiles(points, marks[1:])
+        self.assertAlmostEqual(gap[29], 2.)
+        self.assertAlmostEqual(mid[29], 1.)
+        np.testing.assert_array_equal(gap[[27, 28, 30, 31]], 0.)

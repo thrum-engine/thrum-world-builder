@@ -110,3 +110,55 @@ def measured(marks, strips):
             row[5] = min(row[5],visible)
     return out
 
+
+def shadow(image, centre, px, columns):
+    """Check a shadowed pair on the same rays through the original film.
+
+    In a rounded mouth even real enamel can be darker than the lip.
+    A warm cavity between the two rows still marks a pair of opposed
+    edges. Require both the change in light and the loss of redness on
+    *each* side. Keep the label coordinates only where the film supports
+    them. A single bright stripe, a seal or a lamp glint cannot do that.
+    """
+    import cv2
+
+    (a, top), (b, bottom) = columns
+    x, u, v = np.intersect1d(a, b, assume_unique=True, return_indices=True)
+    top, bottom = top[u], bottom[v]
+    clear = (abs(x) <= 3.+.5/px) & ((bottom-top)*px > 2.)
+    if not clear.any():
+        return None
+    rays = np.unique(np.rint(centre[0]+px*x[clear]))
+    if (len(rays) < max(4, 3.*px) or rays[0] > centre[0]-px or rays[-1] < centre[0]+px
+            or rays[0] < 0 or rays[-1] >= image.shape[1]):
+        return None
+    y = np.stack([np.interp((rays-centre[0])/px, x, h) for h in (top, bottom)])
+    edges = np.median(y, axis=1)
+    if np.max(np.median(abs(y-edges[:, None]), axis=1))*px > 1.:
+        return None
+    q = centre[1]+px*y
+    if q.min() < px or q.max()+px >= image.shape[0]:
+        return None
+    # Stay within one mm of the visible edge and on this side of
+    # the midpoint of the intervening shadow.
+    offset = np.minimum(.5*px, .48*(q[1]-q[0]))*np.array([[-1.], [1.]])
+    cols = np.broadcast_to(rays, q.shape).astype('f')
+
+    def at(k):
+        return cv2.remap(image, cols, (q+k*offset).astype('f'), cv2.INTER_LINEAR).astype(float)
+
+    crown = .5*(at(1.)+at(1.6))
+    shadowed = .5*(at(-1.)+at(-.7))
+
+    def pale(rgb):
+        return rgb[..., :2].mean(2)/np.maximum(1., rgb[..., 2]+4.)
+
+    # Test the median contrast against spatial noise on each side.
+    delta = crown[..., 1]-shadowed[..., 1]
+    strength = np.median(delta, axis=1)
+    spread = np.median(abs(delta-strength[:, None]), axis=1)
+    contrast = np.median((pale(crown)-pale(shadowed))*crown[..., 2], axis=1)
+    if (np.any(strength <= 2.*np.maximum(4., spread)) or np.any(contrast <= 3.)
+            or np.any((delta > 0).mean(1) < .75)):
+        return None
+    return edges

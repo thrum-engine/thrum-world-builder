@@ -84,8 +84,13 @@ def observe(mask: np.ndarray, box: np.ndarray, points: np.ndarray, px: float) ->
     x = p[..., 0].mean(0)
     mm = px * scale
     readings = []
-    for i, u in enumerate(np.r_[x[CENTRE], x[::2]]):
-        width = mm if i else 3 * mm
+    # Read the actual projected strip. Alternating template vertices are
+    # several millimetres apart in the centre and concentrated at the
+    # ends. Their interpolated chords used to replace the lip roll.
+    rays = np.linspace(x[0], x[-1], COUNT)
+    half = max(.5, .5*(rays[-1]-rays[0])/(COUNT-1))
+    for i, u in enumerate(np.r_[x[CENTRE], rays]):
+        width = half if i else 3 * mm
         if width <= u < len(mask) - width - 1:
             line = middle(mask, u, width)
             readings.append([line[k] for k in FIELDS])
@@ -201,30 +206,34 @@ def cutting_edges(image, mask, box, centre, pixels):
     """
     from ..mouth_edges import refine, visible
 
+    from .rim_colour import shadow
+
+    columns = [visible(mask, box, centre, pixels, upper=k) for k in (True, False)]
+
     def edge(upper):
-        x, y = visible(mask, box, centre, pixels, upper=upper)
+        x, y = columns[0 if upper else 1]
         keep = abs(x) <= 3.+.5/pixels
         return refine(image, centre, pixels, (x[keep], y[keep]), upper=upper)
 
     x, top = edge(True)
     if not len(x):
-        return None
+        return shadow(image, centre, pixels, columns)
     y, bottom = edge(False)
     common, a, b = np.intersect1d(x, y, assume_unique=True, return_indices=True)
     gap = bottom[b] - top[a]
     valid = (gap*pixels > 1.) & (abs(common) <= 3.)
     if valid.sum() < max(4, 3*pixels):
-        return None
+        return shadow(image, centre, pixels, columns)
     # More than half the central strip must resolve both edges, including
     # a shared patch on either side of the inter-incisor contact.
     support = common[valid]
     if support.min() >= -1. or support.max() <= 1.:
-        return None
+        return shadow(image, centre, pixels, columns)
     levels = np.stack((top[a[valid]], bottom[b[valid]]))
     mid = np.median(levels, axis=1)
     spread = np.median(abs(levels-mid[:, None]), axis=1)
     if np.max(spread)*pixels > 1. or (mid[1]-mid[0])*pixels <= 1.:
-        return None
+        return shadow(image, centre, pixels, columns)
     return mid
 
 
@@ -261,7 +270,10 @@ def profiles(points: np.ndarray, marks: np.ndarray) -> tuple[np.ndarray, np.ndar
     bunch up at the corners, so equal vertex numbers are not equal distances.
     """
     target = np.linspace(0, 1, COUNT)
-    x = points[:, ::2, 0].mean(0)
+    if len(marks) == COUNT:
+        x = np.linspace(*points[:, [0, -1], 0].mean(0), COUNT)
+    else:
+        x = points[:, ::2, 0].mean(0)
     mid = marks[:, :2].mean(1)
     ok = np.flatnonzero(np.isfinite(mid))
     if len(ok) < 4 or x[-1] - x[0] < 1:
