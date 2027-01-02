@@ -26,13 +26,13 @@ from scipy.optimize import lsq_linear
 from .settle_face import WEB, Face, replaced
 
 HIGH = 1400
-TIMES = 8  # pictures averaged into one, each of other hairs (web/lab/lens.js): what a photograph shows is far finer than one drawing of it
+TIMES = 8  # pictures averaged into one (web/lab/lens.js): what a photograph shows is far finer than one drawing of it
 BANDS = ((110, 55), (55, 0), (0, -60), (-60, -135))  # heights over the middle of the skull, millimetres
 CLASSES = ((5, 20), (40, 60), (80, 95))  # of the lightness: its dark, middle and light places
 ROOTS = (3, 14), 35  # millimetres above the hairline, and to either side of the middle of the forehead
 LOOK = ("silver", "tail", "white", "lets")
 START = {"silver": 0.2, "tail": 0.6, "white": 0.15, "lets": 0.3}
-LOW = np.array([0.003, 0.006, 0.01, 0.02, 0.2, 0.04, 0.02])
+LOW = np.array([0.003, 0.006, 0.01, 0.02, 0.2, 0.04, 0.15])  # with less than .15 of the skin's light the hairs at the temples are a black comb on a lit forehead
 MOST = np.array([0.6, 1.2, 2.5, 0.6, 0.95, 0.5, 0.6])
 STEP = np.array([0.3, 0.3, 0.3, 0.45, 0.35, 0.45, 0.8])  # tried to either side, as a logarithm
 SET = """o=>{const l=beside.stage.others.hair.long,u=l.uniforms;if(o.absorbs)l.dye(o.absorbs);for(const k in o.look??{})u[k].value=o.look[k]}"""

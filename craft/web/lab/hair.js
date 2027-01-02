@@ -51,6 +51,8 @@ export async function attach(stage){
   const light=(l,way,colour)=>{way.value.copy(l.position).sub(l.target.getWorldPosition(P)).normalize();colour.value.set(l.color.r,l.color.g,l.color.b).multiplyScalar(l.visible?l.intensity:0)}
   await (await import('./hair/down.js')).grow(stage,shared,probe,short) // the fine hair of bare skin, in place of the old kind; ?down=old shows that
   const guides=data.scalp?await Guides.load(stage,data):null,long=guides?new LongHair(stage,data,shared,guides):null
+  // Hair that was followed strand by strand in the picture she was cast with (strands.js); ?ownhair=0 shows what was drawn before.
+  if(long&&data.own&&new URLSearchParams(location.search).get('ownhair')!=='0')long.own=await (await import('./hair/strands.js')).load(stage,long,data)
   let stray=null // the loose single hairs round the outline (stray.js)
   const face=stage.bone('EyeLeft')
   let room=scene.environment
@@ -82,6 +84,6 @@ export async function attach(stage){
   ]
   step(0,0)
   // Curly hair stands off in tufts of its own (`tufts` in long.js); single hairs over it would be too many (hair_stray.py holds the same number).
-  if(long&&(data.scalp.curls??0)<=.5&&new URLSearchParams(location.search).get('stray')!=='0')stray=await (await import('./hair/stray.js')).Stray.load(stage,long)
+  if(long&&!long.own&&(data.scalp.curls??0)<=.5&&new URLSearchParams(location.search).get('stray')!=='0')stray=await (await import('./hair/stray.js')).Stray.load(stage,long)
   return {step,controls,probe,short,long,guides,shared,data,get stray(){return stray},dispose(){stray?.dispose();long?.dispose();guides?.dispose();short.dispose();probe.dispose();optics.hairLobes.value.dispose();optics.hairShares.value.dispose()}}
 }

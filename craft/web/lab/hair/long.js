@@ -14,10 +14,10 @@ const SIZES={desk:{points:73,share:1,grid:176,across:14},phone:{points:25,share:
 // away there are fewer, wider ones, and with fewer points. By how much of the head one pixel covers, in metres.
 const LEVELS=[{upTo:4.2e-4,step:1},{upTo:9e-4,step:2},{upTo:1e9,step:3}]
 
-const quad=`out vec2 at;void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));at=p;gl_Position=vec4(p*2.-1.,0.,1.);}`
+export const quad=`out vec2 at;void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));at=p;gl_Position=vec4(p*2.-1.,0.,1.);}`
 
 // Where things are kept in the textures.
-const books=K=>`
+export const books=K=>`
 const int K=${K},ROWS=${ROWS};
 ivec2 spot(int clump,int k){return ivec2(k+K*(clump/ROWS),clump%ROWS);}
 const int KL=(K-1)/${LIT}+1;
@@ -240,7 +240,7 @@ void main(){
   gl_Position=lost?vec4(2.,2.,2.,1.):vec4((tile+f+.5)/size*2.-1.,0.,1.);
   gl_PointSize=3.;
 }`
-const pourFragment=`precision highp float;in vec2 mine;in float load;out vec4 o;void main(){vec2 d=abs(gl_FragCoord.xy-mine),e=max(vec2(0.),1.5-d),w=mix(.75-d*d,.5*e*e,step(.5,d));o=vec4(w.x*w.y*load);}`
+export const pourFragment=`precision highp float;in vec2 mine;in float load;out vec4 o;void main(){vec2 d=abs(gl_FragCoord.xy-mine),e=max(vec2(0.),1.5-d),w=mix(.75-d*d,.5*e*e,step(.5,d));o=vec4(w.x*w.y*load);}`
 
 export const volumeGlsl=`
 uniform highp sampler2D hairVolume;uniform vec3 hairLow;uniform float hairCell;uniform int hairGrid,hairAcross;
@@ -262,7 +262,7 @@ float hairWide(vec3 p){
   return mix(texture(hairVolume,(hairTile(int(z),G)+g.xy+.5)/size).r,texture(hairVolume,(hairTile(int(z)+1,G)+g.xy+.5)/size).r,g.z-z);
 }`
 
-const shade=K=>`precision highp float;precision highp int;precision highp sampler2D;precision highp sampler3D;
+export const shade=K=>`precision highp float;precision highp int;precision highp sampler2D;precision highp sampler3D;
 layout(location=0) out vec4 outLight;layout(location=1) out vec4 outRoom;layout(location=2) out vec4 outShine;
 uniform sampler2D clumpPlace,envMap;uniform sampler3D headField;uniform mat4 toHead;uniform vec3 fieldLow,fieldSpan,keyWay,rimWay,rimLight,roomLight[9],eyeAt,passed;uniform int clumps;uniform float envSize,tail,hidden,hollow,itself;uniform vec3 skullMiddle;uniform vec4 barFrom[4];uniform vec3 barTo[4];uniform float soft;
 #define ENVMAP_TYPE_CUBE_UV
@@ -859,7 +859,7 @@ void main(){
   v.xy+=normalize(vec2(-w.y,w.x)+1e-6)*position.y*(mix(.004,.007,smoothstep(.1,.35,p_.w))+veils.z*smoothstep(.35,.7,p_.w)*mix(1.,.3,smoothstep(-.045,.045,(toHead*vec4(p,1.)).y-skullMiddle.y)));v.xyz*=1.+.004/max(.1,-v.z);
   gl_Position=projectionMatrix*v;
 }`
-const castFragment=`
+export const castFragment=`
 #include <packing>
 varying vec2 vDepth;
 void main(){gl_FragColor=packDepthToRGBA(.5*vDepth.x/vDepth.y+.5);}`
@@ -940,7 +940,7 @@ const places=(points,step)=>{
   return out
 }
 // A strip along the points of a clump: every so many of them, or `finer` steps from each to the next, or at given places.
-function ribbon(points,every=1,finer=1){
+export function ribbon(points,every=1,finer=1){
   const p=[],index=[]
   let rows=0
   if(Array.isArray(every)){for(const i of every)p.push(i,-1,0,i,1,0);rows=every.length}
@@ -1445,10 +1445,13 @@ export class LongHair{
     renderer.setClearColor(0,0)
     try{
       this.render(this.sheet,this.bend,this.shape)
-      if(pours){this.render(this.drops,this.pour,this.volume,true);if(this.pourWide)this.render(this.drops,this.pourWide,this.volume)}
+      this.own?.places()
+      if(pours&&this.own)this.own.pours()
+      else if(pours){this.render(this.drops,this.pour,this.volume,true);if(this.pourWide)this.render(this.drops,this.pourWide,this.volume)}
       const rows=this.lit.height/parts
       this.lit.scissor.set(0,Math.max(0,this.turn)*rows,this.lit.width,this.turn<0?this.lit.height:rows)
       this.render(this.sheet,this.shade,this.lit)
+      if(pours)this.own?.lights() // in the frame that says where hair is, or hair would stand beside its own shade
     }finally{renderer.setRenderTarget(was);renderer.autoClear=auto;renderer.shadowMap.autoUpdate=shadow;renderer.setClearColor(was_,alpha)}
   }
 
@@ -1464,7 +1467,7 @@ export class LongHair{
     const was=renderer.getRenderTarget(),auto=renderer.autoClear,shadow=renderer.shadowMap.autoUpdate
     renderer.autoClear=false
     renderer.shadowMap.autoUpdate=false
-    try{this.lit.scissor.set(0,0,this.lit.width,this.lit.height);this.render(this.sheet,this.shade,this.lit)}
+    try{this.lit.scissor.set(0,0,this.lit.width,this.lit.height);this.render(this.sheet,this.shade,this.lit);this.own?.lights()}
     finally{renderer.setRenderTarget(was);renderer.autoClear=auto;renderer.shadowMap.autoUpdate=shadow;this.checking=false}
   }
 
@@ -1475,8 +1478,9 @@ export class LongHair{
     if(Math.abs(level-was)===1&&pixel>LEVELS[Math.min(level,was)].upTo*.93&&pixel<LEVELS[Math.min(level,was)].upTo*1.07)level=was
     this.level=level
     const share=Math.max(.06,Math.min(1,HAIR/(.25*pixel))*(this.stage.effort??1))
-    for(const m of this.parts){m.visible=m.rim.visible=this.on&&m.level===level;m.geometry.instanceCount=m.rim.geometry.instanceCount=Math.ceil(m.most*share)}
-    this.loose.visible=this.wisps.visible=this.on&&level<2;if(this.curls)this.loose.visible=false;this.mark.visible=this.on
+    this.own?.far(Math.max(.06,Math.min(1,HAIR/(.25*pixel))*(this.stage.effort??1)))
+    for(const m of this.parts){m.visible=m.rim.visible=this.on&&!this.own&&m.level===level;m.geometry.instanceCount=m.rim.geometry.instanceCount=Math.ceil(m.most*share)}
+    this.loose.visible=this.wisps.visible=this.on&&!this.own&&level<2;if(this.curls)this.loose.visible=false;this.mark.visible=this.on&&!this.own
     this.uniforms.sparse.value=this.sparse
     this.loose.geometry.instanceCount=Math.ceil(this.loose.geometry.attributes.clump.count*Math.min(1,1.4*share))
     this.uniforms.thick.value=HAIR/share**.8
@@ -1484,10 +1488,10 @@ export class LongHair{
 
   get drawn(){return this.parts.filter(m=>m.level===this.level)}
 
-  show(on){this.on=on;for(const m of this.parts)m.visible=m.rim.visible=on&&m.level===this.level;this.caster.visible=on;this.loose.visible=on&&!this.curls;this.wisps.visible=this.mark.visible=on;this.uniforms.hairOn.value=+on}
+  show(on){this.on=on;const all=on&&!this.own;for(const m of this.parts)m.visible=m.rim.visible=all&&m.level===this.level;this.caster.visible=on;this.loose.visible=all&&!this.curls;this.wisps.visible=this.mark.visible=all;this.own?.show(on);this.uniforms.hairOn.value=+on}
 
   dispose(){
-    this.undo?.();const q=this.stage.lens?.turns;if(q?.includes(this.changeSet))q.splice(q.indexOf(this.changeSet),1)
+    this.undo?.();this.own?.dispose();const q=this.stage.lens?.turns;if(q?.includes(this.changeSet))q.splice(q.indexOf(this.changeSet),1)
     this.stage.body.geometry.deleteAttribute('scalp')
     for(const m of [...this.parts,...this.parts.map(m=>m.rim),this.mark,this.loose,this.wisps,this.caster]){m.removeFromParent();m.geometry.dispose();m.material.dispose();m.customDepthMaterial?.dispose()}
     for(const m of [this.bend,this.pour,this.pourWide,this.shade])m?.dispose()
